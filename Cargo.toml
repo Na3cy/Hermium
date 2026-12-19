@@ -8,4 +8,7 @@ license = "MIT"
 description = "A lightweight, open-source game clipper for Windows"
 
 [dependencies]
-# None yet! We only use what comes with Rust.
+# Ready-made code from other people ("crates"). serde + serde_json read and write
+# our settings file, which is in JSON (a simple text format).
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"

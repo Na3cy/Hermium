@@ -1,7 +1,8 @@
 // main.rs - the starting point of Hermium.
 // When you run the app, Rust starts at the `main` function below.
 //
-// Step 2: record your main screen for 10 seconds and save it as an MP4 video.
+// Right now Hermium records your screen and saves it as an MP4 video.
+// How long, how smooth (fps) and how sharp are set in settings.json (see settings.rs).
 //
 // How it works (the simple version):
 //   Hermium does not film the screen itself. It hands the job to a free helper
@@ -13,41 +14,60 @@
 //     - "NVENC": a small video chip on your NVIDIA graphics card, so recording
 //       barely slows your PC down.
 
-use std::path::PathBuf;
+mod settings; // use the code in settings.rs
+
+use settings::Settings;
 use std::process::{Command, ExitCode};
 
-const SECONDS_TO_RECORD: u32 = 10;
-
 fn main() -> ExitCode {
-    // 1. Decide where the video goes: Videos\Hermium in your user folder.
-    let folder = videos_folder().join("Hermium");
-    if let Err(error) = std::fs::create_dir_all(&folder) {
-        println!("Could not create the folder {}: {error}", folder.display());
+    // 1. Read the settings (or create settings.json the first time).
+    let settings = match Settings::load() {
+        Ok(settings) => settings,
+        Err(message) => {
+            println!("Problem with your settings: {message}");
+            println!("Settings file: {}", Settings::file_path().display());
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("Settings file: {}", Settings::file_path().display());
+
+    // 2. Make sure the output folder exists.
+    if let Err(error) = std::fs::create_dir_all(&settings.output_folder) {
+        println!("Could not create the folder {}: {error}", settings.output_folder.display());
         return ExitCode::FAILURE;
     }
 
-    // Use the current time in the file name, so a new test never overwrites an old one.
+    // Use the current time in the file name, so a new video never overwrites an old one.
     let seconds_since_1970 = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let output_path = folder.join(format!("test-{seconds_since_1970}.mp4"));
+    let output_path = settings.output_folder.join(format!("clip-{seconds_since_1970}.mp4"));
 
-    println!("Hermium: recording your screen for {SECONDS_TO_RECORD} seconds...");
+    println!(
+        "Hermium: recording screen {} for {} seconds at {} fps...",
+        settings.monitor, settings.clip_seconds, settings.fps
+    );
 
-    // 2. Start FFmpeg with our instructions, and wait for it to finish.
+    // 3. Start FFmpeg with our instructions, and wait for it to finish.
+    let source = format!(
+        "gfxcapture=monitor_idx={}:max_framerate={}",
+        settings.monitor, settings.fps
+    );
     let result = Command::new("ffmpeg")
         .args(["-hide_banner", "-loglevel", "warning"]) // only show problems
-        // The video source: Windows Graphics Capture, main screen, up to 60 frames per second.
-        .args(["-filter_complex", "gfxcapture=monitor_idx=0:max_framerate=60"])
-        .args(["-t", &SECONDS_TO_RECORD.to_string()]) // stop after 10 seconds
+        .args(["-filter_complex", &source]) // the video source: Windows Graphics Capture
+        .args(["-t", &settings.clip_seconds.to_string()]) // how long to record
+        // Keep a steady frame rate. Windows only sends a new picture when something on
+        // screen changes, so without this a still screen would give a "jumpy" fps.
+        .args(["-fps_mode", "cfr", "-r", &settings.fps.to_string()])
         .args(["-c:v", "h264_nvenc"]) // make the video on the NVIDIA chip (H.264 = most common format)
         .args(["-preset", "p4"]) // balance between speed and quality
-        .args(["-cq", "23"]) // quality: lower = sharper but bigger file
+        .args(["-cq", &settings.quality.to_string()]) // quality: lower = sharper but bigger file
         .arg(&output_path)
         .status();
 
-    // 3. Tell the user how it went.
+    // 4. Tell the user how it went.
     match result {
         Ok(status) if status.success() && output_path.exists() => {
             println!("Done! Your video is here:");
@@ -65,10 +85,4 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-/// Finds your Videos folder (for example C:\Users\you\Videos).
-fn videos_folder() -> PathBuf {
-    let home = std::env::var("USERPROFILE").unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(home).join("Videos")
 }
