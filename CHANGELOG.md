@@ -29,3 +29,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Rewrote the project in Rust (it started as a C# "hello world").
 - Pinned dependencies and the Rust toolchain to exact versions.
 - Errors are now typed (`thiserror`) instead of plain text.
+
+### Fixed
+
+- Hermium no longer says "could not find FFmpeg" when FFmpeg is installed but fails to start
+  (for example, access denied). It now shows the real reason.

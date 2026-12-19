@@ -23,8 +23,12 @@ const SEGMENT_LIST: &str = "segments.txt";
 /// What can go wrong with the replay buffer.
 #[derive(Debug, thiserror::Error)]
 pub enum ReplayError {
-    #[error("could not start FFmpeg ({0}). Install it with: winget install Gyan.FFmpeg")]
-    FfmpegNotFound(#[source] std::io::Error),
+    /// Windows could not find a program called `ffmpeg`.
+    #[error("could not find FFmpeg. Install it with: winget install Gyan.FFmpeg")]
+    FfmpegNotFound,
+    /// FFmpeg was found, but Windows could not start it (for example, access denied).
+    #[error("FFmpeg is installed but could not be started: {0}")]
+    FfmpegStartFailed(#[source] std::io::Error),
     #[error("could not use the buffer folder {path}: {source}")]
     Io {
         path: PathBuf,
@@ -62,9 +66,19 @@ pub fn start(settings: &Settings, folder: &Path) -> Result<Child, ReplayError> {
         .current_dir(folder) // FFmpeg writes the pieces here
         .stdin(Stdio::null())
         .spawn()
-        .map_err(ReplayError::FfmpegNotFound)?;
+        .map_err(start_error)?;
     crate::job::stop_with_hermium(&ffmpeg)?;
     Ok(ffmpeg)
+}
+
+/// Sorts a "could not start FFmpeg" error into the right `ReplayError`.
+/// Only a missing program means "not found"; anything else keeps its real reason.
+fn start_error(error: std::io::Error) -> ReplayError {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        ReplayError::FfmpegNotFound
+    } else {
+        ReplayError::FfmpegStartFailed(error)
+    }
 }
 
 /// How many finished pieces a clip needs. The piece being recorded right now is added on top.
@@ -201,7 +215,7 @@ pub fn save_clip(folder: &Path, settings: &Settings, output: &Path) -> Result<()
         .arg(output)
         .stdin(Stdio::null())
         .spawn()
-        .map_err(ReplayError::FfmpegNotFound)?;
+        .map_err(start_error)?;
     // If Hermium closes while saving, this FFmpeg stops too.
     crate::job::stop_with_hermium(&ffmpeg)?;
     let status = ffmpeg.wait().map_err(io_error)?;
@@ -371,5 +385,22 @@ duration 2
         assert!(has("-surfaces", "2"));
         assert!(has("-segment_wrap", "18"));
         assert!(has("-segment_list_size", "16"));
+    }
+
+    #[test]
+    fn missing_program_means_not_found() {
+        let error = std::io::Error::from(std::io::ErrorKind::NotFound);
+        assert!(matches!(start_error(error), ReplayError::FfmpegNotFound));
+    }
+
+    #[test]
+    fn other_start_errors_keep_their_reason() {
+        let error = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        match start_error(error) {
+            ReplayError::FfmpegStartFailed(inner) => {
+                assert_eq!(inner.kind(), std::io::ErrorKind::PermissionDenied);
+            }
+            other => panic!("expected FfmpegStartFailed, got {other:?}"),
+        }
     }
 }
