@@ -21,14 +21,19 @@ pub struct Settings {
     /// The shortcut that saves a screenshot (a PNG picture), for example "Alt+F7".
     /// Leave it empty ("") to turn screenshots off.
     pub screenshot_hotkey: String,
-    /// Frames per second: 30 is smooth, 60 is very smooth, 120+ for fast games.
+    /// "low", "standard", "high" or "custom". Custom uses `resolution`, `fps` and
+    /// `bitrate_mbps` below; the other presets ignore those three.
+    pub quality_preset: QualityPreset,
+    /// Custom only: "native" (your screen's size), "720p", "1080p", "1440p" or "2160p".
+    pub resolution: Resolution,
+    /// Custom only: frames per second. 30 is smooth, 60 is very smooth, 120+ for fast games.
     pub fps: u32,
+    /// Custom only: how much data per second, in megabits. More means sharper and bigger files.
+    pub bitrate_mbps: u32,
     /// "constant" or "variable" frame rate (see `FrameRateMode`).
     pub frame_rate_mode: FrameRateMode,
     /// Show the mouse pointer in recordings.
     pub show_cursor: bool,
-    /// Picture quality from 1 (best, big files) to 51 (worst, tiny files). 18-25 is a good range.
-    pub quality: u32,
     /// Video format: "h264", "h265" or "av1".
     pub codec: Codec,
     /// Which screen to record: 0 is your main screen, 1 the next one, and so on.
@@ -74,6 +79,59 @@ impl Codec {
     }
 }
 
+/// Ready-made quality levels, so you don't have to pick numbers yourself.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")] // written as "low", "standard", "high", "custom"
+pub enum QualityPreset {
+    /// 720p, 30 fps, 5 Mbps: small files, fine for sharing.
+    Low,
+    /// 1080p, 60 fps, 12 Mbps: a good balance. The default.
+    #[default]
+    Standard,
+    /// Your screen's own size, 60 fps, 30 Mbps: the sharpest, biggest files.
+    High,
+    /// Use the `resolution`, `fps` and `bitrate_mbps` settings.
+    Custom,
+}
+
+/// The picture size of a recording. All sizes except "native" are 16:9.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Resolution {
+    /// The size of your screen, unchanged.
+    #[default]
+    #[serde(rename = "native")]
+    Native,
+    #[serde(rename = "720p")]
+    P720,
+    #[serde(rename = "1080p")]
+    P1080,
+    #[serde(rename = "1440p")]
+    P1440,
+    #[serde(rename = "2160p")]
+    P2160,
+}
+
+impl Resolution {
+    /// Width and height in pixels, or `None` for "keep the screen's size".
+    pub fn size(self) -> Option<(u32, u32)> {
+        match self {
+            Resolution::Native => None,
+            Resolution::P720 => Some((1280, 720)),
+            Resolution::P1080 => Some((1920, 1080)),
+            Resolution::P1440 => Some((2560, 1440)),
+            Resolution::P2160 => Some((3840, 2160)),
+        }
+    }
+}
+
+/// The video numbers a recording actually uses, after applying the preset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Video {
+    pub resolution: Resolution,
+    pub fps: u32,
+    pub bitrate_mbps: u32,
+}
+
 /// How frames are timed in a recording.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")] // written as "constant" or "variable" in settings.json
@@ -92,10 +150,12 @@ impl Default for Settings {
             clip_seconds: 30,
             hotkey: "Alt+F8".to_string(),
             screenshot_hotkey: "Alt+F7".to_string(),
+            quality_preset: QualityPreset::default(),
+            resolution: Resolution::default(),
             fps: 60,
+            bitrate_mbps: 20,
             frame_rate_mode: FrameRateMode::default(),
             show_cursor: true,
-            quality: 23,
             codec: Codec::default(),
             monitor: 0,
             output_folder: home_folder().join("Videos").join("Hermium"),
@@ -178,12 +238,27 @@ impl Settings {
         std::fs::write(path, text).map_err(io_error)
     }
 
+    /// The resolution, fps and bitrate to record with: from the preset, or your own for "custom".
+    pub fn video(&self) -> Video {
+        let (resolution, fps, bitrate_mbps) = match self.quality_preset {
+            QualityPreset::Low => (Resolution::P720, 30, 5),
+            QualityPreset::Standard => (Resolution::P1080, 60, 12),
+            QualityPreset::High => (Resolution::Native, 60, 30),
+            QualityPreset::Custom => (self.resolution, self.fps, self.bitrate_mbps),
+        };
+        Video {
+            resolution,
+            fps,
+            bitrate_mbps,
+        }
+    }
+
     /// Catches numbers that make no sense, with a friendly message.
     fn check(&self) -> Result<(), SettingsError> {
         let ranges = [
             ("clip_seconds", self.clip_seconds, 1, 3600),
             ("fps", self.fps, 1, 240),
-            ("quality", self.quality, 1, 51),
+            ("bitrate_mbps", self.bitrate_mbps, 1, 200),
         ];
         for (name, value, min, max) in ranges {
             if !(min..=max).contains(&value) {
@@ -231,7 +306,7 @@ mod tests {
     fn bad_numbers_are_rejected() {
         assert!(Settings::from_json(r#"{ "fps": 0 }"#).is_err());
         assert!(Settings::from_json(r#"{ "clip_seconds": 0 }"#).is_err());
-        assert!(Settings::from_json(r#"{ "quality": 99 }"#).is_err());
+        assert!(Settings::from_json(r#"{ "bitrate_mbps": 0 }"#).is_err());
         assert!(Settings::from_json(r#"{ "hotkey": "Banana" }"#).is_err());
         assert!(Settings::from_json(r#"{ "screenshot_hotkey": "Banana" }"#).is_err());
     }
@@ -268,6 +343,28 @@ mod tests {
         assert!(!settings.show_cursor);
         assert_eq!(settings.frame_rate_mode, FrameRateMode::Variable);
         assert!(Settings::from_json(r#"{ "frame_rate_mode": "fast" }"#).is_err());
+    }
+
+    #[test]
+    fn presets_choose_the_video_numbers() {
+        let video = Settings::default().video();
+        assert_eq!(video.resolution, Resolution::P1080);
+        assert_eq!((video.fps, video.bitrate_mbps), (60, 12));
+
+        let low = Settings::from_json(r#"{ "quality_preset": "low", "fps": 144 }"#).unwrap();
+        assert_eq!(low.video().fps, 30); // presets ignore the custom fps
+
+        let custom = Settings::from_json(
+            r#"{ "quality_preset": "custom", "resolution": "1440p", "fps": 144, "bitrate_mbps": 40 }"#,
+        )
+        .unwrap();
+        let video = custom.video();
+        assert_eq!(video.resolution.size(), Some((2560, 1440)));
+        assert_eq!((video.fps, video.bitrate_mbps), (144, 40));
+
+        assert_eq!(Resolution::Native.size(), None);
+        assert!(Settings::from_json(r#"{ "resolution": "8k" }"#).is_err());
+        assert!(Settings::from_json(r#"{ "quality_preset": "ultra" }"#).is_err());
     }
 
     #[test]

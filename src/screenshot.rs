@@ -74,6 +74,14 @@ fn screenshot_args(settings: &Settings) -> Vec<String> {
         "error",
         "-filter_complex",
         &source,
+        // One thread each for the picture work: a little slower, but much less memory,
+        // so a screenshot during a 1440p recording stays under the 150 MB limit.
+        "-threads",
+        "1",
+        "-filter_threads",
+        "1",
+        "-filter_complex_threads",
+        "1",
         "-frames:v",
         "1", // just one picture
     ]
@@ -97,5 +105,6 @@ mod tests {
             &"gfxcapture=monitor_idx=1:capture_cursor=true,hwdownload,format=bgra".to_string()
         ));
         assert!(args.windows(2).any(|pair| pair == ["-frames:v", "1"]));
+        assert!(args.windows(2).any(|pair| pair == ["-threads", "1"]));
     }
 }

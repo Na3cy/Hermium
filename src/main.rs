@@ -39,11 +39,18 @@ fn run() -> Result<(), String> {
     Hotkey::parse(&settings.hotkey)
         .and_then(|hotkey| hotkey.register(CLIP_HOTKEY, &settings.hotkey))
         .map_err(|e| e.to_string())?;
-    if !settings.screenshot_hotkey.is_empty() {
-        Hotkey::parse(&settings.screenshot_hotkey)
+    // The screenshot key is a bonus: if another program already uses it, warn and
+    // keep going, so clips still work.
+    let screenshots_on = !settings.screenshot_hotkey.is_empty()
+        && match Hotkey::parse(&settings.screenshot_hotkey)
             .and_then(|hotkey| hotkey.register(SCREENSHOT_HOTKEY, &settings.screenshot_hotkey))
-            .map_err(|e| e.to_string())?;
-    }
+        {
+            Ok(()) => true,
+            Err(error) => {
+                eprintln!("Hermium: warning: {error}. Screenshots are off; clips still work.");
+                false
+            }
+        };
 
     std::fs::create_dir_all(&settings.output_folder)
         .map_err(|e| format!("could not create {}: {e}", settings.output_folder.display()))?;
@@ -64,7 +71,7 @@ fn run() -> Result<(), String> {
         "Instant replay is on. Press {} to save the last {} seconds. Press Ctrl+C to quit.",
         settings.hotkey, settings.clip_seconds
     );
-    if !settings.screenshot_hotkey.is_empty() {
+    if screenshots_on {
         println!("Press {} to save a screenshot.", settings.screenshot_hotkey);
     }
     println!(

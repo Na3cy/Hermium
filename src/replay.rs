@@ -95,23 +95,34 @@ fn loop_size(clip_seconds: u32) -> u32 {
 /// The instructions for FFmpeg's nonstop recording. Kept separate so tests can check it.
 pub fn buffer_args(settings: &Settings) -> Vec<String> {
     let pieces = pieces_per_clip(settings.clip_seconds);
+    let video = settings.video();
+    // Shrinking the picture happens on the graphics card, inside Windows Graphics Capture.
+    let size = video
+        .resolution
+        .size()
+        .map_or_else(String::new, |(width, height)| {
+            format!(":width={width}:height={height}:resize_mode=scale_aspect")
+        });
     let source = format!(
-        "gfxcapture=monitor_idx={}:max_framerate={}:capture_cursor={}",
-        settings.monitor, settings.fps, settings.show_cursor
+        "gfxcapture=monitor_idx={}:max_framerate={}:capture_cursor={}{size}",
+        settings.monitor, video.fps, settings.show_cursor
     );
     let segment_seconds = SEGMENT_SECONDS.to_string();
     // "2 seconds after the last forced keyframe", not "every 2 seconds since the start":
     // after a still moment the second rule would fire many times in a row and make
     // pieces with only one frame.
     let keyframe_rule = format!("expr:isnan(prev_forced_t)+gte(t,prev_forced_t+{SEGMENT_SECONDS})");
-    let fps = settings.fps.to_string();
+    let fps = video.fps.to_string();
     // Constant: exactly `fps` frames every second, repeating a frame when the screen is still.
     // Variable: only the frames Windows sends, which is fewer when little moves.
     let frame_timing: &[&str] = match settings.frame_rate_mode {
         FrameRateMode::Constant => &["-fps_mode", "cfr", "-r", &fps],
         FrameRateMode::Variable => &["-fps_mode", "vfr"],
     };
-    let quality = settings.quality.to_string();
+    // Aim for the chosen bitrate on average, allow short peaks of 1.5 times that.
+    let bitrate = format!("{}M", video.bitrate_mbps);
+    let max_bitrate = format!("{}k", video.bitrate_mbps * 1500);
+    let buffer_size = format!("{}M", video.bitrate_mbps * 2);
     let list_size = (pieces + 1).to_string();
     let wrap = loop_size(settings.clip_seconds).to_string();
 
@@ -128,8 +139,14 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
         settings.codec.nvidia_encoder(), // make the video on the NVIDIA chip, in the chosen format
         "-preset",
         "p4",
-        "-cq",
-        &quality,
+        "-rc",
+        "vbr", // variable bitrate: more data for busy scenes, less for calm ones
+        "-b:v",
+        &bitrate,
+        "-maxrate",
+        &max_bitrate,
+        "-bufsize",
+        &buffer_size,
         // Start every piece with a full picture ("keyframe"), so pieces can be glued anywhere.
         // Done by time (every 2 seconds), so it also works with a variable frame rate.
         "-force_key_frames",
@@ -314,6 +331,7 @@ fn piece_after(name: &str, wrap: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::{QualityPreset, Resolution};
 
     #[test]
     fn thirty_seconds_needs_fifteen_pieces() {
@@ -418,7 +436,7 @@ mod tests {
             ..Settings::default()
         };
         let args = buffer_args(&settings);
-        assert!(args.iter().any(|a| a.ends_with("capture_cursor=false")));
+        assert!(args.iter().any(|a| a.contains("capture_cursor=false")));
         assert!(args.windows(2).any(|pair| pair == ["-fps_mode", "vfr"]));
         assert!(!args.iter().any(|a| a == "-r"));
 
@@ -428,11 +446,30 @@ mod tests {
     }
 
     #[test]
+    fn presets_set_size_and_bitrate() {
+        let args = buffer_args(&Settings::default()); // the "standard" preset
+        let has = |a: &str, b: &str| args.windows(2).any(|pair| pair == [a, b]);
+        assert!(args.iter().any(|a| a.contains(":width=1920:height=1080:")));
+        assert!(has("-b:v", "12M"));
+        assert!(has("-maxrate", "18000k"));
+
+        let high = Settings {
+            quality_preset: QualityPreset::High,
+            ..Settings::default()
+        };
+        let args = buffer_args(&high);
+        assert!(!args.iter().any(|a| a.contains(":width="))); // native size
+        assert!(args.windows(2).any(|pair| pair == ["-b:v", "30M"]));
+    }
+
+    #[test]
     fn buffer_args_use_the_settings() {
         let settings = Settings {
             clip_seconds: 30,
+            quality_preset: QualityPreset::Custom,
+            resolution: Resolution::Native,
             fps: 120,
-            quality: 20,
+            bitrate_mbps: 20,
             monitor: 1,
             ..Settings::default()
         };
@@ -444,7 +481,7 @@ mod tests {
             "gfxcapture=monitor_idx=1:max_framerate=120:capture_cursor=true"
         ));
         assert!(has("-r", "120"));
-        assert!(has("-cq", "20"));
+        assert!(has("-b:v", "20M"));
         assert!(has("-c:v", "h264_nvenc")); // the default format
         assert!(has(
             "-force_key_frames",
