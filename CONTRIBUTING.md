@@ -53,7 +53,8 @@ These keep Hermium light and safe:
   anti-cheat software has nothing to complain about.
 - **Keep frames on the GPU** and store only encoded video.
 - **Saving a clip must be instant:** join recorded pieces, never re-encode.
-- **Low memory:** the background service should stay under about 50 MB of RAM.
+- **Low memory:** Hermium and its FFmpeg recorder together must stay under 150 MB of RAM
+  (it uses about 50 MB today). If you change recording, run `.\scripts\check-ram.ps1`.
 - **No accounts, social features or uploads.**
 - **Keep it simple:** build what is needed now, not what might be needed later.
 

@@ -1,0 +1,137 @@
+//! Listening for a keyboard shortcut (a "hotkey"), even while a game has focus.
+//!
+//! Hermium asks Windows to tell it whenever the shortcut is pressed
+//! (`RegisterHotKey`). This does not read any other keys and does not touch
+//! the game, so it is safe with anti-cheat.
+
+// Talking to Windows directly needs `unsafe` Rust: the compiler cannot check
+// code outside Rust, so we promise it is used correctly. It is kept to this file.
+#![allow(unsafe_code)]
+
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
+
+/// A shortcut such as `Alt+F8`: modifier keys plus one normal key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hotkey {
+    modifiers: u32,
+    key: u32,
+}
+
+/// What can go wrong with a hotkey.
+#[derive(Debug, thiserror::Error)]
+pub enum HotkeyError {
+    #[error(
+        "\"{0}\" is not a hotkey Hermium understands. Use something like \"Alt+F8\" or \"Ctrl+Shift+S\""
+    )]
+    Invalid(String),
+    #[error("could not use {0}. Another program may already use it, so pick a different hotkey")]
+    InUse(String),
+}
+
+impl Hotkey {
+    /// Reads text like `Ctrl+Shift+F9`. Modifiers: Ctrl, Alt, Shift, Win.
+    /// Keys: A to Z, 0 to 9, F1 to F24.
+    pub fn parse(text: &str) -> Result<Hotkey, HotkeyError> {
+        let invalid = || HotkeyError::Invalid(text.to_string());
+        let mut modifiers = MOD_NOREPEAT; // holding the key down counts as one press
+        let mut key = None;
+
+        for part in text.split('+').map(str::trim) {
+            match part.to_ascii_lowercase().as_str() {
+                "ctrl" | "control" => modifiers |= MOD_CONTROL,
+                "alt" => modifiers |= MOD_ALT,
+                "shift" => modifiers |= MOD_SHIFT,
+                "win" | "windows" => modifiers |= MOD_WIN,
+                _ if key.is_none() => key = Some(key_code(part).ok_or_else(invalid)?),
+                _ => return Err(invalid()), // two normal keys
+            }
+        }
+        Ok(Hotkey {
+            modifiers,
+            key: key.ok_or_else(invalid)?,
+        })
+    }
+
+    /// Asks Windows to send this program a message whenever the hotkey is pressed.
+    /// Fails if another program (or another Hermium) already uses it.
+    pub fn register(self, name: &str) -> Result<(), HotkeyError> {
+        const HOTKEY_ID: i32 = 1;
+
+        // SAFETY: a null window handle means "send the message to this thread",
+        // which is allowed. The other arguments are plain numbers.
+        let registered =
+            unsafe { RegisterHotKey(std::ptr::null_mut(), HOTKEY_ID, self.modifiers, self.key) };
+        if registered == 0 {
+            return Err(HotkeyError::InUse(name.to_string()));
+        }
+        Ok(())
+    }
+}
+
+/// Calls `on_press` every time the hotkey is pressed. Runs until the program stops.
+/// Must run on the same thread that called `Hotkey::register`.
+pub fn wait_for_presses(mut on_press: impl FnMut()) {
+    // SAFETY: MSG is a plain struct of numbers and pointers, so all zeros is a valid value.
+    let mut message: MSG = unsafe { std::mem::zeroed() };
+    // GetMessageW waits (using no CPU) until Windows has a message for this thread.
+    // SAFETY: `message` is a valid place for Windows to write the message into.
+    while unsafe { GetMessageW(&raw mut message, std::ptr::null_mut(), 0, 0) } > 0 {
+        if message.message == WM_HOTKEY {
+            on_press();
+        }
+    }
+}
+
+/// Turns a key name such as `F8`, `S` or `5` into the number Windows uses for it.
+fn key_code(name: &str) -> Option<u32> {
+    let upper = name.to_ascii_uppercase();
+    let mut chars = upper.chars();
+    match (chars.next(), chars.next()) {
+        // One letter or digit: Windows uses its ASCII code.
+        (Some(c), None) if c.is_ascii_alphanumeric() => Some(u32::from(c)),
+        // F1 to F24: codes 0x70 to 0x87.
+        (Some('F'), Some(_)) => match upper[1..].parse::<u32>() {
+            Ok(n @ 1..=24) => Some(0x70 + n - 1),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_common_hotkeys() {
+        let hotkey = Hotkey::parse("Alt+F8").unwrap();
+        assert_eq!(hotkey.key, 0x77);
+        assert_eq!(hotkey.modifiers, MOD_ALT | MOD_NOREPEAT);
+
+        let hotkey = Hotkey::parse("ctrl + shift + s").unwrap();
+        assert_eq!(hotkey.key, u32::from('S'));
+        assert_eq!(hotkey.modifiers, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT);
+
+        assert_eq!(Hotkey::parse("F24").unwrap().key, 0x87);
+        assert_eq!(Hotkey::parse("Win+5").unwrap().key, u32::from('5'));
+    }
+
+    #[test]
+    fn rejects_nonsense() {
+        for text in [
+            "",
+            "Alt",
+            "Alt+",
+            "F0",
+            "F25",
+            "Ctrl+A+B",
+            "Alt+Space",
+            "Hyper+F1",
+        ] {
+            assert!(Hotkey::parse(text).is_err(), "{text} should be rejected");
+        }
+    }
+}
