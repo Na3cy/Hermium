@@ -20,6 +20,10 @@ pub struct Settings {
     pub hotkey: String,
     /// Frames per second: 30 is smooth, 60 is very smooth, 120+ for fast games.
     pub fps: u32,
+    /// "constant" or "variable" frame rate (see `FrameRateMode`).
+    pub frame_rate_mode: FrameRateMode,
+    /// Show the mouse pointer in recordings.
+    pub show_cursor: bool,
     /// Picture quality from 1 (best, big files) to 51 (worst, tiny files). 18-25 is a good range.
     pub quality: u32,
     /// Video format: "h264", "h265" or "av1".
@@ -67,12 +71,26 @@ impl Codec {
     }
 }
 
+/// How frames are timed in a recording.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")] // written as "constant" or "variable" in settings.json
+pub enum FrameRateMode {
+    /// Always exactly `fps` frames per second. Best for video editors. The safe choice.
+    #[default]
+    Constant,
+    /// A new frame only when something on screen changes. Smaller files when little
+    /// moves, but some video editors handle it badly.
+    Variable,
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             clip_seconds: 30,
             hotkey: "Alt+F8".to_string(),
             fps: 60,
+            frame_rate_mode: FrameRateMode::default(),
+            show_cursor: true,
             quality: 23,
             codec: Codec::default(),
             monitor: 0,
@@ -216,6 +234,20 @@ mod tests {
         assert_eq!(Codec::H265.mp4_tag(), Some("hvc1"));
         assert_eq!(Codec::H264.mp4_tag(), None);
         assert!(Settings::from_json(r#"{ "codec": "mp3" }"#).is_err());
+    }
+
+    #[test]
+    fn cursor_and_frame_rate_mode_are_read_from_the_file() {
+        let defaults = Settings::default();
+        assert!(defaults.show_cursor);
+        assert_eq!(defaults.frame_rate_mode, FrameRateMode::Constant);
+
+        let settings =
+            Settings::from_json(r#"{ "show_cursor": false, "frame_rate_mode": "variable" }"#)
+                .unwrap();
+        assert!(!settings.show_cursor);
+        assert_eq!(settings.frame_rate_mode, FrameRateMode::Variable);
+        assert!(Settings::from_json(r#"{ "frame_rate_mode": "fast" }"#).is_err());
     }
 
     #[test]
