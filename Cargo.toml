@@ -41,3 +41,6 @@ expect_used = "warn"           # same for .expect()
 lto = true                     # smaller, faster app
 codegen-units = 1
 strip = true                   # remove debug info to shrink the .exe
+
+[build-dependencies]
+winresource = "=0.1.34"
