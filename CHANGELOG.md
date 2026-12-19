@@ -9,6 +9,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Hermium logo: shown in the README and built into `hermium.exe` as its icon.
 - Instant replay: Hermium records nonstop and saves the last `clip_seconds` when you press
   the hotkey (default Alt+F8). Saving joins recorded pieces without re-encoding, in well under a second.
 - `hotkey` setting.
