@@ -1,0 +1,2 @@
+# Words Clippy should accept in comments without `backticks`.
+doc-valid-idents = ["FFmpeg", "NVENC", "NVIDIA", "QuickSync", "..", "AMF"]

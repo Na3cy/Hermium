@@ -1,0 +1,4 @@
+# Pins which Rust everyone uses, so the code builds the same on every PC and on GitHub.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]
