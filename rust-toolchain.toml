@@ -1,4 +1,4 @@
-# Pins which Rust everyone uses, so the code builds the same on every PC and on GitHub.
+# Pins the exact Rust version everyone uses, so the code builds the same on every PC and on GitHub.
 [toolchain]
-channel = "stable"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]

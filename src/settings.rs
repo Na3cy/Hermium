@@ -7,7 +7,7 @@
 //! If the file does not exist yet, Hermium creates it with the defaults below.
 
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Everything you can change. Each field becomes one entry in settings.json.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -37,6 +37,27 @@ impl Default for Settings {
     }
 }
 
+/// What can go wrong with the settings file.
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    /// The file or its folder could not be read or written.
+    #[error("could not access {path}: {source}")]
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    /// The file is not valid JSON, or a value has the wrong type.
+    #[error("settings.json has a typo ({0}). Fix it, or delete the file to get the defaults back")]
+    Parse(#[from] serde_json::Error),
+    /// A number is outside the allowed range.
+    #[error("{name} must be between {min} and {max}")]
+    OutOfRange {
+        name: &'static str,
+        min: u32,
+        max: u32,
+    },
+}
+
 impl Settings {
     /// Where settings.json lives.
     pub fn file_path() -> PathBuf {
@@ -47,55 +68,55 @@ impl Settings {
     }
 
     /// Reads settings.json. Creates it with defaults the first time.
-    pub fn load() -> Result<Settings, String> {
+    pub fn load() -> Result<Settings, SettingsError> {
         let path = Settings::file_path();
 
         if !path.exists() {
             let defaults = Settings::default();
-            defaults.save()?;
+            defaults.save(&path)?;
             return Ok(defaults);
         }
 
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+        let text = std::fs::read_to_string(&path).map_err(|source| SettingsError::Io {
+            path: path.clone(),
+            source,
+        })?;
         Settings::from_json(&text)
     }
 
     /// Turns the text of settings.json into `Settings`, and checks the numbers make sense.
-    pub fn from_json(text: &str) -> Result<Settings, String> {
+    pub fn from_json(text: &str) -> Result<Settings, SettingsError> {
         // Some editors add an invisible marker (a "BOM") at the start of the file. Skip it.
         let text = text.trim_start_matches('\u{feff}');
-        let settings: Settings = serde_json::from_str(text).map_err(|e| {
-            format!(
-                "settings.json has a typo ({e}). Fix it, or delete the file to get the defaults back."
-            )
-        })?;
+        let settings: Settings = serde_json::from_str(text)?;
         settings.check()?;
         Ok(settings)
     }
 
-    /// Writes the settings to settings.json, nicely spaced out so it is easy to read.
-    fn save(&self) -> Result<(), String> {
-        let path = Settings::file_path();
+    /// Writes the settings to `path`, nicely spaced out so it is easy to read.
+    fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        let io_error = |source| SettingsError::Io {
+            path: path.to_path_buf(),
+            source,
+        };
         if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)
-                .map_err(|e| format!("Could not create {}: {e}", folder.display()))?;
+            std::fs::create_dir_all(folder).map_err(io_error)?;
         }
-        let text =
-            serde_json::to_string_pretty(self).expect("settings can always be turned into JSON");
-        std::fs::write(&path, text).map_err(|e| format!("Could not write {}: {e}", path.display()))
+        let text = serde_json::to_string_pretty(self)?;
+        std::fs::write(path, text).map_err(io_error)
     }
 
     /// Catches numbers that make no sense, with a friendly message.
-    fn check(&self) -> Result<(), String> {
-        if !(1..=3600).contains(&self.clip_seconds) {
-            return Err("clip_seconds must be between 1 and 3600.".into());
-        }
-        if !(1..=240).contains(&self.fps) {
-            return Err("fps must be between 1 and 240.".into());
-        }
-        if !(1..=51).contains(&self.quality) {
-            return Err("quality must be between 1 and 51.".into());
+    fn check(&self) -> Result<(), SettingsError> {
+        let ranges = [
+            ("clip_seconds", self.clip_seconds, 1, 3600),
+            ("fps", self.fps, 1, 240),
+            ("quality", self.quality, 1, 51),
+        ];
+        for (name, value, min, max) in ranges {
+            if !(min..=max).contains(&value) {
+                return Err(SettingsError::OutOfRange { name, min, max });
+            }
         }
         Ok(())
     }
@@ -140,7 +161,7 @@ mod tests {
     #[test]
     fn typos_give_a_friendly_error() {
         let error = Settings::from_json("{ fps: 60 ").unwrap_err();
-        assert!(error.contains("typo"));
+        assert!(error.to_string().contains("typo"));
     }
 
     #[test]

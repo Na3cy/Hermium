@@ -1,2 +1,6 @@
 # Words Clippy should accept in comments without `backticks`.
 doc-valid-idents = ["FFmpeg", "NVENC", "NVIDIA", "QuickSync", "..", "AMF"]
+
+# .unwrap() and .expect() are fine inside tests.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
