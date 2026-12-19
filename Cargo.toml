@@ -1,14 +1,36 @@
 # Cargo.toml - the "ID card" of the project.
-# Cargo (Rust's helper tool) reads this to know the app's name and version.
+# Cargo (Rust's helper tool) reads this to know the app's name, version and libraries.
 [package]
 name = "hermium"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"          # oldest Rust version that can build Hermium
 license = "MIT"
 description = "A lightweight, open-source game clipper for Windows"
+repository = "https://github.com/Na3cy/Hermium"
+readme = "README.md"
+keywords = ["clipper", "replay", "recording", "gaming", "windows"]
+categories = ["multimedia::video"]
+publish = false                # this is an app, not a library for crates.io
 
 [dependencies]
 # Ready-made code from other people ("crates"). serde + serde_json read and write
 # our settings file, which is in JSON (a simple text format).
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+
+# Extra code checks. "warn" shows a hint; CI turns every warning into an error.
+[lints.rust]
+unsafe_code = "forbid"         # no "unsafe" Rust until we really need it
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+
+# Settings for the final, fast build ("cargo build --release").
+[profile.release]
+lto = true                     # smaller, faster app
+codegen-units = 1
+strip = true                   # remove debug info to shrink the .exe

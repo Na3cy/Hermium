@@ -1,0 +1,42 @@
+name: Bug report
+description: Something in Hermium doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to report a bug!
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Terminal output
+      description: Paste everything Hermium printed. It is formatted as code automatically.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Hermium version or commit
+      placeholder: "0.1.0 or a commit hash"
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 24H2"
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card and driver version
+      placeholder: "NVIDIA RTX 4070, driver 581.29"
+  - type: input
+    id: ffmpeg
+    attributes:
+      label: FFmpeg version
+      description: Run `ffmpeg -version` and paste the first line.

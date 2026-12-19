@@ -1,16 +1,16 @@
-// settings.rs - Hermium's settings, saved in a small text file you can edit.
-//
-// The file lives at  %APPDATA%\Hermium\settings.json
-// (paste that into File Explorer's address bar to find it). Open it with
-// Notepad, change a number, save, and run Hermium again.
-//
-// If the file does not exist yet, Hermium creates it with the defaults below.
+//! Hermium's settings, saved in a small text file you can edit.
+//!
+//! The file lives at `%APPDATA%\Hermium\settings.json`
+//! (paste that into File Explorer's address bar to find it). Open it with
+//! Notepad, change a number, save, and run Hermium again.
+//!
+//! If the file does not exist yet, Hermium creates it with the defaults below.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// Everything you can change. Each line becomes one entry in settings.json.
-#[derive(Serialize, Deserialize, Debug)]
+/// Everything you can change. Each field becomes one entry in settings.json.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(default)] // if a line is missing from the file, use the default for it
 pub struct Settings {
     /// How many seconds to record.
@@ -40,8 +40,10 @@ impl Default for Settings {
 impl Settings {
     /// Where settings.json lives.
     pub fn file_path() -> PathBuf {
-        let app_data = std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| home_folder());
-        app_data.join("Hermium").join("settings.json")
+        std::env::var("APPDATA")
+            .map_or_else(|_| home_folder(), PathBuf::from)
+            .join("Hermium")
+            .join("settings.json")
     }
 
     /// Reads settings.json. Creates it with defaults the first time.
@@ -56,10 +58,17 @@ impl Settings {
 
         let text = std::fs::read_to_string(&path)
             .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+        Settings::from_json(&text)
+    }
+
+    /// Turns the text of settings.json into `Settings`, and checks the numbers make sense.
+    pub fn from_json(text: &str) -> Result<Settings, String> {
         // Some editors add an invisible marker (a "BOM") at the start of the file. Skip it.
         let text = text.trim_start_matches('\u{feff}');
         let settings: Settings = serde_json::from_str(text).map_err(|e| {
-            format!("settings.json has a typo ({e}). Fix it, or delete the file to get the defaults back.")
+            format!(
+                "settings.json has a typo ({e}). Fix it, or delete the file to get the defaults back."
+            )
         })?;
         settings.check()?;
         Ok(settings)
@@ -69,9 +78,11 @@ impl Settings {
     fn save(&self) -> Result<(), String> {
         let path = Settings::file_path();
         if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder).map_err(|e| format!("Could not create {}: {e}", folder.display()))?;
+            std::fs::create_dir_all(folder)
+                .map_err(|e| format!("Could not create {}: {e}", folder.display()))?;
         }
-        let text = serde_json::to_string_pretty(self).expect("settings can always be turned into JSON");
+        let text =
+            serde_json::to_string_pretty(self).expect("settings can always be turned into JSON");
         std::fs::write(&path, text).map_err(|e| format!("Could not write {}: {e}", path.display()))
     }
 
@@ -90,7 +101,52 @@ impl Settings {
     }
 }
 
-/// Your user folder, for example C:\Users\you
+/// Your user folder, for example `C:\Users\you`.
 fn home_folder() -> PathBuf {
-    std::env::var("USERPROFILE").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("."))
+    std::env::var("USERPROFILE").map_or_else(|_| PathBuf::from("."), PathBuf::from)
+}
+
+// Tests: small programs that check our code still does what we expect.
+// Run them all with `cargo test`.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid() {
+        assert!(Settings::default().check().is_ok());
+    }
+
+    #[test]
+    fn missing_lines_use_defaults() {
+        let settings = Settings::from_json(r#"{ "fps": 120 }"#).unwrap();
+        assert_eq!(settings.fps, 120);
+        assert_eq!(settings.clip_seconds, Settings::default().clip_seconds);
+    }
+
+    #[test]
+    fn file_with_bom_is_read() {
+        let settings = Settings::from_json("\u{feff}{ \"clip_seconds\": 10 }").unwrap();
+        assert_eq!(settings.clip_seconds, 10);
+    }
+
+    #[test]
+    fn bad_numbers_are_rejected() {
+        assert!(Settings::from_json(r#"{ "fps": 0 }"#).is_err());
+        assert!(Settings::from_json(r#"{ "clip_seconds": 0 }"#).is_err());
+        assert!(Settings::from_json(r#"{ "quality": 99 }"#).is_err());
+    }
+
+    #[test]
+    fn typos_give_a_friendly_error() {
+        let error = Settings::from_json("{ fps: 60 ").unwrap_err();
+        assert!(error.contains("typo"));
+    }
+
+    #[test]
+    fn settings_survive_a_round_trip() {
+        let original = Settings::default();
+        let text = serde_json::to_string(&original).unwrap();
+        assert_eq!(Settings::from_json(&text).unwrap(), original);
+    }
 }
