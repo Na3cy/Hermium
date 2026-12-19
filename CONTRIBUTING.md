@@ -23,6 +23,8 @@ Thanks for wanting to help! Hermium is a beginner-friendly project, so questions
 
 ## Making a change
 
+New to Git? Follow the [Git guide for beginners](docs/git-guide.md), which explains every step.
+
 1. For anything bigger than a tiny fix, open an issue first so we can agree on the idea.
 2. Create a branch from `main` with a short, descriptive name, for example `feat/replay-buffer`
    or `fix/settings-typo`. Never commit straight to `main`.
