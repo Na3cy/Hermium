@@ -6,6 +6,7 @@
 //!
 //! If the file does not exist yet, Hermium creates it with the defaults below.
 
+use crate::hotkey::{Hotkey, HotkeyError};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -13,24 +14,67 @@ use std::path::{Path, PathBuf};
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(default)] // if a line is missing from the file, use the default for it
 pub struct Settings {
-    /// How many seconds to record.
+    /// How many seconds a saved clip contains (the last N seconds before you press the hotkey).
     pub clip_seconds: u32,
+    /// The keyboard shortcut that saves a clip, for example "Alt+F8" or "Ctrl+Shift+S".
+    pub hotkey: String,
     /// Frames per second: 30 is smooth, 60 is very smooth, 120+ for fast games.
     pub fps: u32,
     /// Picture quality from 1 (best, big files) to 51 (worst, tiny files). 18-25 is a good range.
     pub quality: u32,
+    /// Video format: "h264", "h265" or "av1".
+    pub codec: Codec,
     /// Which screen to record: 0 is your main screen, 1 the next one, and so on.
     pub monitor: u32,
     /// Folder where videos are saved.
     pub output_folder: PathBuf,
 }
 
+/// The video formats Hermium can record in. Newer formats can look better for the same
+/// file size, but older devices and apps may not play them.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")] // written as "h264", "h265", "av1" in settings.json
+pub enum Codec {
+    /// Plays everywhere: phones, Discord, every video app. The safe choice.
+    #[default]
+    H264,
+    /// Often smaller files than H.264 for the same picture. Plays on most modern
+    /// devices, but some older ones and some Apple apps may refuse it.
+    H265,
+    /// The newest format. Needs an RTX 40 series card or newer to record, and some
+    /// apps cannot play it yet. File size depends on the quality setting, so it is not
+    /// always smaller.
+    Av1,
+}
+
+impl Codec {
+    /// The name of FFmpeg's encoder that makes this format on an NVIDIA graphics card.
+    pub fn nvidia_encoder(self) -> &'static str {
+        match self {
+            Codec::H264 => "h264_nvenc",
+            Codec::H265 => "hevc_nvenc",
+            Codec::Av1 => "av1_nvenc",
+        }
+    }
+
+    /// The label to put on the video inside an MP4, if the default one is a problem.
+    /// Apple players only accept H.265 labelled "hvc1", not FFmpeg's default "hev1".
+    pub fn mp4_tag(self) -> Option<&'static str> {
+        match self {
+            Codec::H265 => Some("hvc1"),
+            Codec::H264 | Codec::Av1 => None,
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             clip_seconds: 30,
+            hotkey: "Alt+F8".to_string(),
             fps: 60,
             quality: 23,
+            codec: Codec::default(),
             monitor: 0,
             output_folder: home_folder().join("Videos").join("Hermium"),
         }
@@ -49,6 +93,9 @@ pub enum SettingsError {
     /// The file is not valid JSON, or a value has the wrong type.
     #[error("settings.json has a typo ({0}). Fix it, or delete the file to get the defaults back")]
     Parse(#[from] serde_json::Error),
+    /// The hotkey text is not valid.
+    #[error(transparent)]
+    Hotkey(#[from] HotkeyError),
     /// A number is outside the allowed range.
     #[error("{name} must be between {min} and {max}")]
     OutOfRange {
@@ -118,6 +165,7 @@ impl Settings {
                 return Err(SettingsError::OutOfRange { name, min, max });
             }
         }
+        Hotkey::parse(&self.hotkey)?;
         Ok(())
     }
 }
@@ -156,6 +204,18 @@ mod tests {
         assert!(Settings::from_json(r#"{ "fps": 0 }"#).is_err());
         assert!(Settings::from_json(r#"{ "clip_seconds": 0 }"#).is_err());
         assert!(Settings::from_json(r#"{ "quality": 99 }"#).is_err());
+        assert!(Settings::from_json(r#"{ "hotkey": "Banana" }"#).is_err());
+    }
+
+    #[test]
+    fn codec_is_read_from_the_file() {
+        assert_eq!(Settings::default().codec, Codec::H264);
+        let settings = Settings::from_json(r#"{ "codec": "av1" }"#).unwrap();
+        assert_eq!(settings.codec, Codec::Av1);
+        assert_eq!(settings.codec.nvidia_encoder(), "av1_nvenc");
+        assert_eq!(Codec::H265.mp4_tag(), Some("hvc1"));
+        assert_eq!(Codec::H264.mp4_tag(), None);
+        assert!(Settings::from_json(r#"{ "codec": "mp3" }"#).is_err());
     }
 
     #[test]

@@ -1,65 +1,78 @@
-//! Hermium: a lightweight, open-source game clipper for Windows.
+//! Hermium: lightweight, open-source instant replay for Windows.
 //!
 //! When you run the app, Rust starts at the `main` function below.
-//! Right now Hermium records your screen and saves it as an MP4 video.
-//! How long, how smooth (fps) and how sharp are set in settings.json (see `settings.rs`).
+//! Hermium records your screen nonstop in the background. Press the hotkey
+//! (Alt+F8 unless you change it) to save the last 30 seconds as an MP4.
+//! Everything is set in settings.json (see `settings.rs`).
 
-mod recorder; // the code in recorder.rs
+mod hotkey; // the code in hotkey.rs
+mod job; // the code in job.rs
+mod replay; // the code in replay.rs
 mod settings; // the code in settings.rs
 
-use recorder::RecordError;
+use hotkey::Hotkey;
 use settings::Settings;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("Hermium: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Does the real work. Any error is returned as a message for `main` to print.
+fn run() -> Result<(), String> {
     // 1. Read the settings (or create settings.json the first time).
     println!("Settings file: {}", Settings::file_path().display());
-    let settings = match Settings::load() {
-        Ok(settings) => settings,
-        Err(message) => {
-            eprintln!("Problem with your settings: {message}");
-            return ExitCode::FAILURE;
-        }
-    };
+    let settings = Settings::load().map_err(|e| e.to_string())?;
+    // Claim the hotkey first. If another Hermium is already running, this fails
+    // before we touch its recording.
+    Hotkey::parse(&settings.hotkey)
+        .and_then(|hotkey| hotkey.register(&settings.hotkey))
+        .map_err(|e| e.to_string())?;
 
-    // 2. Make sure the output folder exists.
-    if let Err(error) = std::fs::create_dir_all(&settings.output_folder) {
-        eprintln!(
-            "Could not create the folder {}: {error}",
-            settings.output_folder.display()
-        );
-        return ExitCode::FAILURE;
-    }
+    std::fs::create_dir_all(&settings.output_folder)
+        .map_err(|e| format!("could not create {}: {e}", settings.output_folder.display()))?;
 
-    // Use the current time in the file name, so a new video never overwrites an old one.
-    let seconds_since_1970 = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let output_path = settings
-        .output_folder
-        .join(format!("clip-{seconds_since_1970}.mp4"));
+    // 2. Start recording nonstop in the background.
+    let buffer = replay::buffer_folder();
+    let mut ffmpeg = replay::start(&settings, &buffer).map_err(|e| e.to_string())?;
+
+    // If FFmpeg ever stops, there is nothing to save, so stop Hermium too.
+    std::thread::spawn(move || {
+        let status = ffmpeg.wait();
+        eprintln!("Hermium: the recording stopped unexpectedly ({status:?}).");
+        eprintln!("Please report it at https://github.com/Na3cy/Hermium/issues");
+        std::process::exit(1);
+    });
 
     println!(
-        "Hermium: recording screen {} for {} seconds at {} fps...",
-        settings.monitor, settings.clip_seconds, settings.fps
+        "Instant replay is on. Press {} to save the last {} seconds. Press Ctrl+C to quit.",
+        settings.hotkey, settings.clip_seconds
+    );
+    println!(
+        "(A clip can only hold what was recorded since Hermium started, so the full {} seconds are ready after {} seconds.)",
+        settings.clip_seconds, settings.clip_seconds
     );
 
-    // 3. Record, then tell the user how it went.
-    match recorder::record(&settings, &output_path) {
-        Ok(()) => {
-            println!("Done! Your video is here:");
-            println!("{}", output_path.display());
-            ExitCode::SUCCESS
+    // 3. Wait for the hotkey. Each press saves a clip.
+    hotkey::wait_for_presses(|| {
+        let output = replay::unique_clip_path(&settings.output_folder, seconds_since_1970());
+        match replay::save_clip(&buffer, &settings, &output) {
+            Ok(()) => println!("Saved {}", output.display()),
+            Err(error) => eprintln!("Hermium: {error}"),
         }
-        Err(RecordError::FfmpegNotFound(_)) => {
-            eprintln!("Could not find FFmpeg. Install it with:  winget install Gyan.FFmpeg");
-            eprintln!("Then close this terminal, open a new one, and try again.");
-            ExitCode::FAILURE
-        }
-        Err(error @ RecordError::FfmpegFailed(_)) => {
-            eprintln!("Hermium: {error}.");
-            eprintln!("Please report it at https://github.com/Na3cy/Hermium/issues");
-            ExitCode::FAILURE
-        }
-    }
+    });
+    Ok(())
+}
+
+/// The current time as seconds since 1 January 1970, the usual way computers count time.
+fn seconds_since_1970() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
