@@ -29,7 +29,11 @@ fn run() -> Result<(), String> {
     // 1. Read the settings (or create settings.json the first time).
     println!("Settings file: {}", Settings::file_path().display());
     let settings = Settings::load().map_err(|e| e.to_string())?;
-    let hotkey = Hotkey::parse(&settings.hotkey).map_err(|e| e.to_string())?;
+    // Claim the hotkey first. If another Hermium is already running, this fails
+    // before we touch its recording.
+    Hotkey::parse(&settings.hotkey)
+        .and_then(|hotkey| hotkey.register(&settings.hotkey))
+        .map_err(|e| e.to_string())?;
 
     std::fs::create_dir_all(&settings.output_folder)
         .map_err(|e| format!("could not create {}: {e}", settings.output_folder.display()))?;
@@ -50,17 +54,20 @@ fn run() -> Result<(), String> {
         "Instant replay is on. Press {} to save the last {} seconds. Press Ctrl+C to quit.",
         settings.hotkey, settings.clip_seconds
     );
+    println!(
+        "(A clip can only hold what was recorded since Hermium started, so the full {} seconds are ready after {} seconds.)",
+        settings.clip_seconds, settings.clip_seconds
+    );
 
     // 3. Wait for the hotkey. Each press saves a clip.
-    hotkey
-        .listen(&settings.hotkey, || {
-            let output = settings.output_folder.join(clip_file_name());
-            match replay::save_clip(&buffer, settings.clip_seconds, &output) {
-                Ok(()) => println!("Saved {}", output.display()),
-                Err(error) => eprintln!("Hermium: {error}"),
-            }
-        })
-        .map_err(|e| e.to_string())
+    hotkey::wait_for_presses(|| {
+        let output = settings.output_folder.join(clip_file_name());
+        match replay::save_clip(&buffer, settings.clip_seconds, &output) {
+            Ok(()) => println!("Saved {}", output.display()),
+            Err(error) => eprintln!("Hermium: {error}"),
+        }
+    });
+    Ok(())
 }
 
 /// A file name that is different every time, for example `clip-1797708585.mp4`.
