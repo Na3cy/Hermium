@@ -62,7 +62,7 @@ fn run() -> Result<(), String> {
     // 3. Wait for the hotkey. Each press saves a clip.
     hotkey::wait_for_presses(|| {
         let output = replay::unique_clip_path(&settings.output_folder, seconds_since_1970());
-        match replay::save_clip(&buffer, settings.clip_seconds, &output) {
+        match replay::save_clip(&buffer, &settings, &output) {
             Ok(()) => println!("Saved {}", output.display()),
             Err(error) => eprintln!("Hermium: {error}"),
         }

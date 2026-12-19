@@ -118,7 +118,7 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
         "-r",
         &fps,
         "-c:v",
-        "h264_nvenc", // make the video on the NVIDIA chip
+        settings.codec.nvidia_encoder(), // make the video on the NVIDIA chip, in the chosen format
         "-preset",
         "p4",
         "-cq",
@@ -151,12 +151,12 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
         "-reset_timestamps",
         "1",
         "-segment_format",
-        "mpegts", // a format made to be cut and glued
-        // Write each frame to disk right away instead of collecting 256 KB first.
-        // Without this, the newest 1 to 2 seconds can still be in memory when you save.
+        "matroska", // MKV: works for every format, including AV1
+        // Write every frame to disk right away (and close MKV "clusters" every 0.1 s),
+        // so the newest 1 to 2 seconds are already on disk when you save.
         "-segment_format_options",
-        "flush_packets=1",
-        "seg%04d.ts",
+        "flush_packets=1:cluster_time_limit=100",
+        "seg%04d.mkv",
     ]
     .iter()
     .map(ToString::to_string)
@@ -164,7 +164,8 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
 }
 
 /// Glues the newest pieces into `output`. Takes a fraction of a second.
-pub fn save_clip(folder: &Path, clip_seconds: u32, output: &Path) -> Result<(), ReplayError> {
+pub fn save_clip(folder: &Path, settings: &Settings, output: &Path) -> Result<(), ReplayError> {
+    let clip_seconds = settings.clip_seconds;
     let io_error = |source| ReplayError::Io {
         path: folder.to_path_buf(),
         source,
@@ -198,13 +199,18 @@ pub fn save_clip(folder: &Path, clip_seconds: u32, output: &Path) -> Result<(), 
     let concat_path = folder.join("clip-list.txt");
     std::fs::write(&concat_path, concat_list).map_err(io_error)?;
 
-    let mut ffmpeg = Command::new("ffmpeg")
+    let mut save = Command::new("ffmpeg");
+    save
         // -nostdin: never wait for keyboard input. -n: never overwrite a file; fail instead.
         .args(["-nostdin", "-n", "-hide_banner", "-loglevel", "fatal"])
         .args(["-f", "concat", "-i"])
         .arg(&concat_path)
         .args(["-c", "copy"]) // copy the video as it is: no re-encoding
-        .args(["-movflags", "+faststart"]) // lets players start the MP4 right away
+        .args(["-movflags", "+faststart"]); // lets players start the MP4 right away
+    if let Some(tag) = settings.codec.mp4_tag() {
+        save.args(["-tag:v", tag]);
+    }
+    let mut ffmpeg = save
         .arg(output)
         .stdin(Stdio::null())
         .spawn()
@@ -239,15 +245,15 @@ fn newest_pieces(finished: &[&str], count: u32) -> Vec<String> {
     finished[start..].iter().map(ToString::to_string).collect()
 }
 
-/// The file name FFmpeg uses after `name` (for example `seg0004.ts` after `seg0003.ts`),
-/// going back to `seg0000.ts` after the last one, like a loop.
+/// The file name FFmpeg uses after `name` (for example `seg0004.mkv` after `seg0003.mkv`),
+/// going back to `seg0000.mkv` after the last one, like a loop.
 fn piece_after(name: &str, wrap: u32) -> Option<String> {
     let number: u32 = name
         .strip_prefix("seg")?
-        .strip_suffix(".ts")?
+        .strip_suffix(".mkv")?
         .parse()
         .ok()?;
-    Some(format!("seg{:04}.ts", (number + 1) % wrap))
+    Some(format!("seg{:04}.mkv", (number + 1) % wrap))
 }
 
 #[cfg(test)]
@@ -263,17 +269,17 @@ mod tests {
 
     #[test]
     fn takes_the_newest_pieces() {
-        let finished = ["seg0001.ts", "seg0002.ts", "seg0003.ts"];
-        assert_eq!(newest_pieces(&finished, 2), ["seg0002.ts", "seg0003.ts"]);
+        let finished = ["seg0001.mkv", "seg0002.mkv", "seg0003.mkv"];
+        assert_eq!(newest_pieces(&finished, 2), ["seg0002.mkv", "seg0003.mkv"]);
         assert_eq!(newest_pieces(&finished, 10).len(), 3);
         assert_eq!(newest_pieces(&[], 5).len(), 0);
     }
 
     #[test]
     fn next_piece_loops_around() {
-        assert_eq!(piece_after("seg0003.ts", 18).unwrap(), "seg0004.ts");
-        assert_eq!(piece_after("seg0017.ts", 18).unwrap(), "seg0000.ts");
-        assert!(piece_after("other.ts", 18).is_none());
+        assert_eq!(piece_after("seg0003.mkv", 18).unwrap(), "seg0004.mkv");
+        assert_eq!(piece_after("seg0017.mkv", 18).unwrap(), "seg0000.mkv");
+        assert!(piece_after("other.mkv", 18).is_none());
     }
 
     #[test]
@@ -296,10 +302,9 @@ mod tests {
     #[test]
     fn recorder_writes_frames_right_away() {
         let args = buffer_args(&Settings::default());
-        assert!(
-            args.windows(2)
-                .any(|pair| pair == ["-segment_format_options", "flush_packets=1"])
-        );
+        assert!(args.windows(2).any(
+            |pair| pair[0] == "-segment_format_options" && pair[1].contains("flush_packets=1")
+        ));
         assert_eq!(args[0], "-nostdin");
     }
 
@@ -321,6 +326,7 @@ mod tests {
         ));
         assert!(has("-r", "120"));
         assert!(has("-cq", "20"));
+        assert!(has("-c:v", "h264_nvenc")); // the default format
         assert!(has("-g", "240")); // a keyframe every 2 seconds at 120 fps
         assert!(has("-surfaces", "2"));
         assert!(has("-segment_wrap", "18"));

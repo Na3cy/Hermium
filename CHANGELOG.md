@@ -12,6 +12,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Instant replay: Hermium records nonstop and saves the last `clip_seconds` when you press
   the hotkey (default Alt+F8). Saving joins recorded pieces without re-encoding, in well under a second.
 - `hotkey` setting.
+- `codec` setting to record in H.264, H.265 or AV1.
 - FFmpeg now stops automatically whenever Hermium stops.
 - `scripts/check-ram.ps1` checks that Hermium stays under 150 MB of RAM (it uses about 50 MB).
 
