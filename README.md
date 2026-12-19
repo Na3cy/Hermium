@@ -28,6 +28,8 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 
 No accounts, no social feed, no uploads.
 
+The full plan is in [ROADMAP.md](ROADMAP.md).
+
 ## Requirements
 
 - Windows 10 (version 2004 or newer) or Windows 11
