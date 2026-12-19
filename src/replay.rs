@@ -150,7 +150,8 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
 }
 
 /// Glues the newest pieces into `output`. Takes a fraction of a second.
-pub fn save_clip(folder: &Path, clip_seconds: u32, output: &Path) -> Result<(), ReplayError> {
+pub fn save_clip(folder: &Path, settings: &Settings, output: &Path) -> Result<(), ReplayError> {
+    let clip_seconds = settings.clip_seconds;
     let io_error = |source| ReplayError::Io {
         path: folder.to_path_buf(),
         source,
@@ -184,13 +185,18 @@ pub fn save_clip(folder: &Path, clip_seconds: u32, output: &Path) -> Result<(), 
     let concat_path = folder.join("clip-list.txt");
     std::fs::write(&concat_path, concat_list).map_err(io_error)?;
 
-    let mut ffmpeg = Command::new("ffmpeg")
+    let mut save = Command::new("ffmpeg");
+    save
         // -nostdin: never wait for keyboard input. -n: never overwrite a file; fail instead.
         .args(["-nostdin", "-n", "-hide_banner", "-loglevel", "fatal"])
         .args(["-f", "concat", "-i"])
         .arg(&concat_path)
         .args(["-c", "copy"]) // copy the video as it is: no re-encoding
-        .args(["-movflags", "+faststart"]) // lets players start the MP4 right away
+        .args(["-movflags", "+faststart"]); // lets players start the MP4 right away
+    if let Some(tag) = settings.codec.mp4_tag() {
+        save.args(["-tag:v", tag]);
+    }
+    let mut ffmpeg = save
         .arg(output)
         .stdin(Stdio::null())
         .spawn()

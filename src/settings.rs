@@ -30,17 +30,20 @@ pub struct Settings {
     pub output_folder: PathBuf,
 }
 
-/// The video formats Hermium can record in. Newer formats make smaller files at the
-/// same quality, but older devices and apps may not play them.
+/// The video formats Hermium can record in. Newer formats can look better for the same
+/// file size, but older devices and apps may not play them.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")] // written as "h264", "h265", "av1" in settings.json
 pub enum Codec {
     /// Plays everywhere: phones, Discord, every video app. The safe choice.
     #[default]
     H264,
-    /// About 30% smaller files than H.264. Plays on most modern devices.
+    /// Often smaller files than H.264 for the same picture. Plays on most modern
+    /// devices, but some older ones and some Apple apps may refuse it.
     H265,
-    /// About 50% smaller files than H.264. Needs an RTX 40 series card or newer to record.
+    /// The newest format. Needs an RTX 40 series card or newer to record, and some
+    /// apps cannot play it yet. File size depends on the quality setting, so it is not
+    /// always smaller.
     Av1,
 }
 
@@ -51,6 +54,15 @@ impl Codec {
             Codec::H264 => "h264_nvenc",
             Codec::H265 => "hevc_nvenc",
             Codec::Av1 => "av1_nvenc",
+        }
+    }
+
+    /// The label to put on the video inside an MP4, if the default one is a problem.
+    /// Apple players only accept H.265 labelled "hvc1", not FFmpeg's default "hev1".
+    pub fn mp4_tag(self) -> Option<&'static str> {
+        match self {
+            Codec::H265 => Some("hvc1"),
+            Codec::H264 | Codec::Av1 => None,
         }
     }
 }
@@ -201,6 +213,8 @@ mod tests {
         let settings = Settings::from_json(r#"{ "codec": "av1" }"#).unwrap();
         assert_eq!(settings.codec, Codec::Av1);
         assert_eq!(settings.codec.nvidia_encoder(), "av1_nvenc");
+        assert_eq!(Codec::H265.mp4_tag(), Some("hvc1"));
+        assert_eq!(Codec::H264.mp4_tag(), None);
         assert!(Settings::from_json(r#"{ "codec": "mp3" }"#).is_err());
     }
 
