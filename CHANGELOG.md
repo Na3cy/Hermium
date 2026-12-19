@@ -9,6 +9,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Hermium logo: shown in the README and built into `hermium.exe` as its icon.
 - Instant replay: Hermium records nonstop and saves the last `clip_seconds` when you press
   the hotkey (default Alt+F8). Saving joins recorded pieces without re-encoding, in well under a second.
 - `hotkey` setting.
@@ -31,3 +32,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Rewrote the project in Rust (it started as a C# "hello world").
 - Pinned dependencies and the Rust toolchain to exact versions.
 - Errors are now typed (`thiserror`) instead of plain text.
+
+### Fixed
+
+- Hermium no longer says "could not find FFmpeg" when FFmpeg is installed but fails to start
+  (for example, access denied). It now shows the real reason.

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" alt="Hermium logo: a white wing on a green background" width="160">
+</p>
+
 # Hermium
 
 [![CI](https://github.com/Na3cy/Hermium/actions/workflows/ci.yml/badge.svg)](https://github.com/Na3cy/Hermium/actions/workflows/ci.yml)
@@ -23,6 +27,8 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [ ] Clip library, trimming and export (including "compress to Discord size")
 
 No accounts, no social feed, no uploads.
+
+The full plan is in [ROADMAP.md](ROADMAP.md).
 
 ## Requirements
 

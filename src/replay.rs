@@ -23,8 +23,12 @@ const SEGMENT_LIST: &str = "segments.txt";
 /// What can go wrong with the replay buffer.
 #[derive(Debug, thiserror::Error)]
 pub enum ReplayError {
-    #[error("could not start FFmpeg ({0}). Install it with: winget install Gyan.FFmpeg")]
-    FfmpegNotFound(#[source] std::io::Error),
+    /// Windows could not find a program called `ffmpeg`.
+    #[error("could not find FFmpeg. Install it with: winget install Gyan.FFmpeg")]
+    FfmpegNotFound,
+    /// FFmpeg was found, but Windows could not start it (for example, access denied).
+    #[error("FFmpeg is installed but could not be started: {0}")]
+    FfmpegStartFailed(#[source] std::io::Error),
     #[error("could not use the buffer folder {path}: {source}")]
     Io {
         path: PathBuf,
@@ -62,9 +66,19 @@ pub fn start(settings: &Settings, folder: &Path) -> Result<Child, ReplayError> {
         .current_dir(folder) // FFmpeg writes the pieces here
         .stdin(Stdio::null())
         .spawn()
-        .map_err(ReplayError::FfmpegNotFound)?;
+        .map_err(start_error)?;
     crate::job::stop_with_hermium(&ffmpeg)?;
     Ok(ffmpeg)
+}
+
+/// Sorts a "could not start FFmpeg" error into the right `ReplayError`.
+/// Only a missing program means "not found"; anything else keeps its real reason.
+fn start_error(error: std::io::Error) -> ReplayError {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        ReplayError::FfmpegNotFound
+    } else {
+        ReplayError::FfmpegStartFailed(error)
+    }
 }
 
 /// How many finished pieces a clip needs. The piece being recorded right now is added on top.
@@ -94,7 +108,10 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
         settings.monitor, video.fps, settings.show_cursor
     );
     let segment_seconds = SEGMENT_SECONDS.to_string();
-    let keyframe_rule = format!("expr:gte(t,n_forced*{SEGMENT_SECONDS})");
+    // "2 seconds after the last forced keyframe", not "every 2 seconds since the start":
+    // after a still moment the second rule would fire many times in a row and make
+    // pieces with only one frame.
+    let keyframe_rule = format!("expr:isnan(prev_forced_t)+gte(t,prev_forced_t+{SEGMENT_SECONDS})");
     let fps = video.fps.to_string();
     // Constant: exactly `fps` frames every second, repeating a frame when the screen is still.
     // Variable: only the frames Windows sends, which is fewer when little moves.
@@ -155,7 +172,7 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
         "-segment_list",
         SEGMENT_LIST,
         "-segment_list_type",
-        "flat",
+        "csv", // each line: file name, start time, end time
         "-segment_list_size",
         &list_size,
         "-reset_timestamps",
@@ -191,17 +208,17 @@ pub fn save_clip(folder: &Path, settings: &Settings, output: &Path) -> Result<()
         }
         Err(e) => return Err(io_error(e)),
     };
-    let finished: Vec<&str> = list.lines().filter(|line| !line.is_empty()).collect();
+    let finished = parse_piece_list(&list);
     let pieces = newest_pieces(&finished, pieces_per_clip(clip_seconds));
     let Some(newest) = pieces.last() else {
         return Err(ReplayError::NothingRecorded);
     };
     // Also take the piece being recorded right now, so the clip ends at the moment you pressed the key.
-    let current = piece_after(newest, loop_size(clip_seconds))
+    let current = piece_after(&newest.name, loop_size(clip_seconds))
         .filter(|current| folder.join(current).exists());
 
     let concat_path = folder.join("clip-list.txt");
-    std::fs::write(&concat_path, concat_list(&pieces, current.as_deref())).map_err(io_error)?;
+    std::fs::write(&concat_path, concat_list(pieces, current.as_deref())).map_err(io_error)?;
 
     let mut save = Command::new("ffmpeg");
     save
@@ -218,7 +235,7 @@ pub fn save_clip(folder: &Path, settings: &Settings, output: &Path) -> Result<()
         .arg(output)
         .stdin(Stdio::null())
         .spawn()
-        .map_err(ReplayError::FfmpegNotFound)?;
+        .map_err(start_error)?;
     // If Hermium closes while saving, this FFmpeg stops too.
     crate::job::stop_with_hermium(&ffmpeg)?;
     let status = ffmpeg.wait().map_err(io_error)?;
@@ -230,15 +247,44 @@ pub fn save_clip(folder: &Path, settings: &Settings, output: &Path) -> Result<()
     }
 }
 
+/// One finished piece of video, as FFmpeg lists it: its file name and when it
+/// starts and ends, in seconds since recording began.
+#[derive(Debug, Clone, PartialEq)]
+struct Piece {
+    name: String,
+    start: f64,
+    end: f64,
+}
+
+/// Reads FFmpeg's list of finished pieces (oldest first). Each line looks like
+/// `seg0003.mkv,6.000000,8.000000`. Lines that don't look like that are skipped.
+fn parse_piece_list(text: &str) -> Vec<Piece> {
+    text.lines()
+        .filter_map(|line| {
+            let mut parts = line.trim().split(',');
+            let name = parts.next()?.to_string();
+            let start = parts.next()?.parse().ok()?;
+            let end = parts.next()?.parse().ok()?;
+            Some(Piece { name, start, end })
+        })
+        .collect()
+}
+
 /// The small text file FFmpeg's "concat" reads: which pieces to glue, in order.
 ///
-/// Every finished piece is marked as exactly 2 seconds long. With a variable frame
-/// rate, a piece where nothing moved may hold only a frame or two, and without this
-/// mark FFmpeg would squeeze the still moments out and the clip would play too short.
-fn concat_list(finished: &[String], current: Option<&str>) -> String {
+/// Each finished piece gets its real length: from its start to the start of the next
+/// piece (or to its own end, for the newest one). With a variable frame rate, a piece
+/// where nothing moved may hold only a frame or two, and without these lengths FFmpeg
+/// would squeeze the still moments out or stretch them, and the clip would play wrong.
+fn concat_list(finished: &[Piece], current: Option<&str>) -> String {
     let mut lines: Vec<String> = finished
         .iter()
-        .map(|piece| format!("file '{piece}'\nduration {SEGMENT_SECONDS}\n"))
+        .enumerate()
+        .map(|(i, piece)| {
+            let until = finished.get(i + 1).map_or(piece.end, |next| next.start);
+            let seconds = (until - piece.start).max(0.0);
+            format!("file '{}'\nduration {seconds:.6}\n", piece.name)
+        })
         .collect();
     if let Some(piece) = current {
         lines.push(format!("file '{piece}'\n")); // still growing, so no fixed length
@@ -258,11 +304,10 @@ pub fn unique_clip_path(folder: &Path, seconds_since_1970: u64) -> PathBuf {
     path
 }
 
-/// The last `count` names from the list of finished pieces (oldest first).
-fn newest_pieces(finished: &[&str], count: u32) -> Vec<String> {
+/// The last `count` pieces from the list of finished pieces (oldest first).
+fn newest_pieces(finished: &[Piece], count: u32) -> &[Piece] {
     let count = usize::try_from(count).unwrap_or(usize::MAX);
-    let start = finished.len().saturating_sub(count);
-    finished[start..].iter().map(ToString::to_string).collect()
+    &finished[finished.len().saturating_sub(count)..]
 }
 
 /// The file name FFmpeg uses after `name` (for example `seg0004.mkv` after `seg0003.mkv`),
@@ -288,10 +333,36 @@ mod tests {
         assert_eq!(pieces_per_clip(1), 1);
     }
 
+    fn piece(name: &str, start: f64, end: f64) -> Piece {
+        Piece {
+            name: name.to_string(),
+            start,
+            end,
+        }
+    }
+
+    #[test]
+    fn reads_the_piece_list() {
+        let list = "seg0001.mkv,2.000000,4.000000\nbroken line\nseg0002.mkv,4.000000,6.016000\n";
+        assert_eq!(
+            parse_piece_list(list),
+            [
+                piece("seg0001.mkv", 2.0, 4.0),
+                piece("seg0002.mkv", 4.0, 6.016)
+            ]
+        );
+    }
+
     #[test]
     fn takes_the_newest_pieces() {
-        let finished = ["seg0001.mkv", "seg0002.mkv", "seg0003.mkv"];
-        assert_eq!(newest_pieces(&finished, 2), ["seg0002.mkv", "seg0003.mkv"]);
+        let finished = [
+            piece("seg0001.mkv", 0.0, 2.0),
+            piece("seg0002.mkv", 2.0, 4.0),
+            piece("seg0003.mkv", 4.0, 6.0),
+        ];
+        let newest = newest_pieces(&finished, 2);
+        assert_eq!(newest[0].name, "seg0002.mkv");
+        assert_eq!(newest.len(), 2);
         assert_eq!(newest_pieces(&finished, 10).len(), 3);
         assert_eq!(newest_pieces(&[], 5).len(), 0);
     }
@@ -304,22 +375,23 @@ mod tests {
     }
 
     #[test]
-    fn concat_list_marks_finished_pieces_as_two_seconds() {
-        let finished = ["seg0001.mkv".to_string(), "seg0002.mkv".to_string()];
+    fn concat_list_uses_each_pieces_real_length() {
+        // After a still moment, pieces are not 2 seconds long: here the second one is 7.
+        let finished = [
+            piece("seg0001.mkv", 0.0, 2.0),
+            piece("seg0002.mkv", 2.0, 9.0),
+            piece("seg0003.mkv", 9.0, 11.016),
+        ];
         assert_eq!(
-            concat_list(&finished, Some("seg0003.mkv")),
-            "file 'seg0001.mkv'
-duration 2
-file 'seg0002.mkv'
-duration 2
-file 'seg0003.mkv'
-"
+            concat_list(&finished, Some("seg0004.mkv")),
+            "file 'seg0001.mkv'\nduration 2.000000\n\
+             file 'seg0002.mkv'\nduration 7.000000\n\
+             file 'seg0003.mkv'\nduration 2.016000\n\
+             file 'seg0004.mkv'\n"
         );
         assert_eq!(
             concat_list(&finished[..1], None),
-            "file 'seg0001.mkv'
-duration 2
-"
+            "file 'seg0001.mkv'\nduration 2.000000\n"
         );
     }
 
@@ -404,9 +476,29 @@ duration 2
         assert!(has("-r", "120"));
         assert!(has("-b:v", "20M"));
         assert!(has("-c:v", "h264_nvenc")); // the default format
-        assert!(has("-force_key_frames", "expr:gte(t,n_forced*2)")); // a keyframe every 2 seconds
+        assert!(has(
+            "-force_key_frames",
+            "expr:isnan(prev_forced_t)+gte(t,prev_forced_t+2)"
+        )); // a keyframe 2 seconds after the last one
         assert!(has("-surfaces", "2"));
         assert!(has("-segment_wrap", "18"));
         assert!(has("-segment_list_size", "16"));
+    }
+
+    #[test]
+    fn missing_program_means_not_found() {
+        let error = std::io::Error::from(std::io::ErrorKind::NotFound);
+        assert!(matches!(start_error(error), ReplayError::FfmpegNotFound));
+    }
+
+    #[test]
+    fn other_start_errors_keep_their_reason() {
+        let error = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        match start_error(error) {
+            ReplayError::FfmpegStartFailed(inner) => {
+                assert_eq!(inner.kind(), std::io::ErrorKind::PermissionDenied);
+            }
+            other => panic!("expected FfmpegStartFailed, got {other:?}"),
+        }
     }
 }
