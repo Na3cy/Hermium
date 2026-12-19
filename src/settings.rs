@@ -56,7 +56,9 @@ impl Settings {
 
         let text = std::fs::read_to_string(&path)
             .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
-        let settings: Settings = serde_json::from_str(text.trim_start_matches('{feff}')) // ignore an invisible marker some editors add.map_err(|e| {
+        // Some editors add an invisible marker (a "BOM") at the start of the file. Skip it.
+        let text = text.trim_start_matches('\u{feff}');
+        let settings: Settings = serde_json::from_str(text).map_err(|e| {
             format!("settings.json has a typo ({e}). Fix it, or delete the file to get the defaults back.")
         })?;
         settings.check()?;
