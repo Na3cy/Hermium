@@ -4,7 +4,9 @@ A free, open-source game clipper for Windows. Hermium keeps an instant replay
 buffer running in the background so you can save the last moments of your game
 with one hotkey, while using as little memory as possible.
 
-> **Status:** very early. Right now it records your main screen for 10 seconds and saves it to `Videos\Hermium`.
+> **Status:** very early. Right now it records your screen and saves it to `Videos\Hermium`.
+> Clip length, fps, quality and screen are set in `%APPDATA%\Hermium\settings.json`
+> (created with defaults the first time you run it).
 
 ## Planned features
 
