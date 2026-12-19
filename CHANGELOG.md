@@ -9,12 +9,20 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Instant replay: Hermium records nonstop and saves the last `clip_seconds` when you press
+  the hotkey (default Alt+F8). Saving joins recorded pieces without re-encoding, in well under a second.
+- `hotkey` setting.
+- FFmpeg now stops automatically whenever Hermium stops.
+- `scripts/check-ram.ps1` checks that Hermium stays under 150 MB of RAM (it uses about 50 MB).
+
 - Record the screen to an MP4 file with Windows Graphics Capture and NVIDIA NVENC (through FFmpeg).
 - `settings.json` in `%APPDATA%\Hermium` to choose clip length, fps, quality and monitor.
 - Steady (constant) frame rate in recordings.
 - Unit tests, GitHub Actions CI, issue and pull request templates, and Dependabot.
 
 ### Changed
+
+- Hermium no longer records a single fixed-length video; it runs the replay buffer instead.
 
 - Rewrote the project in Rust (it started as a C# "hello world").
 - Pinned dependencies and the Rust toolchain to exact versions.

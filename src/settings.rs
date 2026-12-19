@@ -6,6 +6,7 @@
 //!
 //! If the file does not exist yet, Hermium creates it with the defaults below.
 
+use crate::hotkey::{Hotkey, HotkeyError};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -13,8 +14,10 @@ use std::path::{Path, PathBuf};
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(default)] // if a line is missing from the file, use the default for it
 pub struct Settings {
-    /// How many seconds to record.
+    /// How many seconds a saved clip contains (the last N seconds before you press the hotkey).
     pub clip_seconds: u32,
+    /// The keyboard shortcut that saves a clip, for example "Alt+F8" or "Ctrl+Shift+S".
+    pub hotkey: String,
     /// Frames per second: 30 is smooth, 60 is very smooth, 120+ for fast games.
     pub fps: u32,
     /// Picture quality from 1 (best, big files) to 51 (worst, tiny files). 18-25 is a good range.
@@ -29,6 +32,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             clip_seconds: 30,
+            hotkey: "Alt+F8".to_string(),
             fps: 60,
             quality: 23,
             monitor: 0,
@@ -49,6 +53,9 @@ pub enum SettingsError {
     /// The file is not valid JSON, or a value has the wrong type.
     #[error("settings.json has a typo ({0}). Fix it, or delete the file to get the defaults back")]
     Parse(#[from] serde_json::Error),
+    /// The hotkey text is not valid.
+    #[error(transparent)]
+    Hotkey(#[from] HotkeyError),
     /// A number is outside the allowed range.
     #[error("{name} must be between {min} and {max}")]
     OutOfRange {
@@ -118,6 +125,7 @@ impl Settings {
                 return Err(SettingsError::OutOfRange { name, min, max });
             }
         }
+        Hotkey::parse(&self.hotkey)?;
         Ok(())
     }
 }
@@ -156,6 +164,7 @@ mod tests {
         assert!(Settings::from_json(r#"{ "fps": 0 }"#).is_err());
         assert!(Settings::from_json(r#"{ "clip_seconds": 0 }"#).is_err());
         assert!(Settings::from_json(r#"{ "quality": 99 }"#).is_err());
+        assert!(Settings::from_json(r#"{ "hotkey": "Banana" }"#).is_err());
     }
 
     #[test]

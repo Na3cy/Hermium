@@ -7,15 +7,16 @@
 
 Lightweight, open-source instant replay for Windows. Clip your best gaming moments with low RAM use. No accounts, no social feed, just clips.
 
-> **Status:** early development. Right now Hermium records your screen to an MP4 file.
-> The instant replay buffer is next.
+> **Status:** early development. Instant replay works (video only, NVIDIA only).
+> Audio and game detection are next.
 
 ## Features
 
 - [x] Record the screen with Windows Graphics Capture (no injection into games, anti-cheat safe)
 - [x] Hardware encoding on NVIDIA graphics cards (NVENC)
-- [x] Choose clip length, fps, quality and monitor in a settings file
-- [ ] Instant replay: press a hotkey to save the last 30 seconds
+- [x] Instant replay: press a hotkey to save the last 30 seconds, instantly (no re-encoding)
+- [x] Low memory: about 50 MB in total while recording (hard limit 150 MB)
+- [x] Choose clip length, hotkey, fps, quality and monitor in a settings file
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
 - [ ] Game and microphone audio on separate tracks
 - [ ] Automatic game detection from a simple, community-editable JSON list
@@ -41,7 +42,11 @@ No accounts, no social feed, no uploads.
    cargo run
    ```
 
-The video is saved to `Videos\Hermium`.
+Hermium now records in the background. Press **Alt+F8** to save the last 30 seconds
+to `Videos\Hermium`. Press **Ctrl+C** in the terminal to quit.
+
+While it runs, Hermium keeps only the last few seconds of video in small pieces in
+`%LOCALAPPDATA%\Hermium\buffer`, so it never fills up your disk.
 
 ## Settings
 
@@ -50,7 +55,8 @@ Open it with Notepad, change a value, save, and run Hermium again.
 
 | Setting         | Default            | What it does                                         |
 | --------------- | ------------------ | ---------------------------------------------------- |
-| `clip_seconds`  | `30`               | How many seconds to record (1 to 3600)               |
+| `clip_seconds`  | `30`               | How many seconds a saved clip contains (1 to 3600)   |
+| `hotkey`        | `Alt+F8`           | Shortcut that saves a clip, like `Ctrl+Shift+S` or `F9` |
 | `fps`           | `60`               | Frames per second (1 to 240)                         |
 | `quality`       | `23`               | 1 is best quality and biggest file, 51 is the worst  |
 | `monitor`       | `0`                | Which screen: 0 is your main one, 1 the next, and so on |
