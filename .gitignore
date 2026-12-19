@@ -1,0 +1,12 @@
+# Rust build output (made by "cargo build", never commit it)
+/target/
+
+# Test recordings
+*.mp4
+
+# Editor and OS files
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+.env
