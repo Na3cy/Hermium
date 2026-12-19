@@ -1,35 +1,72 @@
 # Hermium
 
+[![CI](https://github.com/Na3cy/Hermium/actions/workflows/ci.yml/badge.svg)](https://github.com/Na3cy/Hermium/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-informational)
+![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)
+
 A free, open-source game clipper for Windows. Hermium keeps an instant replay
 buffer running in the background so you can save the last moments of your game
 with one hotkey, while using as little memory as possible.
 
-> **Status:** very early. Right now it records your screen and saves it to `Videos\Hermium`.
-> Clip length, fps, quality and screen are set in `%APPDATA%\Hermium\settings.json`
-> (created with defaults the first time you run it).
+> **Status:** early development. Right now Hermium records your screen to an MP4 file.
+> The instant replay buffer is next.
 
-## Planned features
+## Features
 
-- Instant replay: press a hotkey to save the last 30 seconds
-- Hardware encoding (NVIDIA NVENC, AMD AMF, Intel QuickSync)
-- Game and microphone audio on separate tracks
-- Automatic game detection from a simple, community-editable JSON list
-- Clip library, trimming and export (including "compress to Discord size")
-- No injection into game processes, so it is safe with anti-cheat
-- No accounts, no social feed, no uploads
+- [x] Record the screen with Windows Graphics Capture (no injection into games, anti-cheat safe)
+- [x] Hardware encoding on NVIDIA graphics cards (NVENC)
+- [x] Choose clip length, fps, quality and monitor in a settings file
+- [ ] Instant replay: press a hotkey to save the last 30 seconds
+- [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
+- [ ] Game and microphone audio on separate tracks
+- [ ] Automatic game detection from a simple, community-editable JSON list
+- [ ] Clip library, trimming and export (including "compress to Discord size")
+
+No accounts, no social feed, no uploads.
+
+## Requirements
+
+- Windows 10 (version 2004 or newer) or Windows 11
+- An NVIDIA graphics card (AMD and Intel support is planned)
+- [FFmpeg](https://ffmpeg.org) 8.1 or newer, for example `winget install Gyan.FFmpeg`
 
 ## Running it from source
 
-1. Install [Rust](https://rustup.rs) (on Windows this also needs the Microsoft C++ Build Tools).
-2. Install FFmpeg 8.1 or newer, for example with `winget install Gyan.FFmpeg`.
-3. In a terminal, from this folder, run:
+1. Install [Rust](https://rustup.rs). On Windows this also needs the Microsoft C++ Build Tools.
+2. Install FFmpeg (see above).
+3. In a terminal, run:
 
    ```
+   git clone https://github.com/Na3cy/Hermium.git
+   cd Hermium
    cargo run
    ```
 
-Hermium uses an NVIDIA graphics card (NVENC) for now. AMD and Intel support is planned.
+The video is saved to `Videos\Hermium`.
+
+## Settings
+
+The first time you run Hermium it creates `%APPDATA%\Hermium\settings.json`.
+Open it with Notepad, change a value, save, and run Hermium again.
+
+| Setting         | Default            | What it does                                         |
+| --------------- | ------------------ | ---------------------------------------------------- |
+| `clip_seconds`  | `30`               | How many seconds to record (1 to 3600)               |
+| `fps`           | `60`               | Frames per second (1 to 240)                         |
+| `quality`       | `23`               | 1 is best quality and biggest file, 51 is the worst  |
+| `monitor`       | `0`                | Which screen: 0 is your main one, 1 the next, and so on |
+| `output_folder` | `Videos\Hermium`   | Where videos are saved (use `\\` between folders)    |
+
+## Contributing
+
+Contributions are welcome, including from beginners. See [CONTRIBUTING.md](CONTRIBUTING.md)
+to get started, and please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE)
+Hermium is released under the [MIT License](LICENSE).
+
+Hermium runs FFmpeg as a separate program and does not include its code.
+FFmpeg is licensed under the LGPL/GPL; see [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html).
