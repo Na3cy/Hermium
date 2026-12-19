@@ -3,7 +3,7 @@
 [![CI](https://github.com/Na3cy/Hermium/actions/workflows/ci.yml/badge.svg)](https://github.com/Na3cy/Hermium/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-informational)
-![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)
+![Rust 1.100](https://img.shields.io/badge/rust-1.100-orange.svg)
 
 A free, open-source game clipper for Windows. Hermium keeps an instant replay
 buffer running in the background so you can save the last moments of your game

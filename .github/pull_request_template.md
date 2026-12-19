@@ -8,6 +8,7 @@
 
 ## Checklist
 
-- [ ] `cargo fmt` and `cargo clippy --all-targets -- -D warnings` pass
-- [ ] `cargo test` passes
+- [ ] `cargo fmt --all --check` passes
+- [ ] `cargo clippy --workspace --all-targets --locked -- -D warnings` passes
+- [ ] `cargo test --workspace --locked` passes
 - [ ] I added a line to `CHANGELOG.md` under "Unreleased" (if users will notice the change)

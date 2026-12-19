@@ -17,3 +17,5 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Rewrote the project in Rust (it started as a C# "hello world").
+- Pinned dependencies and the Rust toolchain to exact versions.
+- Errors are now typed (`thiserror`) instead of plain text.

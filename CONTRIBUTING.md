@@ -23,20 +23,24 @@ Thanks for wanting to help! Hermium is a beginner-friendly project, so questions
 
 ## Making a change
 
-1. Create a branch from `main` with a short, descriptive name, for example `feat/replay-buffer`
+1. For anything bigger than a tiny fix, open an issue first so we can agree on the idea.
+2. Create a branch from `main` with a short, descriptive name, for example `feat/replay-buffer`
    or `fix/settings-typo`. Never commit straight to `main`.
-2. Make your change in small commits. Write commit messages in the imperative mood,
+3. Make your change in small commits. Write commit messages in the imperative mood,
    for example "Add hotkey to save a clip".
-3. Before you push, run the same checks CI runs:
+4. Before you push, run exactly the checks CI runs. All four must pass:
 
    ```
-   cargo fmt
-   cargo clippy --all-targets -- -D warnings
-   cargo test
+   cargo fmt --all --check
+   cargo clippy --workspace --all-targets --locked -- -D warnings
+   cargo build --workspace --locked
+   cargo test --workspace --locked
    ```
 
-4. If users will notice the change, add a line to [CHANGELOG.md](CHANGELOG.md) under "Unreleased".
-5. Push your branch and open a pull request. Fill in the template, and wait for CI to pass
+   If the first one fails, run `cargo fmt --all` to fix the formatting for you.
+
+5. If users will notice the change, add a line to [CHANGELOG.md](CHANGELOG.md) under "Unreleased".
+6. Push your branch and open one small pull request per change. Fill in the template, and wait for CI to pass
    and a maintainer to review.
 
 ## Design rules
@@ -49,6 +53,12 @@ These keep Hermium light and safe:
 - **Saving a clip must be instant:** join recorded pieces, never re-encode.
 - **Low memory:** the background service should stay under about 50 MB of RAM.
 - **No accounts, social features or uploads.**
+- **Keep it simple:** build what is needed now, not what might be needed later.
+
+## Code rules
+
+- Handle errors with typed error enums (`thiserror`). No `.unwrap()` or `.expect()` outside tests.
+- Pin new dependencies to an exact version, for example `serde = "=1.0.230"`, and commit `Cargo.lock`.
 
 ## Code of conduct
 
