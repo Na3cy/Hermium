@@ -57,13 +57,12 @@ impl Hotkey {
 
     /// Asks Windows to send this program a message whenever the hotkey is pressed.
     /// Fails if another program (or another Hermium) already uses it.
-    pub fn register(self, name: &str) -> Result<(), HotkeyError> {
-        const HOTKEY_ID: i32 = 1;
-
+    /// `id` is a number we pick; `wait_for_presses` hands it back so we know which hotkey it was.
+    pub fn register(self, id: i32, name: &str) -> Result<(), HotkeyError> {
         // SAFETY: a null window handle means "send the message to this thread",
         // which is allowed. The other arguments are plain numbers.
         let registered =
-            unsafe { RegisterHotKey(std::ptr::null_mut(), HOTKEY_ID, self.modifiers, self.key) };
+            unsafe { RegisterHotKey(std::ptr::null_mut(), id, self.modifiers, self.key) };
         if registered == 0 {
             return Err(HotkeyError::InUse(name.to_string()));
         }
@@ -71,16 +70,19 @@ impl Hotkey {
     }
 }
 
-/// Calls `on_press` every time the hotkey is pressed. Runs until the program stops.
-/// Must run on the same thread that called `Hotkey::register`.
-pub fn wait_for_presses(mut on_press: impl FnMut()) {
+/// Calls `on_press` with the hotkey's id every time one of our hotkeys is pressed.
+/// Runs until the program stops. Must run on the same thread that called `Hotkey::register`.
+pub fn wait_for_presses(mut on_press: impl FnMut(i32)) {
     // SAFETY: MSG is a plain struct of numbers and pointers, so all zeros is a valid value.
     let mut message: MSG = unsafe { std::mem::zeroed() };
     // GetMessageW waits (using no CPU) until Windows has a message for this thread.
     // SAFETY: `message` is a valid place for Windows to write the message into.
     while unsafe { GetMessageW(&raw mut message, std::ptr::null_mut(), 0, 0) } > 0 {
-        if message.message == WM_HOTKEY {
-            on_press();
+        // For a hotkey message, `wParam` holds the id we gave to `register`.
+        if message.message == WM_HOTKEY
+            && let Ok(id) = i32::try_from(message.wParam)
+        {
+            on_press(id);
         }
     }
 }

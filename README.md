@@ -61,6 +61,7 @@ Open it with Notepad, change a value, save, and run Hermium again.
 | --------------- | ------------------ | ---------------------------------------------------- |
 | `clip_seconds`  | `30`               | How many seconds a saved clip contains (1 to 3600)   |
 | `hotkey`        | `Alt+F8`           | Shortcut that saves a clip, like `Ctrl+Shift+S` or `F9` |
+| `screenshot_hotkey` | `Alt+F7`       | Shortcut that saves a PNG screenshot; `""` turns it off |
 | `fps`           | `60`               | Frames per second (1 to 240)                         |
 | `quality`       | `23`               | 1 is best quality and biggest file, 51 is the worst  |
 | `codec`         | `h264`             | Video format: `h264` (plays everywhere), `h265` (often smaller files; some Apple and older devices may not play it), `av1` (newest; needs RTX 40 or newer, and some apps can't play it yet) |

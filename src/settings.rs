@@ -18,6 +18,9 @@ pub struct Settings {
     pub clip_seconds: u32,
     /// The keyboard shortcut that saves a clip, for example "Alt+F8" or "Ctrl+Shift+S".
     pub hotkey: String,
+    /// The shortcut that saves a screenshot (a PNG picture), for example "Alt+F7".
+    /// Leave it empty ("") to turn screenshots off.
+    pub screenshot_hotkey: String,
     /// Frames per second: 30 is smooth, 60 is very smooth, 120+ for fast games.
     pub fps: u32,
     /// Picture quality from 1 (best, big files) to 51 (worst, tiny files). 18-25 is a good range.
@@ -72,6 +75,7 @@ impl Default for Settings {
         Settings {
             clip_seconds: 30,
             hotkey: "Alt+F8".to_string(),
+            screenshot_hotkey: "Alt+F7".to_string(),
             fps: 60,
             quality: 23,
             codec: Codec::default(),
@@ -96,6 +100,9 @@ pub enum SettingsError {
     /// The hotkey text is not valid.
     #[error(transparent)]
     Hotkey(#[from] HotkeyError),
+    /// The clip and screenshot hotkeys are the same key.
+    #[error("hotkey and screenshot_hotkey must be different keys")]
+    SameHotkey,
     /// A number is outside the allowed range.
     #[error("{name} must be between {min} and {max}")]
     OutOfRange {
@@ -165,7 +172,10 @@ impl Settings {
                 return Err(SettingsError::OutOfRange { name, min, max });
             }
         }
-        Hotkey::parse(&self.hotkey)?;
+        let clip = Hotkey::parse(&self.hotkey)?;
+        if !self.screenshot_hotkey.is_empty() && Hotkey::parse(&self.screenshot_hotkey)? == clip {
+            return Err(SettingsError::SameHotkey);
+        }
         Ok(())
     }
 }
@@ -205,6 +215,7 @@ mod tests {
         assert!(Settings::from_json(r#"{ "clip_seconds": 0 }"#).is_err());
         assert!(Settings::from_json(r#"{ "quality": 99 }"#).is_err());
         assert!(Settings::from_json(r#"{ "hotkey": "Banana" }"#).is_err());
+        assert!(Settings::from_json(r#"{ "screenshot_hotkey": "Banana" }"#).is_err());
     }
 
     #[test]
@@ -216,6 +227,15 @@ mod tests {
         assert_eq!(Codec::H265.mp4_tag(), Some("hvc1"));
         assert_eq!(Codec::H264.mp4_tag(), None);
         assert!(Settings::from_json(r#"{ "codec": "mp3" }"#).is_err());
+    }
+
+    #[test]
+    fn screenshot_hotkey_can_be_off_but_not_the_same_key() {
+        assert_eq!(Settings::default().screenshot_hotkey, "Alt+F7");
+        let off = Settings::from_json(r#"{ "screenshot_hotkey": "" }"#).unwrap();
+        assert_eq!(off.screenshot_hotkey, "");
+        let same = Settings::from_json(r#"{ "hotkey": "F9", "screenshot_hotkey": "f9" }"#);
+        assert!(matches!(same, Err(SettingsError::SameHotkey)));
     }
 
     #[test]
