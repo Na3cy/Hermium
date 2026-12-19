@@ -1,0 +1,11 @@
+# Cargo.toml - the "ID card" of the project.
+# Cargo (Rust's helper tool) reads this to know the app's name and version.
+[package]
+name = "hermium"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "A lightweight, open-source game clipper for Windows"
+
+[dependencies]
+# None yet! We only use what comes with Rust.
