@@ -57,10 +57,12 @@ Open it with Notepad, change a value, save, and run Hermium again.
 | --------------- | ------------------ | ---------------------------------------------------- |
 | `clip_seconds`  | `30`               | How many seconds a saved clip contains (1 to 3600)   |
 | `hotkey`        | `Alt+F8`           | Shortcut that saves a clip, like `Ctrl+Shift+S` or `F9` |
-| `fps`           | `60`               | Frames per second (1 to 240)                         |
+| `quality_preset` | `standard`        | `low` (720p, 30 fps, 5 Mbps), `standard` (1080p, 60 fps, 12 Mbps), `high` (screen size, 60 fps, 30 Mbps) or `custom` |
+| `resolution`    | `native`           | Custom only: `native`, `720p`, `1080p`, `1440p` or `2160p` |
+| `fps`           | `60`               | Custom only: frames per second (1 to 240)            |
+| `bitrate_mbps`  | `20`               | Custom only: megabits per second (1 to 200); more is sharper and bigger |
 | `frame_rate_mode` | `constant`       | `constant` (best for editing) or `variable` (smaller files when little moves) |
 | `show_cursor`   | `true`             | Show the mouse pointer in recordings                 |
-| `quality`       | `23`               | 1 is best quality and biggest file, 51 is the worst  |
 | `codec`         | `h264`             | Video format: `h264` (plays everywhere), `h265` (often smaller files; some Apple and older devices may not play it), `av1` (newest; needs RTX 40 or newer, and some apps can't play it yet) |
 | `monitor`       | `0`                | Which screen: 0 is your main one, 1 the next, and so on |
 | `output_folder` | `Videos\Hermium`   | Where videos are saved (use `\\` between folders)    |

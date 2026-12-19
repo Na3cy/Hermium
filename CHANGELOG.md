@@ -13,6 +13,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   the hotkey (default Alt+F8). Saving joins recorded pieces without re-encoding, in well under a second.
 - `hotkey` setting.
 - `codec` setting to record in H.264, H.265 or AV1.
+- Quality presets (`quality_preset`: low, standard, high, custom) with `resolution` and `bitrate_mbps` for custom.
 - `show_cursor` setting to hide the mouse pointer, and `frame_rate_mode` for constant or variable frame rate.
 - FFmpeg now stops automatically whenever Hermium stops.
 - `scripts/check-ram.ps1` checks that Hermium stays under 150 MB of RAM (it uses about 50 MB).
@@ -25,6 +26,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Hermium no longer records a single fixed-length video; it runs the replay buffer instead.
+- The `quality` setting is replaced by quality presets and a bitrate. The default is now 1080p, 60 fps, 12 Mbps.
 
 - Rewrote the project in Rust (it started as a C# "hello world").
 - Pinned dependencies and the Rust toolchain to exact versions.
