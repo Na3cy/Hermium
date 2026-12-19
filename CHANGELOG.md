@@ -13,6 +13,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Instant replay: Hermium records nonstop and saves the last `clip_seconds` when you press
   the hotkey (default Alt+F8). Saving joins recorded pieces without re-encoding, in well under a second.
 - `hotkey` setting.
+- Screenshot hotkey (`screenshot_hotkey`, default Alt+F7) that saves a PNG of the screen.
 - `codec` setting to record in H.264, H.265 or AV1.
 - Quality presets (`quality_preset`: low, standard, high, custom) with `resolution` and `bitrate_mbps` for custom.
 - `show_cursor` setting to hide the mouse pointer, and `frame_rate_mode` for constant or variable frame rate.

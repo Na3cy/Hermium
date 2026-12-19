@@ -63,6 +63,7 @@ Open it with Notepad, change a value, save, and run Hermium again.
 | --------------- | ------------------ | ---------------------------------------------------- |
 | `clip_seconds`  | `30`               | How many seconds a saved clip contains (1 to 3600)   |
 | `hotkey`        | `Alt+F8`           | Shortcut that saves a clip, like `Ctrl+Shift+S` or `F9` |
+| `screenshot_hotkey` | `Alt+F7`       | Shortcut that saves a PNG screenshot; `""` turns it off |
 | `quality_preset` | `standard`        | `low` (720p, 30 fps, 5 Mbps), `standard` (1080p, 60 fps, 12 Mbps), `high` (screen size, 60 fps, 30 Mbps) or `custom` |
 | `resolution`    | `native`           | Custom only: `native`, `720p`, `1080p`, `1440p` or `2160p` |
 | `fps`           | `60`               | Custom only: frames per second (1 to 240)            |
