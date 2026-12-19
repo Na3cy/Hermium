@@ -4,8 +4,9 @@ This is the build checklist for Hermium. Everything here runs on your own PC.
 There are no accounts, uploads, cloud sync, ads or watermarks, and there never will be.
 
 Phases are ordered so each one builds on the last. Inside a phase, items go from
-easiest to hardest. **Version 1** is phases 1 to 4: a clipper anyone can install,
-on any graphics card, with trimming and sharing-size export. Auto clipping is last
+easiest to hardest. **Version 1** is phases 1 to 6: a clipper anyone can install,
+on any graphics card, with game and mic sound, automatic game detection, and
+trimming and sharing-size export. Auto clipping is last
 because it is the hardest.
 
 Want to help? Pick an unchecked item, open an issue to say you're on it, and see
@@ -51,9 +52,20 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 - [ ] Trim the start and end of a clip
 - [ ] Compress to fit an upload limit (for example 10 MB for Discord)
 
+### Phase 5: Basic sound (medium)
+
+- [ ] Record game sound and microphone as separate tracks
+- [ ] Choose the microphone
+
+### Phase 6: Game detection (medium)
+
+- [ ] Game list as a plain JSON file that anyone can add to
+- [ ] Detect when a listed game starts and stops, and start or stop the buffer
+- [ ] Add a game by hand
+
 ## After version 1
 
-### Phase 5: Hotkeys and feedback (easy to medium)
+### Phase 7: Hotkeys and feedback (easy to medium)
 
 - [ ] Optional sound when a clip is saved
 - [ ] Screenshot hotkey, with an on/off switch
@@ -62,28 +74,24 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 - [ ] Mouse side buttons and controller buttons as hotkeys
 - [ ] File naming template (game, date, time)
 
-### Phase 6: Audio (medium)
+### Phase 8: More sound options (medium)
 
-- [ ] Record game sound and microphone as separate tracks
-- [ ] Choose the microphone, with a mic test
+- [ ] Mic test
 - [ ] Mono-to-stereo fix for mono microphones
 - [ ] Push-to-talk for the microphone
 - [ ] Separate track for one chosen app (for example a voice chat app)
 - [ ] Per-app capture list with a volume for each source
 - [ ] Noise suppression with a strength setting
 
-### Phase 7: Games and recording modes (medium)
+### Phase 9: Recording modes (medium)
 
-- [ ] Game list as a plain JSON file that anyone can add to
-- [ ] Detect when a listed game starts and stops, and start or stop the buffer
-- [ ] Add a game by hand
 - [ ] Recording modes: instant replay, record the whole session, or off
 - [ ] Desktop mode: record a monitor when no game is running, then switch to the game when one starts
 - [ ] Switch to a game automatically after it has had focus for 20 seconds, plus a switch hotkey
 - [ ] Long recording start/stop hotkey, and a bookmark hotkey during long recordings
 - [ ] Per-game settings (quality, clip length)
 
-### Phase 8: Clip library and storage (medium)
+### Phase 10: Clip library and storage (medium)
 
 - [ ] Library window: clips and screenshots with thumbnails, filter by game, search
 - [ ] Clip title and game name saved with each clip
@@ -91,21 +99,21 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 - [ ] Storage limit with auto-delete of the oldest files (optionally only long recordings)
 - [ ] Import existing videos
 
-### Phase 9: Editor extras (medium to hard)
+### Phase 11: Editor extras (medium to hard)
 
 - [ ] Timeline with bookmark markers
 - [ ] Mute single audio tracks
 - [ ] Crop for vertical video
 - [ ] Slow motion, text, music and sound effects
 
-### Phase 10: Overlays (hard)
+### Phase 12: Overlays (hard)
 
 - [ ] Webcam in a corner of the video
 - [ ] Virtual camera support
 - [ ] Keyboard and mouse input display
 - [ ] Optional end-of-match recap
 
-### Phase 11: Auto clipping (hardest, last)
+### Phase 13: Auto clipping (hardest, last)
 
 - [ ] Master on/off switch and a custom length for auto clips
 - [ ] Save kills, deaths and other events, using only official data that a game offers (never reading game memory, so anti-cheat stays happy)
