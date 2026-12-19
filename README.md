@@ -5,9 +5,7 @@
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-informational)
 ![Rust 1.100](https://img.shields.io/badge/rust-1.100-orange.svg)
 
-A free, open-source game clipper for Windows. Hermium keeps an instant replay
-buffer running in the background so you can save the last moments of your game
-with one hotkey, while using as little memory as possible.
+Lightweight, open-source instant replay for Windows. Clip your best gaming moments with low RAM use. No accounts, no social feed, just clips.
 
 > **Status:** early development. Right now Hermium records your screen to an MP4 file.
 > The instant replay buffer is next.
