@@ -93,6 +93,7 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
     let wrap = loop_size(settings.clip_seconds).to_string();
 
     [
+        "-nostdin", // never wait for keyboard input
         "-hide_banner",
         "-loglevel",
         "error", // only show real problems
@@ -137,6 +138,10 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
         "1",
         "-segment_format",
         "mpegts", // a format made to be cut and glued
+        // Write each frame to disk right away instead of collecting 256 KB first.
+        // Without this, the newest 1 to 2 seconds can still be in memory when you save.
+        "-segment_format_options",
+        "flush_packets=1",
         "seg%04d.ts",
     ]
     .iter()
@@ -179,20 +184,38 @@ pub fn save_clip(folder: &Path, clip_seconds: u32, output: &Path) -> Result<(), 
     let concat_path = folder.join("clip-list.txt");
     std::fs::write(&concat_path, concat_list).map_err(io_error)?;
 
-    let status = Command::new("ffmpeg")
-        .args(["-hide_banner", "-loglevel", "fatal", "-f", "concat", "-i"])
+    let mut ffmpeg = Command::new("ffmpeg")
+        // -nostdin: never wait for keyboard input. -n: never overwrite a file; fail instead.
+        .args(["-nostdin", "-n", "-hide_banner", "-loglevel", "fatal"])
+        .args(["-f", "concat", "-i"])
         .arg(&concat_path)
         .args(["-c", "copy"]) // copy the video as it is: no re-encoding
         .args(["-movflags", "+faststart"]) // lets players start the MP4 right away
         .arg(output)
-        .status()
+        .stdin(Stdio::null())
+        .spawn()
         .map_err(ReplayError::FfmpegNotFound)?;
+    // If Hermium closes while saving, this FFmpeg stops too.
+    crate::job::stop_with_hermium(&ffmpeg)?;
+    let status = ffmpeg.wait().map_err(io_error)?;
 
     if status.success() && output.exists() {
         Ok(())
     } else {
         Err(ReplayError::SaveFailed(status))
     }
+}
+
+/// A file name for a new clip in `folder` that is not taken yet, for example
+/// `clip-1797708585.mp4`, or `clip-1797708585-2.mp4` when two clips are saved in the same second.
+pub fn unique_clip_path(folder: &Path, seconds_since_1970: u64) -> PathBuf {
+    let mut path = folder.join(format!("clip-{seconds_since_1970}.mp4"));
+    let mut number = 2;
+    while path.exists() {
+        path = folder.join(format!("clip-{seconds_since_1970}-{number}.mp4"));
+        number += 1;
+    }
+    path
 }
 
 /// The last `count` names from the list of finished pieces (oldest first).
@@ -237,6 +260,33 @@ mod tests {
         assert_eq!(piece_after("seg0003.ts", 18).unwrap(), "seg0004.ts");
         assert_eq!(piece_after("seg0017.ts", 18).unwrap(), "seg0000.ts");
         assert!(piece_after("other.ts", 18).is_none());
+    }
+
+    #[test]
+    fn two_clips_in_the_same_second_get_different_names() {
+        let folder = std::env::temp_dir().join(format!("hermium-test-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+
+        let first = unique_clip_path(&folder, 1000);
+        assert!(first.ends_with("clip-1000.mp4"));
+        std::fs::write(&first, b"").unwrap();
+
+        let second = unique_clip_path(&folder, 1000);
+        assert!(second.ends_with("clip-1000-2.mp4"));
+        std::fs::write(&second, b"").unwrap();
+
+        assert!(unique_clip_path(&folder, 1000).ends_with("clip-1000-3.mp4"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn recorder_writes_frames_right_away() {
+        let args = buffer_args(&Settings::default());
+        assert!(
+            args.windows(2)
+                .any(|pair| pair == ["-segment_format_options", "flush_packets=1"])
+        );
+        assert_eq!(args[0], "-nostdin");
     }
 
     #[test]

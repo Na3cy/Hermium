@@ -61,7 +61,7 @@ fn run() -> Result<(), String> {
 
     // 3. Wait for the hotkey. Each press saves a clip.
     hotkey::wait_for_presses(|| {
-        let output = settings.output_folder.join(clip_file_name());
+        let output = replay::unique_clip_path(&settings.output_folder, seconds_since_1970());
         match replay::save_clip(&buffer, settings.clip_seconds, &output) {
             Ok(()) => println!("Saved {}", output.display()),
             Err(error) => eprintln!("Hermium: {error}"),
@@ -70,10 +70,9 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-/// A file name that is different every time, for example `clip-1797708585.mp4`.
-fn clip_file_name() -> String {
-    let seconds_since_1970 = std::time::SystemTime::now()
+/// The current time as seconds since 1 January 1970, the usual way computers count time.
+fn seconds_since_1970() -> u64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    format!("clip-{seconds_since_1970}.mp4")
+        .map_or(0, |d| d.as_secs())
 }
