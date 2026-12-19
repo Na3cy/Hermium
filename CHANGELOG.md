@@ -14,6 +14,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   the hotkey (default Alt+F8). Saving joins recorded pieces without re-encoding, in well under a second.
 - `hotkey` setting.
 - `codec` setting to record in H.264, H.265 or AV1.
+- `show_cursor` setting to hide the mouse pointer, and `frame_rate_mode` for constant or variable frame rate.
 - FFmpeg now stops automatically whenever Hermium stops.
 - `scripts/check-ram.ps1` checks that Hermium stays under 150 MB of RAM (it uses about 50 MB).
 
