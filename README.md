@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" alt="Hermium logo: a white wing on a green background" width="160">
+</p>
+
 # Hermium
 
 [![CI](https://github.com/Na3cy/Hermium/actions/workflows/ci.yml/badge.svg)](https://github.com/Na3cy/Hermium/actions/workflows/ci.yml)
