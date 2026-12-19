@@ -14,11 +14,13 @@ use std::path::Path;
 use std::process::Command;
 
 /// What can go wrong while recording.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum RecordError {
-    /// Windows could not find a program called `ffmpeg`.
-    FfmpegNotFound,
+    /// Windows could not start a program called `ffmpeg`.
+    #[error("could not start FFmpeg: {0}")]
+    FfmpegNotFound(#[source] std::io::Error),
     /// FFmpeg ran but stopped with an error.
+    #[error("recording failed ({0})")]
     FfmpegFailed(std::process::ExitStatus),
 }
 
@@ -27,7 +29,7 @@ pub fn record(settings: &Settings, output: &Path) -> Result<(), RecordError> {
     let status = Command::new("ffmpeg")
         .args(ffmpeg_args(settings, output))
         .status()
-        .map_err(|_| RecordError::FfmpegNotFound)?;
+        .map_err(RecordError::FfmpegNotFound)?;
 
     if status.success() && output.exists() {
         Ok(())

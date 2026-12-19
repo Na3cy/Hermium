@@ -51,13 +51,13 @@ fn main() -> ExitCode {
             println!("{}", output_path.display());
             ExitCode::SUCCESS
         }
-        Err(RecordError::FfmpegNotFound) => {
+        Err(RecordError::FfmpegNotFound(_)) => {
             eprintln!("Could not find FFmpeg. Install it with:  winget install Gyan.FFmpeg");
             eprintln!("Then close this terminal, open a new one, and try again.");
             ExitCode::FAILURE
         }
-        Err(RecordError::FfmpegFailed(status)) => {
-            eprintln!("Recording failed ({status}).");
+        Err(error @ RecordError::FfmpegFailed(_)) => {
+            eprintln!("Hermium: {error}.");
             eprintln!("Please report it at https://github.com/Na3cy/Hermium/issues");
             ExitCode::FAILURE
         }
