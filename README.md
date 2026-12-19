@@ -28,6 +28,8 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 
 No accounts, no social feed, no uploads.
 
+The full plan is in [ROADMAP.md](ROADMAP.md).
+
 ## Requirements
 
 - Windows 10 (version 2004 or newer) or Windows 11
@@ -63,6 +65,8 @@ Open it with Notepad, change a value, save, and run Hermium again.
 | `hotkey`        | `Alt+F8`           | Shortcut that saves a clip, like `Ctrl+Shift+S` or `F9` |
 | `screenshot_hotkey` | `Alt+F7`       | Shortcut that saves a PNG screenshot; `""` turns it off |
 | `fps`           | `60`               | Frames per second (1 to 240)                         |
+| `frame_rate_mode` | `constant`       | `constant` (best for editing) or `variable` (smaller files when little moves) |
+| `show_cursor`   | `true`             | Show the mouse pointer in recordings                 |
 | `quality`       | `23`               | 1 is best quality and biggest file, 51 is the worst  |
 | `codec`         | `h264`             | Video format: `h264` (plays everywhere), `h265` (often smaller files; some Apple and older devices may not play it), `av1` (newest; needs RTX 40 or newer, and some apps can't play it yet) |
 | `monitor`       | `0`                | Which screen: 0 is your main one, 1 the next, and so on |

@@ -63,8 +63,8 @@ pub fn take(settings: &Settings, output: &Path) -> Result<(), ScreenshotError> {
 fn screenshot_args(settings: &Settings) -> Vec<String> {
     // hwdownload copies the picture from the graphics card; bgra is a normal color format.
     let source = format!(
-        "gfxcapture=monitor_idx={},hwdownload,format=bgra",
-        settings.monitor
+        "gfxcapture=monitor_idx={}:capture_cursor={},hwdownload,format=bgra",
+        settings.monitor, settings.show_cursor
     );
     [
         "-nostdin",
@@ -93,7 +93,9 @@ mod tests {
             ..Settings::default()
         };
         let args = screenshot_args(&settings);
-        assert!(args.contains(&"gfxcapture=monitor_idx=1,hwdownload,format=bgra".to_string()));
+        assert!(args.contains(
+            &"gfxcapture=monitor_idx=1:capture_cursor=true,hwdownload,format=bgra".to_string()
+        ));
         assert!(args.windows(2).any(|pair| pair == ["-frames:v", "1"]));
     }
 }

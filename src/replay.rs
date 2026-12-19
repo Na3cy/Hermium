@@ -11,7 +11,7 @@
 //! FFmpeg captures with Windows Graphics Capture (no injection into games, safe
 //! with anti-cheat) and makes the video on the NVIDIA chip (NVENC).
 
-use crate::settings::Settings;
+use crate::settings::{FrameRateMode, Settings};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
@@ -96,27 +96,34 @@ fn loop_size(clip_seconds: u32) -> u32 {
 pub fn buffer_args(settings: &Settings) -> Vec<String> {
     let pieces = pieces_per_clip(settings.clip_seconds);
     let source = format!(
-        "gfxcapture=monitor_idx={}:max_framerate={}",
-        settings.monitor, settings.fps
+        "gfxcapture=monitor_idx={}:max_framerate={}:capture_cursor={}",
+        settings.monitor, settings.fps, settings.show_cursor
     );
     let segment_seconds = SEGMENT_SECONDS.to_string();
-    let frames_per_piece = (settings.fps * SEGMENT_SECONDS).to_string();
+    // "2 seconds after the last forced keyframe", not "every 2 seconds since the start":
+    // after a still moment the second rule would fire many times in a row and make
+    // pieces with only one frame.
+    let keyframe_rule = format!("expr:isnan(prev_forced_t)+gte(t,prev_forced_t+{SEGMENT_SECONDS})");
     let fps = settings.fps.to_string();
+    // Constant: exactly `fps` frames every second, repeating a frame when the screen is still.
+    // Variable: only the frames Windows sends, which is fewer when little moves.
+    let frame_timing: &[&str] = match settings.frame_rate_mode {
+        FrameRateMode::Constant => &["-fps_mode", "cfr", "-r", &fps],
+        FrameRateMode::Variable => &["-fps_mode", "vfr"],
+    };
     let quality = settings.quality.to_string();
     let list_size = (pieces + 1).to_string();
     let wrap = loop_size(settings.clip_seconds).to_string();
 
-    [
+    let start = [
         "-nostdin", // never wait for keyboard input
         "-hide_banner",
         "-loglevel",
         "error", // only show real problems
         "-filter_complex",
         &source, // the video source: Windows Graphics Capture
-        "-fps_mode",
-        "cfr", // steady frame rate, even when the screen is still
-        "-r",
-        &fps,
+    ];
+    let rest = [
         "-c:v",
         settings.codec.nvidia_encoder(), // make the video on the NVIDIA chip, in the chosen format
         "-preset",
@@ -124,8 +131,11 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
         "-cq",
         &quality,
         // Start every piece with a full picture ("keyframe"), so pieces can be glued anywhere.
-        "-g",
-        &frames_per_piece,
+        // Done by time (every 2 seconds), so it also works with a variable frame rate.
+        "-force_key_frames",
+        &keyframe_rule,
+        "-forced-idr",
+        "1",
         // Low memory: no looking ahead, no reordered frames, and only 2 frames
         // waiting for the video chip. This cuts FFmpeg's RAM use by about two thirds.
         "-rc-lookahead",
@@ -145,7 +155,7 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
         "-segment_list",
         SEGMENT_LIST,
         "-segment_list_type",
-        "flat",
+        "csv", // each line: file name, start time, end time
         "-segment_list_size",
         &list_size,
         "-reset_timestamps",
@@ -157,10 +167,14 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
         "-segment_format_options",
         "flush_packets=1:cluster_time_limit=100",
         "seg%04d.mkv",
-    ]
-    .iter()
-    .map(ToString::to_string)
-    .collect()
+    ];
+
+    start
+        .iter()
+        .chain(frame_timing)
+        .chain(rest.iter())
+        .map(ToString::to_string)
+        .collect()
 }
 
 /// Glues the newest pieces into `output`. Takes a fraction of a second.
@@ -177,27 +191,17 @@ pub fn save_clip(folder: &Path, settings: &Settings, output: &Path) -> Result<()
         }
         Err(e) => return Err(io_error(e)),
     };
-    let finished: Vec<&str> = list.lines().filter(|line| !line.is_empty()).collect();
-    let mut pieces = newest_pieces(&finished, pieces_per_clip(clip_seconds));
-    if pieces.is_empty() {
+    let finished = parse_piece_list(&list);
+    let pieces = newest_pieces(&finished, pieces_per_clip(clip_seconds));
+    let Some(newest) = pieces.last() else {
         return Err(ReplayError::NothingRecorded);
-    }
+    };
     // Also take the piece being recorded right now, so the clip ends at the moment you pressed the key.
-    if let Some(current) = piece_after(&pieces[pieces.len() - 1], loop_size(clip_seconds))
-        && folder.join(&current).exists()
-    {
-        pieces.push(current);
-    }
+    let current = piece_after(&newest.name, loop_size(clip_seconds))
+        .filter(|current| folder.join(current).exists());
 
-    // FFmpeg's "concat" reads a small text file listing the pieces to glue.
-    let mut concat_list = String::new();
-    for piece in &pieces {
-        concat_list.push_str("file '");
-        concat_list.push_str(piece);
-        concat_list.push_str("'\n");
-    }
     let concat_path = folder.join("clip-list.txt");
-    std::fs::write(&concat_path, concat_list).map_err(io_error)?;
+    std::fs::write(&concat_path, concat_list(pieces, current.as_deref())).map_err(io_error)?;
 
     let mut save = Command::new("ffmpeg");
     save
@@ -226,6 +230,51 @@ pub fn save_clip(folder: &Path, settings: &Settings, output: &Path) -> Result<()
     }
 }
 
+/// One finished piece of video, as FFmpeg lists it: its file name and when it
+/// starts and ends, in seconds since recording began.
+#[derive(Debug, Clone, PartialEq)]
+struct Piece {
+    name: String,
+    start: f64,
+    end: f64,
+}
+
+/// Reads FFmpeg's list of finished pieces (oldest first). Each line looks like
+/// `seg0003.mkv,6.000000,8.000000`. Lines that don't look like that are skipped.
+fn parse_piece_list(text: &str) -> Vec<Piece> {
+    text.lines()
+        .filter_map(|line| {
+            let mut parts = line.trim().split(',');
+            let name = parts.next()?.to_string();
+            let start = parts.next()?.parse().ok()?;
+            let end = parts.next()?.parse().ok()?;
+            Some(Piece { name, start, end })
+        })
+        .collect()
+}
+
+/// The small text file FFmpeg's "concat" reads: which pieces to glue, in order.
+///
+/// Each finished piece gets its real length: from its start to the start of the next
+/// piece (or to its own end, for the newest one). With a variable frame rate, a piece
+/// where nothing moved may hold only a frame or two, and without these lengths FFmpeg
+/// would squeeze the still moments out or stretch them, and the clip would play wrong.
+fn concat_list(finished: &[Piece], current: Option<&str>) -> String {
+    let mut lines: Vec<String> = finished
+        .iter()
+        .enumerate()
+        .map(|(i, piece)| {
+            let until = finished.get(i + 1).map_or(piece.end, |next| next.start);
+            let seconds = (until - piece.start).max(0.0);
+            format!("file '{}'\nduration {seconds:.6}\n", piece.name)
+        })
+        .collect();
+    if let Some(piece) = current {
+        lines.push(format!("file '{piece}'\n")); // still growing, so no fixed length
+    }
+    lines.concat()
+}
+
 /// A file name in `folder` that is not taken yet, for example `clip-1797708585.mp4`,
 /// or `clip-1797708585-2.mp4` when two are saved in the same second.
 pub fn unique_path(
@@ -245,11 +294,10 @@ pub fn unique_path(
     path
 }
 
-/// The last `count` names from the list of finished pieces (oldest first).
-fn newest_pieces(finished: &[&str], count: u32) -> Vec<String> {
+/// The last `count` pieces from the list of finished pieces (oldest first).
+fn newest_pieces(finished: &[Piece], count: u32) -> &[Piece] {
     let count = usize::try_from(count).unwrap_or(usize::MAX);
-    let start = finished.len().saturating_sub(count);
-    finished[start..].iter().map(ToString::to_string).collect()
+    &finished[finished.len().saturating_sub(count)..]
 }
 
 /// The file name FFmpeg uses after `name` (for example `seg0004.mkv` after `seg0003.mkv`),
@@ -274,10 +322,36 @@ mod tests {
         assert_eq!(pieces_per_clip(1), 1);
     }
 
+    fn piece(name: &str, start: f64, end: f64) -> Piece {
+        Piece {
+            name: name.to_string(),
+            start,
+            end,
+        }
+    }
+
+    #[test]
+    fn reads_the_piece_list() {
+        let list = "seg0001.mkv,2.000000,4.000000\nbroken line\nseg0002.mkv,4.000000,6.016000\n";
+        assert_eq!(
+            parse_piece_list(list),
+            [
+                piece("seg0001.mkv", 2.0, 4.0),
+                piece("seg0002.mkv", 4.0, 6.016)
+            ]
+        );
+    }
+
     #[test]
     fn takes_the_newest_pieces() {
-        let finished = ["seg0001.mkv", "seg0002.mkv", "seg0003.mkv"];
-        assert_eq!(newest_pieces(&finished, 2), ["seg0002.mkv", "seg0003.mkv"]);
+        let finished = [
+            piece("seg0001.mkv", 0.0, 2.0),
+            piece("seg0002.mkv", 2.0, 4.0),
+            piece("seg0003.mkv", 4.0, 6.0),
+        ];
+        let newest = newest_pieces(&finished, 2);
+        assert_eq!(newest[0].name, "seg0002.mkv");
+        assert_eq!(newest.len(), 2);
         assert_eq!(newest_pieces(&finished, 10).len(), 3);
         assert_eq!(newest_pieces(&[], 5).len(), 0);
     }
@@ -287,6 +361,27 @@ mod tests {
         assert_eq!(piece_after("seg0003.mkv", 18).unwrap(), "seg0004.mkv");
         assert_eq!(piece_after("seg0017.mkv", 18).unwrap(), "seg0000.mkv");
         assert!(piece_after("other.mkv", 18).is_none());
+    }
+
+    #[test]
+    fn concat_list_uses_each_pieces_real_length() {
+        // After a still moment, pieces are not 2 seconds long: here the second one is 7.
+        let finished = [
+            piece("seg0001.mkv", 0.0, 2.0),
+            piece("seg0002.mkv", 2.0, 9.0),
+            piece("seg0003.mkv", 9.0, 11.016),
+        ];
+        assert_eq!(
+            concat_list(&finished, Some("seg0004.mkv")),
+            "file 'seg0001.mkv'\nduration 2.000000\n\
+             file 'seg0002.mkv'\nduration 7.000000\n\
+             file 'seg0003.mkv'\nduration 2.016000\n\
+             file 'seg0004.mkv'\n"
+        );
+        assert_eq!(
+            concat_list(&finished[..1], None),
+            "file 'seg0001.mkv'\nduration 2.000000\n"
+        );
     }
 
     #[test]
@@ -316,6 +411,23 @@ mod tests {
     }
 
     #[test]
+    fn cursor_and_frame_rate_mode_change_the_args() {
+        let settings = Settings {
+            show_cursor: false,
+            frame_rate_mode: FrameRateMode::Variable,
+            ..Settings::default()
+        };
+        let args = buffer_args(&settings);
+        assert!(args.iter().any(|a| a.ends_with("capture_cursor=false")));
+        assert!(args.windows(2).any(|pair| pair == ["-fps_mode", "vfr"]));
+        assert!(!args.iter().any(|a| a == "-r"));
+
+        let args = buffer_args(&Settings::default());
+        assert!(args.windows(2).any(|pair| pair == ["-fps_mode", "cfr"]));
+        assert!(args.windows(2).any(|pair| pair == ["-r", "60"]));
+    }
+
+    #[test]
     fn buffer_args_use_the_settings() {
         let settings = Settings {
             clip_seconds: 30,
@@ -329,12 +441,15 @@ mod tests {
 
         assert!(has(
             "-filter_complex",
-            "gfxcapture=monitor_idx=1:max_framerate=120"
+            "gfxcapture=monitor_idx=1:max_framerate=120:capture_cursor=true"
         ));
         assert!(has("-r", "120"));
         assert!(has("-cq", "20"));
         assert!(has("-c:v", "h264_nvenc")); // the default format
-        assert!(has("-g", "240")); // a keyframe every 2 seconds at 120 fps
+        assert!(has(
+            "-force_key_frames",
+            "expr:isnan(prev_forced_t)+gte(t,prev_forced_t+2)"
+        )); // a keyframe 2 seconds after the last one
         assert!(has("-surfaces", "2"));
         assert!(has("-segment_wrap", "18"));
         assert!(has("-segment_list_size", "16"));
