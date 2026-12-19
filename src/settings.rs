@@ -22,10 +22,37 @@ pub struct Settings {
     pub fps: u32,
     /// Picture quality from 1 (best, big files) to 51 (worst, tiny files). 18-25 is a good range.
     pub quality: u32,
+    /// Video format: "h264", "h265" or "av1".
+    pub codec: Codec,
     /// Which screen to record: 0 is your main screen, 1 the next one, and so on.
     pub monitor: u32,
     /// Folder where videos are saved.
     pub output_folder: PathBuf,
+}
+
+/// The video formats Hermium can record in. Newer formats make smaller files at the
+/// same quality, but older devices and apps may not play them.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")] // written as "h264", "h265", "av1" in settings.json
+pub enum Codec {
+    /// Plays everywhere: phones, Discord, every video app. The safe choice.
+    #[default]
+    H264,
+    /// About 30% smaller files than H.264. Plays on most modern devices.
+    H265,
+    /// About 50% smaller files than H.264. Needs an RTX 40 series card or newer to record.
+    Av1,
+}
+
+impl Codec {
+    /// The name of FFmpeg's encoder that makes this format on an NVIDIA graphics card.
+    pub fn nvidia_encoder(self) -> &'static str {
+        match self {
+            Codec::H264 => "h264_nvenc",
+            Codec::H265 => "hevc_nvenc",
+            Codec::Av1 => "av1_nvenc",
+        }
+    }
 }
 
 impl Default for Settings {
@@ -35,6 +62,7 @@ impl Default for Settings {
             hotkey: "Alt+F8".to_string(),
             fps: 60,
             quality: 23,
+            codec: Codec::default(),
             monitor: 0,
             output_folder: home_folder().join("Videos").join("Hermium"),
         }
@@ -165,6 +193,15 @@ mod tests {
         assert!(Settings::from_json(r#"{ "clip_seconds": 0 }"#).is_err());
         assert!(Settings::from_json(r#"{ "quality": 99 }"#).is_err());
         assert!(Settings::from_json(r#"{ "hotkey": "Banana" }"#).is_err());
+    }
+
+    #[test]
+    fn codec_is_read_from_the_file() {
+        assert_eq!(Settings::default().codec, Codec::H264);
+        let settings = Settings::from_json(r#"{ "codec": "av1" }"#).unwrap();
+        assert_eq!(settings.codec, Codec::Av1);
+        assert_eq!(settings.codec.nvidia_encoder(), "av1_nvenc");
+        assert!(Settings::from_json(r#"{ "codec": "mp3" }"#).is_err());
     }
 
     #[test]

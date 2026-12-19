@@ -59,6 +59,7 @@ Open it with Notepad, change a value, save, and run Hermium again.
 | `hotkey`        | `Alt+F8`           | Shortcut that saves a clip, like `Ctrl+Shift+S` or `F9` |
 | `fps`           | `60`               | Frames per second (1 to 240)                         |
 | `quality`       | `23`               | 1 is best quality and biggest file, 51 is the worst  |
+| `codec`         | `h264`             | Video format: `h264` (plays everywhere), `h265` (smaller files), `av1` (smallest, needs RTX 40 or newer) |
 | `monitor`       | `0`                | Which screen: 0 is your main one, 1 the next, and so on |
 | `output_folder` | `Videos\Hermium`   | Where videos are saved (use `\\` between folders)    |
 
