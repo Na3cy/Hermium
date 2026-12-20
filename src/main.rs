@@ -59,7 +59,16 @@ fn run() -> Result<(), String> {
     Hotkey::parse(&settings.hotkey)
         .and_then(|hotkey| hotkey.register(SAVE_CLIP, &settings.hotkey))
         .map_err(|e| e.to_string())?;
-    // The screenshot key is a bonus: if another program already uses it, warn and
+    std::fs::create_dir_all(&settings.output_folder)
+        .map_err(|e| format!("could not create {}: {e}", settings.output_folder.display()))?;
+
+    // The tray icon is a bonus: without it, the hotkeys still work. It comes early, so it
+    // can show the problems below.
+    let tray = Tray::show()
+        .inspect_err(|error| eprintln!("Hermium: warning: {error}."))
+        .ok();
+
+    // The screenshot key is a bonus too: if another program already uses it, warn and
     // keep going, so clips still work.
     let screenshots_on = !settings.screenshot_hotkey.is_empty()
         && match Hotkey::parse(&settings.screenshot_hotkey)
@@ -68,12 +77,10 @@ fn run() -> Result<(), String> {
             Ok(()) => true,
             Err(error) => {
                 eprintln!("Hermium: warning: {error}. Screenshots are off; clips still work.");
+                popup(&settings, &format!("Screenshots are off: {error}"));
                 false
             }
         };
-
-    std::fs::create_dir_all(&settings.output_folder)
-        .map_err(|e| format!("could not create {}: {e}", settings.output_folder.display()))?;
 
     // 2. Record in the background: while a game runs, or all the time if game detection is off.
     let buffer = replay::buffer_folder();
@@ -107,11 +114,6 @@ fn run() -> Result<(), String> {
         settings.clip_seconds, settings.clip_seconds
     );
 
-    // The tray icon is a bonus too: without it, the hotkeys still work.
-    let tray = Tray::show()
-        .inspect_err(|error| eprintln!("Hermium: warning: {error}."))
-        .ok();
-
     // 3. Wait for a hotkey or a choice from the tray menu, and do what it asks.
     hotkey::wait_for_presses(|action| {
         let folder = &settings.output_folder;
@@ -140,11 +142,29 @@ fn run() -> Result<(), String> {
                 .map_err(|e| e.to_string())
         };
         match result {
-            Ok(output) => println!("Saved {}", output.display()),
-            Err(error) => eprintln!("Hermium: {error}"),
+            Ok(output) => {
+                println!("Saved {}", output.display());
+                let text = if action == TAKE_SCREENSHOT {
+                    "Screenshot saved"
+                } else {
+                    "Clip saved"
+                };
+                popup(&settings, text);
+            }
+            Err(error) => {
+                eprintln!("Hermium: {error}");
+                popup(&settings, &format!("Not saved: {error}"));
+            }
         }
     });
     Ok(())
+}
+
+/// Shows `text` as a small popup, if popups are on in the settings.
+fn popup(settings: &Settings, text: &str) {
+    if settings.show_popups {
+        tray::popup(text);
+    }
 }
 
 /// Opens `path` with a Windows program, for example a folder with File Explorer.
@@ -188,6 +208,10 @@ fn record(
                         eprintln!(
                             "Hermium: warning: could not see which programs are running ({error}). Trying again."
                         );
+                        popup(
+                            settings,
+                            "Can't see which programs are running. Trying again.",
+                        );
                         warned = true;
                     }
                     std::thread::sleep(GAME_CHECK);
@@ -204,6 +228,7 @@ fn record(
                 Ok(child) => {
                     can_save.store(true, Ordering::Relaxed);
                     println!("Recording {target}.");
+                    popup(settings, &format!("Recording {target}"));
                     Some(child)
                 }
                 Err(error) => return error.to_string(),
