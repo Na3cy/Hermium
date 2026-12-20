@@ -17,8 +17,8 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NOSOUND, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-    NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NONE, NIIF_NOSOUND, NIM_ADD, NIM_DELETE,
+    NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
@@ -114,13 +114,22 @@ pub fn send_to_main(action: i32) {
 
 /// Shows a small popup from the tray icon, without a sound. Does nothing without an icon.
 pub fn popup(text: &str) {
+    notify(text, NIIF_NOSOUND);
+}
+
+/// The same, with the normal Windows notification sound.
+pub fn popup_with_ding(text: &str) {
+    notify(text, NIIF_NONE);
+}
+
+fn notify(text: &str, sound: u32) {
     let window = WINDOW.load(Ordering::Relaxed) as HWND;
     if window.is_null() {
         return;
     }
     let mut data = icon_data(window);
     data.uFlags = NIF_INFO;
-    data.dwInfoFlags = NIIF_NOSOUND;
+    data.dwInfoFlags = sound;
     copy_text(&mut data.szInfoTitle, "Hermium");
     copy_text(&mut data.szInfo, text);
     // SAFETY: `data` is filled in and lives until the call returns.
