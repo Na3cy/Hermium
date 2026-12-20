@@ -209,19 +209,21 @@ impl App {
                 }
                 std::process::exit(0);
             }
-            TAKE_SCREENSHOT => self.report("Screenshot saved", self.take_screenshot()),
-            _ => self.report("Clip saved", self.save_clip()),
+            TAKE_SCREENSHOT => self.report(self.take_screenshot()),
+            _ => self.report(self.save_clip()),
         }
     }
 
-    fn take_screenshot(&self) -> Result<PathBuf, String> {
+    /// Returns the new file, and what to tell the person about it.
+    fn take_screenshot(&self) -> Result<(PathBuf, String), String> {
         let folder = &self.settings.output_folder;
         let output = replay::unique_path(folder, "screenshot", "png", seconds_since_1970());
         screenshot::take(&self.settings, &output).map_err(|e| e.to_string())?;
-        Ok(output)
+        Ok((output, "Screenshot saved".to_string()))
     }
 
-    fn save_clip(&self) -> Result<PathBuf, String> {
+    /// Returns the new file, and what to tell the person about it.
+    fn save_clip(&self) -> Result<(PathBuf, String), String> {
         let mut recorded = lock(&self.recorded); // held until the clip is saved
         let Some(recording) = recorded.as_mut() else {
             return Err("no game has been recorded yet, so there is nothing to save".to_string());
@@ -233,10 +235,12 @@ impl App {
         // Use the settings the buffer was recorded with. The current ones may be newer.
         replay::save_clip(&self.buffer, &recording.settings, sound, &output)
             .map_err(|e| e.to_string())?;
-        if let Some(problem) = recording.sound.as_ref().and_then(Sound::problem) {
-            self.warn(&format!("Some sound is missing: {problem}"));
-        }
-        Ok(output)
+        // All in one popup, because a second one would replace the first before you see it.
+        let text = match recording.sound.as_ref().and_then(Sound::problem) {
+            Some(problem) => format!("Clip saved, but some sound is missing: {problem}"),
+            None => "Clip saved".to_string(),
+        };
+        Ok((output, text))
     }
 
     /// Makes a small version of the newest clip. This takes a few seconds, so it runs on its
@@ -277,11 +281,11 @@ impl App {
     }
 
     /// Tells the person how saving went.
-    fn report(&self, saved: &str, result: Result<PathBuf, String>) {
+    fn report(&self, result: Result<(PathBuf, String), String>) {
         match result {
-            Ok(output) => {
+            Ok((output, text)) => {
                 println!("Saved {}", output.display());
-                popup(&self.settings, saved, Ding::WhenHidden);
+                popup(&self.settings, &text, Ding::WhenHidden);
             }
             Err(error) => {
                 eprintln!("Hermium: {error}");
