@@ -76,6 +76,9 @@ pub fn newest_clip(folder: &Path, limit_mb: u32) -> Result<Shrunk, ShrinkError> 
 
 /// The bitrate (in kilobits per second) that fills about 93% of `limit` bytes. The rest is
 /// room for the parts of the file that are not video.
+///
+/// This only counts video. Once clips have sound, the bitrate of the sound has to come off
+/// this number too, or the file can need extra tries or end up just over the limit.
 fn fitting_bitrate(limit: u64, length: Duration) -> u64 {
     let milliseconds = u64::try_from(length.as_millis()).unwrap_or(u64::MAX).max(1);
     limit * 8 * 93 / 100 / milliseconds // bits per millisecond is the same as kilobits per second
