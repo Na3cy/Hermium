@@ -28,9 +28,9 @@ use windows::Win32::Foundation::{E_ACCESSDENIED, ERROR_NOT_FOUND};
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_E_DEVICE_IN_USE,
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_LOOPBACK,
-    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE, IAudioCaptureClient,
+    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE, ERole, IAudioCaptureClient,
     IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, WAVE_FORMAT_PCM,
-    WAVEFORMATEX, eCapture, eConsole, eRender,
+    WAVEFORMATEX, eCapture, eCommunications, eConsole, eRender,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
@@ -116,13 +116,16 @@ impl SoundError {
 
 /// The `microphone` setting for "whichever microphone Windows uses".
 pub const DEFAULT_MICROPHONE: &str = "default";
+/// The `microphone` setting for "whichever microphone Windows uses for calls". Windows lets you
+/// choose that one separately, so it can be a different one.
+pub const CALLS_MICROPHONE: &str = "calls";
 
 /// What to record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     /// Everything you hear.
     Pc,
-    /// The microphone with this name, or [`DEFAULT_MICROPHONE`].
+    /// The microphone with this name, [`DEFAULT_MICROPHONE`] or [`CALLS_MICROPHONE`].
     Microphone(String),
 }
 
@@ -567,15 +570,26 @@ impl Drop for Device {
 /// The device to record `source` from right now.
 fn find(list: &IMMDeviceEnumerator, source: &Source) -> Result<IMMDevice, SoundError> {
     // SAFETY: only asks Windows which device is in use now.
-    let default = |kind| unsafe { list.GetDefaultAudioEndpoint(kind, eConsole) };
+    let default = |kind, role| unsafe { list.GetDefaultAudioEndpoint(kind, role) };
     match source {
-        Source::Pc => Ok(default(eRender)?),
-        Source::Microphone(name) if name == DEFAULT_MICROPHONE => Ok(default(eCapture)?),
-        Source::Microphone(wanted) => connected(list)?
-            .into_iter()
-            .find(|(name, _)| name == wanted)
-            .map(|(_, device)| device)
-            .ok_or_else(|| SoundError::NotConnected(wanted.clone())),
+        Source::Pc => Ok(default(eRender, eConsole)?),
+        Source::Microphone(wanted) => match windows_choice(wanted) {
+            Some(role) => Ok(default(eCapture, role)?),
+            None => connected(list)?
+                .into_iter()
+                .find(|(name, _)| name == wanted)
+                .map(|(_, device)| device)
+                .ok_or_else(|| SoundError::NotConnected(wanted.clone())),
+        },
+    }
+}
+
+/// Which of the microphones that Windows chooses this is, or `None` if it is the name of one.
+fn windows_choice(microphone: &str) -> Option<ERole> {
+    match microphone {
+        DEFAULT_MICROPHONE => Some(eConsole),
+        CALLS_MICROPHONE => Some(eCommunications),
+        _ => None,
     }
 }
 
@@ -713,6 +727,13 @@ mod tests {
             tape.add_at(samples(500) + off_by, &packet).unwrap();
             assert_eq!(tape.written - samples(500), added, "off by {off_by}");
         }
+    }
+
+    #[test]
+    fn windows_can_choose_the_microphone() {
+        assert_eq!(windows_choice("default"), Some(eConsole));
+        assert_eq!(windows_choice("calls"), Some(eCommunications));
+        assert_eq!(windows_choice("Microphone (USB Audio)"), None);
     }
 
     #[test]
