@@ -1,4 +1,4 @@
-//! The Hermium icon in the tray (next to the clock) and its menu.
+//! The Hermium icon in the tray (next to the clock), its menu and its popups.
 //!
 //! Windows sends mouse clicks on a tray icon to a window, so Hermium makes one that
 //! is never shown. Clicking the icon opens a small menu, and the choice goes to the
@@ -12,12 +12,13 @@
 #![allow(unsafe_code)]
 
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NOSOUND, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+    NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
@@ -41,6 +42,8 @@ const ICON_CLICKED: u32 = WM_APP + 1;
 pub const MENU_CHOSEN: u32 = WM_APP + 2;
 /// The number of the main thread, which waits for hotkeys and menu choices.
 static MAIN_THREAD: AtomicU32 = AtomicU32::new(0);
+/// Our window as a plain number, so any thread can show a popup (0 = no icon).
+static WINDOW: AtomicUsize = AtomicUsize::new(0);
 /// The number of the message Windows sends when the taskbar restarts (0 = not known yet).
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
@@ -76,9 +79,12 @@ impl Tray {
             }
         });
         match result.recv() {
-            Ok(Ok(window)) => Ok(Tray {
-                window: window as HWND,
-            }),
+            Ok(Ok(window)) => {
+                WINDOW.store(window, Ordering::Relaxed);
+                Ok(Tray {
+                    window: window as HWND,
+                })
+            }
             Ok(Err(error)) => Err(TrayError(error)),
             Err(error) => Err(TrayError(std::io::Error::other(error))),
         }
@@ -89,6 +95,30 @@ impl Tray {
         let data = icon_data(self.window);
         // SAFETY: `data` is filled in and lives until the call returns.
         unsafe { Shell_NotifyIconW(NIM_DELETE, &raw const data) };
+    }
+}
+
+/// Shows a small popup from the tray icon, without a sound. Does nothing without an icon.
+pub fn popup(text: &str) {
+    let window = WINDOW.load(Ordering::Relaxed) as HWND;
+    if window.is_null() {
+        return;
+    }
+    let mut data = icon_data(window);
+    data.uFlags = NIF_INFO;
+    data.dwInfoFlags = NIIF_NOSOUND;
+    copy_text(&mut data.szInfoTitle, "Hermium");
+    copy_text(&mut data.szInfo, text);
+    // SAFETY: `data` is filled in and lives until the call returns.
+    unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const data) };
+}
+
+/// Copies `text` into one of the form's fixed-size boxes. Text that is too long is cut off,
+/// and the last place always stays zero, because that is how Windows knows where it ends.
+fn copy_text(to: &mut [u16], text: &str) {
+    let room = to.len().saturating_sub(1);
+    for (to, from) in to[..room].iter_mut().zip(text.encode_utf16()) {
+        *to = from;
     }
 }
 
@@ -155,9 +185,7 @@ fn add_icon(window: HWND) -> bool {
     let mut data = icon_data(window);
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data.uCallbackMessage = ICON_CLICKED;
-    for (to, from) in data.szTip.iter_mut().zip("Hermium".encode_utf16()) {
-        *to = from;
-    }
+    copy_text(&mut data.szTip, "Hermium");
     // SAFETY: `1 as PCWSTR` is how Windows wants icon number 1 (the one build.rs puts in
     // hermium.exe); it is never read as text. `data` lives until the call returns.
     unsafe {
@@ -223,5 +251,21 @@ fn open_menu(window: HWND) {
             );
         }
         DestroyMenu(menu);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_text_is_cut_off_and_still_ends_with_zero() {
+        let mut small = [0; 4];
+        copy_text(&mut small, "abcdef");
+        assert_eq!(small, [97, 98, 99, 0]); // a, b, c and the end
+
+        let mut roomy = [0; 4];
+        copy_text(&mut roomy, "a");
+        assert_eq!(roomy, [97, 0, 0, 0]);
     }
 }

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 /// Everything you can change. Each field becomes one entry in settings.json.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(default)] // if a line is missing from the file, use the default for it
+#[allow(clippy::struct_excessive_bools)] // each one is an on/off switch in settings.json
 pub struct Settings {
     /// How many seconds a saved clip contains (the last N seconds before you press the hotkey).
     pub clip_seconds: u32,
@@ -39,6 +40,8 @@ pub struct Settings {
     pub frame_rate_mode: FrameRateMode,
     /// Show the mouse pointer in recordings.
     pub show_cursor: bool,
+    /// Show small popups, for example when a clip is saved.
+    pub show_popups: bool,
     /// Video format: "h264", "h265" or "av1".
     pub codec: Codec,
     /// Which screen to record: 0 is your main screen, 1 the next one, and so on.
@@ -165,6 +168,7 @@ impl Default for Settings {
             bitrate_mbps: 20,
             frame_rate_mode: FrameRateMode::default(),
             show_cursor: true,
+            show_popups: true,
             codec: Codec::default(),
             monitor: 0,
             output_folder: home_folder().join("Videos").join("Hermium"),
