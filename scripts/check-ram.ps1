@@ -26,7 +26,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 if (Get-Process hermium -ErrorAction SilentlyContinue) {
-    Write-Host "FAIL: Hermium is already running. Quit it first (tray icon, Quit Hermium)." -ForegroundColor Red
+    Write-Host "FAIL: Hermium is already running. Quit it first (tray icon, Quit Hermium). Both would want the same hotkeys, so the test can't start a second one." -ForegroundColor Red
     exit 1
 }
 
@@ -218,7 +218,7 @@ function Wait-Until([scriptblock]$test, [double]$timeout) {
 }
 
 # Everything happens in a temporary folder: your settings are copied, but not changed, and
-# your own clips folder is not used.
+# your own clips folder is not used. Popups are off, so the test doesn't show them or ding.
 $work = Join-Path ([IO.Path]::GetTempPath()) "hermium-check-ram"
 Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 $clips = Join-Path $work "clips"
@@ -232,6 +232,7 @@ $settings | Add-Member -NotePropertyName game_detection -NotePropertyValue $fals
 $settings | Add-Member -NotePropertyName output_folder -NotePropertyValue $clips -Force
 $settings | Add-Member -NotePropertyName upload_limit_mb -NotePropertyValue 20 -Force
 $settings | Add-Member -NotePropertyName storage_limit_gb -NotePropertyValue 0 -Force
+$settings | Add-Member -NotePropertyName show_popups -NotePropertyValue $false -Force
 $settings | ConvertTo-Json | Set-Content "$work\Hermium\settings.json" -Encoding utf8
 
 # A big, busy video to shrink: 30 seconds of 1080p60 noise, about 75 MB. Made before Hermium
@@ -255,6 +256,10 @@ $env:LOCALAPPDATA = Join-Path $work "local"
 if ($Processor) { $env:CUDA_VISIBLE_DEVICES = "-1" } # NVIDIA's encoder then finds no card
 $moments = @()
 $problems = @()
+# At every start, Hermium adds, changes or removes its entry in the list of apps that start with
+# Windows. The test copy would point it at this build, or remove it, so it is put back afterwards.
+$runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+$startup = (Get-ItemProperty $runKey -Name Hermium -ErrorAction SilentlyContinue).Hermium
 try {
     $hermium = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden
 } finally {
@@ -262,6 +267,7 @@ try {
 }
 $id = $hermium.Id
 $buffer = Join-Path $work "local\Hermium\buffer\segments.txt"
+$log = Join-Path $work "local\Hermium\hermium.log"
 try {
     [HermiumMeter]::Start($id)
 
@@ -288,10 +294,13 @@ try {
     Copy-Item $big $copy
     (Get-Item $copy).LastWriteTime = Get-Date # the newest clip, so it is the one that is shrunk
     [HermiumMeter]::Ask($id, $SHRINK_CLIP)
-    $small = Join-Path $clips "clip-9999999999-small.mp4"
-    if (-not (Wait-Until { (Test-Path $small) -and [HermiumMeter]::Children($id, "ffmpeg") -eq 1 } 180)) {
-        throw "The clip was not shrunk."
+    # Shrinking can take a few tries, so wait for the line in the log that says it is done, and
+    # for its FFmpeg to be gone, so it doesn't count for the next moment.
+    $done = { (Test-Path $log) -and (Select-String -Path $log -Pattern "Ready to share:|is already under|Not shrunk:" -Quiet) }
+    if (-not (Wait-Until { (& $done) -and [HermiumMeter]::Children($id, "ffmpeg") -eq 1 } 180)) {
+        throw "Shrinking the clip did not end."
     }
+    if (Select-String -Path $log -Pattern "Not shrunk:" -Quiet) { throw "The clip was not shrunk." }
 
     $moments += "Settings window open while recording"
     [HermiumMeter]::Moment($moments[-1])
@@ -316,6 +325,12 @@ try {
     Get-CimInstance Win32_Process -Filter "ParentProcessId=$id" |
         ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
     Stop-Process -Id $id -ErrorAction SilentlyContinue
+    $hermium.WaitForExit(5000) | Out-Null
+    if ($null -eq $startup) {
+        Remove-ItemProperty $runKey -Name Hermium -ErrorAction SilentlyContinue
+    } else {
+        Set-ItemProperty $runKey -Name Hermium -Value $startup
+    }
 }
 
 Write-Host ""
@@ -331,7 +346,6 @@ foreach ($moment in $moments) {
 Write-Host ("Highest: {0:N0} MB (limit {1} MB)" -f $highest, $LimitMB)
 
 if ($problems) {
-    $log = Join-Path $work "local\Hermium\hermium.log"
     if (Test-Path $log) { Write-Host "`nThe end of Hermium's log:"; Get-Content $log -Tail 15 }
     Write-Host "FAIL: $($problems -join ' ')" -ForegroundColor Red
     exit 1
