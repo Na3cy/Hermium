@@ -21,6 +21,11 @@ pub struct Settings {
     /// The shortcut that saves a screenshot (a PNG picture), for example "Alt+F7".
     /// Leave it empty ("") to turn screenshots off.
     pub screenshot_hotkey: String,
+    /// Record only while a game from the list is running. Turn it off to record all the time.
+    pub game_detection: bool,
+    /// Your own games to add to the list, by program name, for example `["MyGame.exe"]`.
+    /// You can find the name in Task Manager, on the Details tab.
+    pub extra_games: Vec<String>,
     /// "low", "standard", "high" or "custom". Custom uses `resolution`, `fps` and
     /// `bitrate_mbps` below; the other presets ignore those three.
     pub quality_preset: QualityPreset,
@@ -150,6 +155,8 @@ impl Default for Settings {
             clip_seconds: 30,
             hotkey: "Alt+F8".to_string(),
             screenshot_hotkey: "Alt+F7".to_string(),
+            game_detection: true,
+            extra_games: Vec::new(),
             quality_preset: QualityPreset::default(),
             resolution: Resolution::default(),
             fps: 60,
@@ -365,6 +372,16 @@ mod tests {
         assert_eq!(Resolution::Native.size(), None);
         assert!(Settings::from_json(r#"{ "resolution": "8k" }"#).is_err());
         assert!(Settings::from_json(r#"{ "quality_preset": "ultra" }"#).is_err());
+    }
+
+    #[test]
+    fn game_detection_is_on_but_can_be_turned_off() {
+        assert!(Settings::default().game_detection);
+        let settings =
+            Settings::from_json(r#"{ "game_detection": false, "extra_games": ["MyGame.exe"] }"#)
+                .unwrap();
+        assert!(!settings.game_detection);
+        assert_eq!(settings.extra_games, ["MyGame.exe"]);
     }
 
     #[test]

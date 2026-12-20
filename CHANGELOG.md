@@ -12,6 +12,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Hermium logo: shown in the README and built into `hermium.exe` as its icon.
 - Instant replay: Hermium records nonstop and saves the last `clip_seconds` when you press
   the hotkey (default Alt+F8). Saving joins recorded pieces without re-encoding, in well under a second.
+- Game detection: Hermium records only while a game from `games.json` is running. Add your own with
+  `extra_games`, or set `game_detection` to `false` to record all the time.
 - `hotkey` setting.
 - Screenshot hotkey (`screenshot_hotkey`, default Alt+F7) that saves a PNG of the screen.
 - `codec` setting to record in H.264, H.265 or AV1.
