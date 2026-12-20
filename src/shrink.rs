@@ -7,7 +7,7 @@
 //! The graphics card reads the clip (through Direct3D) and makes the new video, and FFmpeg gets a
 //! limit on its memory. So shrinking while a game is being recorded stays under Hermium's limit.
 
-use crate::{ffmpeg, job, memory};
+use crate::{clips, ffmpeg, job, memory};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::time::Duration;
@@ -52,21 +52,25 @@ pub enum Shrunk {
 
 /// Shrinks the newest clip in `folder` to at most `limit_mb` megabytes.
 pub fn newest_clip(folder: &Path, limit_mb: u32) -> Result<Shrunk, ShrinkError> {
-    let clip = find_newest(folder).ok_or(ShrinkError::NoClip)?;
+    shrink(&clips::newest(folder).ok_or(ShrinkError::NoClip)?, limit_mb)
+}
+
+/// Shrinks `clip` to at most `limit_mb` megabytes.
+pub fn shrink(clip: &Path, limit_mb: u32) -> Result<Shrunk, ShrinkError> {
     // Discord doesn't say if its MB are 1,000,000 or 1,048,576 bytes, so use the smaller one.
     let limit = u64::from(limit_mb) * 1_000_000;
-    if size(&clip)? <= limit {
-        return Ok(Shrunk::AlreadyFits(clip));
+    if size(clip)? <= limit {
+        return Ok(Shrunk::AlreadyFits(clip.to_path_buf()));
     }
-    let length = length(&clip)?;
+    let length = length(clip)?;
     let mut bitrate = fitting_bitrate(limit, length);
-    let output = small_name(&clip);
+    let output = small_name(clip);
 
     for _ in 0..TRIES {
         if bitrate < WORST_BITRATE {
             break;
         }
-        run(&shrink_args(&clip, bitrate, &output)).inspect_err(|_| remove(&output))?;
+        run(&shrink_args(clip, bitrate, &output)).inspect_err(|_| remove(&output))?;
         let size = size(&output)?;
         if size <= limit {
             return Ok(Shrunk::Made(output));
@@ -198,23 +202,6 @@ fn parse_length(text: &str) -> Option<Duration> {
     Some(whole + Duration::try_from_secs_f64(seconds).ok()?)
 }
 
-/// The clip in `folder` that was saved last. Small versions don't count.
-pub fn find_newest(folder: &Path) -> Option<PathBuf> {
-    std::fs::read_dir(folder)
-        .ok()?
-        .filter_map(Result::ok)
-        .filter(|file| is_clip(&file.file_name().to_string_lossy()))
-        .max_by_key(|file| file.metadata().and_then(|m| m.modified()).ok())
-        .map(|file| file.path())
-}
-
-/// True for names like `clip-1797708585.mp4`, but not for `clip-1797708585-small.mp4`.
-fn is_clip(name: &str) -> bool {
-    name.strip_prefix("clip-")
-        .and_then(|name| name.strip_suffix(".mp4"))
-        .is_some_and(|name| !name.ends_with("-small"))
-}
-
 /// `clip-123-small.mp4` for `clip-123.mp4`.
 fn small_name(clip: &Path) -> PathBuf {
     let name = clip.file_stem().unwrap_or_default().to_string_lossy();
@@ -268,11 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn small_versions_are_not_clips() {
-        assert!(is_clip("clip-1.mp4"));
-        assert!(is_clip("clip-1-2.mp4"));
-        assert!(!is_clip("clip-1-small.mp4"));
-        assert!(!is_clip("holiday.mp4"));
+    fn the_small_version_has_its_own_name() {
         assert_eq!(
             small_name(Path::new("clip-1.mp4")),
             Path::new("clip-1-small.mp4")

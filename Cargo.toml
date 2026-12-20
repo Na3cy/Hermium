@@ -32,7 +32,7 @@ windows-sys = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_Gra
 
 # Extra code checks. "warn" shows a hint; CI turns every warning into an error.
 [lints.rust]
-unsafe_code = "deny"           # no "unsafe" Rust, except where a file explicitly allows it (folder_picker.rs, games.rs, hotkey.rs, job.rs, memory.rs, message_box.rs, popup_window.rs, screens.rs, sound.rs, startup.rs, tray.rs)
+unsafe_code = "deny"           # no "unsafe" Rust, except where a file explicitly allows it (folder_picker.rs, games.rs, hotkey.rs, job.rs, memory.rs, message_box.rs, popup_window.rs, screens.rs, shell.rs, sound.rs, startup.rs, tray.rs)
 missing_debug_implementations = "warn"
 
 [lints.clippy]
