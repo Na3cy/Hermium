@@ -64,22 +64,43 @@ download fails, or to get a newer FFmpeg:
 
 ## Publishing a release
 
+GitHub builds the installer with the **Release** workflow (`.github/workflows/release.yml`),
+which runs `build.ps1` on a Windows machine.
+
+- **To test a build:** on the Actions tab, open "Release" and press "Run workflow". The
+  installer, the FFmpeg source code and `SHA256SUMS.txt` can be downloaded from the run's
+  page for 7 days. Nothing is released.
+- **To make a release:**
+  1. Set the version in `Cargo.toml` (for example `0.1.0-beta.1`), in a pull request.
+  2. After it is merged, tag that commit with the same version and a `v` in front, and push
+     the tag:
+
+     ```powershell
+     git switch main
+     git pull
+     git tag v0.1.0-beta.1
+     git push origin v0.1.0-beta.1
+     ```
+
+  3. The workflow checks that the tag matches `Cargo.toml` and makes a **draft** release
+     with the installer, the FFmpeg source code and `SHA256SUMS.txt` attached. A tag with
+     a `-` in it, like `v0.1.0-beta.1`, is marked as a pre-release.
+  4. Read the draft on the Releases page, add what changed, and press **Publish**.
+
 FFmpeg's [licence checklist](https://ffmpeg.org/legal.html) asks for the FFmpeg source
-code to be offered in the same place as the program. So for every GitHub release:
+code to be offered in the same place as the program. The workflow attaches it and adds
+this to the release notes, so don't remove either:
 
-1. Attach the installer, `installer\Output\hermium-<version>-setup.exe`.
-2. Attach the FFmpeg source code, `installer\build\ffmpeg-source-<commit>.zip`.
-3. Add this to the release notes:
-
-   > Hermium includes FFmpeg, licensed under the LGPL (the exact version is in
-   > `FFmpeg-NOTICE.txt`). Its source code is attached to this release as
-   > `ffmpeg-source-<commit>.zip`.
+> Hermium includes FFmpeg, licensed under the LGPL (the exact version is in
+> `FFmpeg-NOTICE.txt`). Its source code is attached to this release as
+> `ffmpeg-source-<commit>.zip`.
 
 ## Not done yet
 
 - **Windows warning for unsigned apps:** Windows SmartScreen may warn people because
-  the installer isn't signed. Whether to sign it is still to be decided (#13).
+  the installer isn't signed. The beta ships unsigned. For version 1 we plan to apply to
+  [SignPath Foundation](https://signpath.org/), which signs open source apps for free
+  when they are built in CI (#13).
 - **"Start with Windows" in the installer:** for now, people turn on the
   `start_with_windows` setting. If the installer gets a checkbox later, it should change
   that setting rather than write to the registry itself.
-- **Building the installer in CI:** for now it is built by hand with `build.ps1`.
