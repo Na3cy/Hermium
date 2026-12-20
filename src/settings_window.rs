@@ -5,8 +5,8 @@
 //! It reads settings.json, lets you change it, and writes it back when you press Save.
 
 use crate::folder_picker::{self, Choice};
-use crate::memory;
 use crate::settings::{Codec, FrameRateMode, QualityPreset, Resolution, Settings};
+use crate::window;
 use eframe::egui::{self, Button, ComboBox, DragValue, Grid, ScrollArea, TextEdit, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -16,27 +16,10 @@ const CLIP_LENGTHS: [(u32, &str); 4] = [(15, "15 s"), (30, "30 s"), (60, "1 min"
 
 /// Opens the window and waits until it is closed.
 pub fn run() -> Result<(), String> {
-    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/window-icon.png"))
-        .map_err(|e| format!("could not read the window icon: {e}"))?;
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([500.0, 680.0])
-            .with_min_inner_size([420.0, 320.0])
-            .with_icon(icon),
-        ..Default::default()
-    };
     let mut window = SettingsWindow::load();
-    eframe::run_ui_native("Hermium settings", options, move |ui, _| {
+    window::run("Hermium settings", [500.0, 680.0], move |ui| {
         window.show(ui);
-        // Getting ready to draw takes a lot of memory, above all the first time after an
-        // update. The graphics driver keeps it, but doesn't need it once the window is there.
-        match ui.ctx().cumulative_frame_nr() {
-            0 | 1 => ui.ctx().request_repaint(),
-            2 => memory::give_back(),
-            _ => {}
-        }
     })
-    .map_err(|e| format!("could not open the settings window: {e}"))
 }
 
 /// Everything the window remembers while it is open.

@@ -22,13 +22,14 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Instant replay: press a hotkey to save the last 30 seconds, instantly (no re-encoding)
 - [x] Tray icon with a menu: save a clip, open the clips folder, open the settings, quit
 - [x] Settings window, opened from the tray icon
+- [x] Trim the start and end off the last clip, without losing quality
 - [x] Shrink the last clip to fit Discord's free limit of 20 MB, with one click in the tray menu
 - [x] Low memory: about 50 MB in total while recording (hard limit 150 MB)
 - [x] Choose clip length, hotkey, fps, quality and monitor in a settings file
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
 - [x] Sound: clips have the sound of your PC (the game and everything else you hear)
 - [ ] Microphone on its own track
-- [ ] Clip library, trimming and export
+- [ ] Clip library
 
 No accounts, no social feed, no uploads.
 
