@@ -10,7 +10,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Storage limit (`storage_limit_gb`, off by default): when you save a clip and all clips together are over
-  it, the oldest ones go to the Recycle Bin. Clips you renamed don't count and always stay.
+  it, the oldest ones are deleted for good. Clips you renamed don't count and always stay.
 
 ## [0.1.0-beta.2] - 2026-12-20
 

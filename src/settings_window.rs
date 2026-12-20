@@ -166,12 +166,13 @@ impl SettingsWindow {
                 ui.label(if settings.storage_limit_gb == 0 {
                     "0 keeps every clip"
                 } else {
-                    "Oldest go to the Recycle Bin"
+                    "Deletes the oldest clips for good"
                 });
             })
             .response
             .on_hover_text(
-                "Checked when you save a clip. Clips you renamed don't count and always stay.",
+                "Checked when you save a clip. Deleted clips can't be brought back, not even from the \
+                 Recycle Bin. Clips you renamed don't count and always stay.",
             );
             ui.end_row();
         });

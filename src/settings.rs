@@ -54,7 +54,7 @@ pub struct Settings {
     /// free, 50 with Nitro Basic and up to 1000 with Nitro (checked in December 2026).
     pub upload_limit_mb: u32,
     /// When a clip is saved and all clips together are over this many gigabytes, the oldest ones
-    /// go to the Recycle Bin. 0 means no limit. Clips you renamed don't count and always stay.
+    /// are deleted for good. 0 means no limit. Clips you renamed don't count and always stay.
     pub storage_limit_gb: u32,
     /// Start Hermium automatically when you sign in to Windows.
     pub start_with_windows: bool,

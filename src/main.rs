@@ -280,25 +280,15 @@ impl App {
         Ok((output, text))
     }
 
-    /// Moves the oldest clips to the Recycle Bin if there are more than the storage limit allows.
-    /// On its own thread, so the next clip never has to wait for it.
+    /// Deletes the oldest clips if there are more than the storage limit allows. On its own
+    /// thread, so the next clip never has to wait for it.
     fn make_room(&self) {
         let limit = u64::from(self.settings.storage_limit_gb) * BYTES_PER_GB;
         if limit == 0 {
             return; // keep everything
         }
         let folder = self.settings.output_folder.clone();
-        std::thread::spawn(move || {
-            for clip in clips::over_limit(&clips::list(&folder), limit) {
-                let name = file_name(&clip.path);
-                if shell::recycle_silently(&clip.path) {
-                    println!("Over the storage limit, so {name} is in the Recycle Bin now.");
-                } else {
-                    // Probably open in another program. The next clip tries it again.
-                    eprintln!("Hermium: warning: could not delete {name}.");
-                }
-            }
-        });
+        std::thread::spawn(move || clips::make_room(&folder, limit));
     }
 
     /// Makes a small version of the newest clip. This takes a few seconds, so it runs on its

@@ -9,7 +9,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::UI::Shell::{
-    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
+    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_WANTNUKEWARNING,
     SHFILEOPSTRUCTW, SHFileOperationW, ShellExecuteW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -36,20 +36,10 @@ pub fn open(file: &Path) -> bool {
 /// Moves `file` to the Recycle Bin, so deleting by accident can be undone. Returns false if the
 /// file is still there. If its drive has no Recycle Bin, Windows asks before deleting for good.
 pub fn recycle(file: &Path) -> bool {
-    delete(file, FOF_WANTNUKEWARNING)
-}
-
-/// Like `recycle`, but never shows a window, because you may be in a game. If the drive has no
-/// Recycle Bin, the file is gone for good.
-pub fn recycle_silently(file: &Path) -> bool {
-    delete(file, FOF_SILENT)
-}
-
-fn delete(file: &Path, extra_flags: u32) -> bool {
     // Windows wants a list of files here, and one more zero says where the list ends.
     let mut names = windows_text(file);
     names.push(0);
-    let flags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | extra_flags;
+    let flags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_WANTNUKEWARNING;
     let mut work = SHFILEOPSTRUCTW {
         wFunc: FO_DELETE,
         pFrom: names.as_ptr(),
