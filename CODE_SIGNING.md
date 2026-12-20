@@ -1,6 +1,6 @@
 # Code signing policy
 
-**Status:** Hermium has applied to the [SignPath Foundation](https://signpath.org) open source
+**Status:** Hermium is applying to the [SignPath Foundation](https://signpath.org) open source
 program. Until the application is accepted, releases are not signed, and Windows may show a
 SmartScreen warning when you install them (see [Installing](README.md#installing)).
 
@@ -41,7 +41,7 @@ Once the application is accepted, every release goes through these steps:
 - **Approvers:** [Na3cy](https://github.com/Na3cy) (owner), with
   [anirrudhgg](https://github.com/anirrudhgg) as backup
 
-All team members use multi-factor authentication for GitHub and SignPath.
+All team members must use multi-factor authentication for GitHub and SignPath.
 
 ## Privacy
 
