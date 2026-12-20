@@ -1,6 +1,6 @@
 # Code signing policy
 
-**Status:** Hermium is applying to the [SignPath Foundation](https://signpath.org) open source
+**Status:** Hermium has applied to the [SignPath Foundation](https://signpath.org) open source
 program. Until the application is accepted, releases are not signed, and Windows may show a
 SmartScreen warning when you install them (see [Installing](README.md#installing)).
 
