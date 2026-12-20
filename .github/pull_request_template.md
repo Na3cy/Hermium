@@ -11,5 +11,5 @@
 - [ ] `cargo fmt --all --check` passes
 - [ ] `cargo clippy --workspace --all-targets --locked -- -D warnings` passes
 - [ ] `cargo test --workspace --locked` passes
-- [ ] If recording changed: `.\scripts\check-ram.ps1` passes (under 150 MB)
+- [ ] If recording, saving, shrinking or a window changed: `.\scripts\check-ram.ps1` passes (under 150 MB)
 - [ ] I added a line to `CHANGELOG.md` under "Unreleased" (if users will notice the change)
