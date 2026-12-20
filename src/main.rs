@@ -184,6 +184,8 @@ type Recorded = Mutex<Option<Recording>>;
 struct Recording {
     /// The settings it was recorded with.
     settings: Settings,
+    /// The folder for its clips inside the clips folder, or empty if we don't know the game.
+    game_folder: String,
     /// The sound that belongs to it, unless that is turned off.
     sound: Option<Sound>,
     /// When the first picture was recorded, as far as we know. Needed to add the right sound.
@@ -252,8 +254,9 @@ impl App {
         let Some(recording) = recorded.as_mut() else {
             return Err("no game has been recorded yet, so there is nothing to save".to_string());
         };
-        let folder = &self.settings.output_folder;
-        let output = replay::unique_path(folder, "clip", "mp4", seconds_since_1970());
+        let folder = self.settings.output_folder.join(&recording.game_folder);
+        create_folder(&folder)?;
+        let output = replay::unique_path(&folder, "clip", "mp4", seconds_since_1970());
         recording.update_start(&self.buffer);
         let sound = recording.sound.as_ref().zip(recording.start);
         // Use the settings the buffer was recorded with. The current ones may be newer.
@@ -285,16 +288,13 @@ impl App {
         }
         self.shrinking = Some(std::thread::spawn(move || {
             let limit = settings.upload_limit_mb;
-            let folder = settings.output_folder.display();
             let text = match shrink::newest_clip(&settings.output_folder, limit) {
                 Ok(Shrunk::Made(file)) => {
-                    format!("Ready to share: {}\nIt is in {folder}", file_name(&file))
+                    format!("Ready to share: {}\n{}", file_name(&file), place(&file))
                 }
                 Ok(Shrunk::AlreadyFits(file)) => {
-                    format!(
-                        "{} is already under {limit} MB\nIt is in {folder}",
-                        file_name(&file)
-                    )
+                    let name = file_name(&file);
+                    format!("{name} is already under {limit} MB\n{}", place(&file))
                 }
                 Err(error) => format!("Not shrunk: {error}"),
             };
@@ -399,6 +399,12 @@ fn file_name(file: &Path) -> String {
         .to_string()
 }
 
+/// Like `It is in C:\Videos\Hermium\VALORANT`.
+fn place(file: &Path) -> String {
+    let folder = file.parent().unwrap_or(file);
+    format!("It is in {}", folder.display())
+}
+
 fn create_folder(folder: &Path) -> Result<(), String> {
     std::fs::create_dir_all(folder)
         .map_err(|e| format!("could not create {}: {e}", folder.display()))
@@ -489,6 +495,12 @@ fn record(
                 }
                 *recorded = Some(Recording {
                     settings: settings.clone(),
+                    // Without game detection, anything could be on the screen.
+                    game_folder: if games.is_some() {
+                        games::folder_name(target)
+                    } else {
+                        String::new()
+                    },
                     sound,
                     start: None,
                 });

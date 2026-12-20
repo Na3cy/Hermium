@@ -140,7 +140,11 @@ impl ClipsWindow {
                 }
                 ui.add(Label::new(RichText::new(clips::name(&clip.path)).strong()).truncate());
                 let age = clip.saved.elapsed().unwrap_or_default();
-                ui.label(format!("{}, {}", ago(age), megabytes(clip.size)));
+                let about = format!("{}, {}", ago(age), megabytes(clip.size));
+                ui.label(match &clip.game {
+                    Some(game) => format!("{game}, {about}"),
+                    None => about,
+                });
                 ui.horizontal_wrapped(|ui| self.show_buttons(ui, &clip.path));
             });
         });
