@@ -17,7 +17,7 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 - [x] Instant replay: save the last N seconds with a hotkey, with no re-encoding
 - [x] Choose the clip length and the hotkey
 - [x] Video format: H.264, H.265 or AV1
-- [x] Choose the capture folder (the `output_folder` setting; a picker comes with the app window)
+- [x] Choose the capture folder (the `output_folder` setting, or **Choose...** in the settings window)
 - [x] Low memory: about 65 MB in total while recording (hard limit 150 MB)
 - [x] Recording stops whenever Hermium stops; a second copy of Hermium can't break the first
 
@@ -42,7 +42,7 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 - [ ] Tray icon: runs quietly in the background
 - [x] Settings window (instead of editing settings.json by hand)
 - [x] Use new settings right away, without a restart
-- [ ] Folder picker in the settings window
+- [x] Folder picker in the settings window
 - [ ] Start with Windows, as a clear on/off switch (in review)
 - [x] Small "clip saved" and "recording started" popups (no game overlay)
 - [ ] Installer, with a normal uninstall (in review)
