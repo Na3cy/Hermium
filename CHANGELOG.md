@@ -13,6 +13,10 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - **Choose...** button in the settings window to pick the folder for your clips.
 - In a game in exclusive fullscreen you hear an error sound if a clip or screenshot could not be saved.
 
+### Changed
+
+- The settings window gives memory back to Windows as soon as it is open.
+
 ## [0.1.0-beta.1] - 2026-12-20
 
 The first test version, for beta testers.
