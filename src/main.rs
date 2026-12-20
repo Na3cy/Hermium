@@ -11,6 +11,7 @@ mod job; // the code in job.rs
 mod replay; // the code in replay.rs
 mod screenshot; // the code in screenshot.rs
 mod settings; // the code in settings.rs
+mod startup; // the code in startup.rs
 
 use games::Game;
 use hotkey::Hotkey;
@@ -43,6 +44,11 @@ fn run() -> Result<(), String> {
     // 1. Read the settings (or create settings.json the first time).
     println!("Settings file: {}", Settings::file_path().display());
     let settings = Settings::load().map_err(|e| e.to_string())?;
+    // Add Hermium to the programs that start with Windows, or take it out, to match
+    // the `start_with_windows` setting. A problem here should not stop the recording.
+    if let Err(error) = startup::sync(settings.start_with_windows) {
+        eprintln!("Hermium: {error}");
+    }
     // Claim the hotkeys first. If another Hermium is already running, this fails
     // before we touch its recording.
     Hotkey::parse(&settings.hotkey)
