@@ -199,10 +199,16 @@ impl App {
         }
         self.shrinking = Some(std::thread::spawn(move || {
             let limit = settings.upload_limit_mb;
+            let folder = settings.output_folder.display();
             let text = match shrink::newest_clip(&settings.output_folder, limit) {
-                Ok(Shrunk::Made(file)) => format!("Ready to share: {}", file_name(&file)),
+                Ok(Shrunk::Made(file)) => {
+                    format!("Ready to share: {}\nIt is in {folder}", file_name(&file))
+                }
                 Ok(Shrunk::AlreadyFits(file)) => {
-                    format!("{} is already under {limit} MB", file_name(&file))
+                    format!(
+                        "{} is already under {limit} MB\nIt is in {folder}",
+                        file_name(&file)
+                    )
                 }
                 Err(error) => format!("Not shrunk: {error}"),
             };
