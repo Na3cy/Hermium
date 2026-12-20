@@ -48,6 +48,9 @@ pub struct Settings {
     pub monitor: u32,
     /// Folder where videos are saved.
     pub output_folder: PathBuf,
+    /// "Shrink last clip" makes a file of at most this many megabytes. Discord allows 20 for
+    /// free, 50 with Nitro Basic and up to 1000 with Nitro (checked in December 2026).
+    pub upload_limit_mb: u32,
     /// Start Hermium automatically when you sign in to Windows.
     pub start_with_windows: bool,
 }
@@ -172,6 +175,7 @@ impl Default for Settings {
             codec: Codec::default(),
             monitor: 0,
             output_folder: home_folder().join("Videos").join("Hermium"),
+            upload_limit_mb: 20,
             start_with_windows: false,
         }
     }
@@ -274,6 +278,7 @@ impl Settings {
             ("clip_seconds", self.clip_seconds, 1, 3600),
             ("fps", self.fps, 1, 240),
             ("bitrate_mbps", self.bitrate_mbps, 1, 200),
+            ("upload_limit_mb", self.upload_limit_mb, 1, 1000),
         ];
         for (name, value, min, max) in ranges {
             if !(min..=max).contains(&value) {

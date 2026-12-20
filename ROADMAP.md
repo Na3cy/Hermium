@@ -52,7 +52,7 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 
 - [ ] Open a clip right after saving it
 - [ ] Trim the start and end of a clip
-- [ ] Compress to fit an upload limit (for example 10 MB for Discord)
+- [x] Compress to fit an upload limit (for example 20 MB for Discord)
 
 ### Phase 5: Basic sound (medium)
 

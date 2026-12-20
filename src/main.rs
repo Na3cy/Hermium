@@ -12,16 +12,19 @@ mod replay; // the code in replay.rs
 mod screenshot; // the code in screenshot.rs
 mod settings; // the code in settings.rs
 mod settings_window; // the code in settings_window.rs
+mod shrink; // the code in shrink.rs
 mod startup; // the code in startup.rs
 mod tray; // the code in tray.rs
 
 use games::Game;
 use hotkey::{Hotkey, HotkeyError};
 use settings::Settings;
+use shrink::Shrunk;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 use tray::Tray;
 
@@ -47,6 +50,7 @@ const TAKE_SCREENSHOT: i32 = 2;
 const OPEN_CLIPS: i32 = 3;
 const OPEN_SETTINGS: i32 = 4;
 const QUIT: i32 = 5;
+const SHRINK_CLIP: i32 = 7;
 /// Not in the menu: settings.json changed.
 const RELOAD: i32 = 6;
 
@@ -98,6 +102,7 @@ fn run() -> Result<(), String> {
         recorded,
         updates,
         settings_window: None,
+        shrinking: None,
     };
     app.claim_screenshot_key();
     println!(
@@ -130,6 +135,8 @@ struct App {
     updates: Sender<Settings>,
     /// The settings window, while it is open.
     settings_window: Option<Child>,
+    /// The thread that shrinks a clip, if one was started.
+    shrinking: Option<JoinHandle<()>>,
 }
 
 impl App {
@@ -138,6 +145,7 @@ impl App {
         match action {
             OPEN_CLIPS => open_with("explorer", &self.settings.output_folder),
             OPEN_SETTINGS => open_settings_window(&mut self.settings_window),
+            SHRINK_CLIP => self.shrink_clip(),
             RELOAD => self.reload(),
             QUIT => {
                 if let Some(tray) = &self.tray {
@@ -167,6 +175,33 @@ impl App {
         let output = replay::unique_path(folder, "clip", "mp4", seconds_since_1970());
         replay::save_clip(&self.buffer, recorded_with, &output).map_err(|e| e.to_string())?;
         Ok(output)
+    }
+
+    /// Makes a small version of the newest clip. This takes a few seconds, so it runs on its
+    /// own thread, and the hotkeys keep working.
+    fn shrink_clip(&mut self) {
+        if self
+            .shrinking
+            .as_ref()
+            .is_some_and(|work| !work.is_finished())
+        {
+            popup(&self.settings, "Still shrinking the last clip");
+            return;
+        }
+        let settings = self.settings.clone();
+        popup(&settings, "Shrinking the last clip...");
+        self.shrinking = Some(std::thread::spawn(move || {
+            let limit = settings.upload_limit_mb;
+            let text = match shrink::newest_clip(&settings.output_folder, limit) {
+                Ok(Shrunk::Made(file)) => format!("Ready to share: {}", file_name(&file)),
+                Ok(Shrunk::AlreadyFits(file)) => {
+                    format!("{} is already under {limit} MB", file_name(&file))
+                }
+                Err(error) => format!("Not shrunk: {error}"),
+            };
+            println!("{text}");
+            popup(&settings, &text);
+        }));
     }
 
     /// Tells the person how saving went.
@@ -241,6 +276,14 @@ impl App {
 /// Asks Windows for the hotkey written as `name`. `action` is what it should do.
 fn claim(action: i32, name: &str) -> Result<(), HotkeyError> {
     Hotkey::parse(name)?.register(action, name)
+}
+
+/// Just the name of a file, without its folder.
+fn file_name(file: &Path) -> String {
+    file.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string()
 }
 
 fn create_folder(folder: &Path) -> Result<(), String> {

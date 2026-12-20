@@ -29,8 +29,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::{PCWSTR, w};
 
 /// The menu, from top to bottom: the action's number and the text people see.
-const MENU: [(i32, PCWSTR); 4] = [
+const MENU: [(i32, PCWSTR); 5] = [
     (crate::SAVE_CLIP, w!("Save clip")),
+    (crate::SHRINK_CLIP, w!("Shrink last clip for Discord")),
     (crate::OPEN_CLIPS, w!("Open clips folder")),
     (crate::OPEN_SETTINGS, w!("Open settings")),
     (crate::QUIT, w!("Quit Hermium")),
