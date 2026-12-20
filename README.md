@@ -20,6 +20,7 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Automatic game detection: records only while a game from a simple, community-editable [list](games.json) is running
 - [x] Hardware encoding on NVIDIA graphics cards (NVENC)
 - [x] Instant replay: press a hotkey to save the last 30 seconds, instantly (no re-encoding)
+- [x] Tray icon with a menu: save a clip, open the clips folder, open the settings, quit
 - [x] Low memory: about 50 MB in total while recording (hard limit 150 MB)
 - [x] Choose clip length, hotkey, fps, quality and monitor in a settings file
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
@@ -79,6 +80,7 @@ Open it with Notepad, change a value, save, and run Hermium again.
 | `bitrate_mbps`  | `20`               | Custom only: megabits per second (1 to 200); more is sharper and bigger |
 | `frame_rate_mode` | `constant`       | `constant` (best for editing) or `variable` (smaller files when little moves) |
 | `show_cursor`   | `true`             | Show the mouse pointer in recordings                 |
+| `show_popups`   | `true`             | Show small popups, like "Clip saved". Windows hides them while Do Not Disturb is on. They can end up in a recording, because the whole screen is recorded |
 | `codec`         | `h264`             | Video format: `h264` (plays everywhere), `h265` (often smaller files; some Apple and older devices may not play it), `av1` (newest; needs RTX 40 or newer, and some apps can't play it yet) |
 | `monitor`       | `0`                | Which screen: 0 is your main one, 1 the next, and so on |
 | `output_folder` | `Videos\Hermium`   | Where videos are saved (use `\\` between folders)    |
