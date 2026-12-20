@@ -105,6 +105,8 @@ jobs:
           ``$source``.
 
           SHA-256 of each file: ``SHA256SUMS.txt``.
+
+          Code signing policy: https://github.com/Na3cy/Hermium/blob/main/CODE_SIGNING.md
           "@ | Set-Content notes.md -Encoding utf8
           # A tag with a "-", like v0.1.0-beta.1, is marked as a pre-release.
           $extra = @()

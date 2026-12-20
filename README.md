@@ -118,6 +118,11 @@ Contributions are welcome, including from beginners. See [CONTRIBUTING.md](CONTR
 to get started, and please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 To report a security problem, see [SECURITY.md](SECURITY.md).
 
+## Code signing policy
+
+Windows releases are going to be signed through the SignPath Foundation open source program.
+How, by whom, and what Hermium does with your data: [Code signing policy](CODE_SIGNING.md).
+
 ## License
 
 Hermium is released under the [MIT License](LICENSE).
