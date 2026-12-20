@@ -20,6 +20,7 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Automatic game detection: records only while a game from a simple, community-editable [list](games.json) is running
 - [x] Hardware encoding on NVIDIA graphics cards (NVENC)
 - [x] Instant replay: press a hotkey to save the last 30 seconds, instantly (no re-encoding)
+- [x] Tray icon with a menu: save a clip, open the clips folder, open the settings, quit
 - [x] Low memory: about 50 MB in total while recording (hard limit 150 MB)
 - [x] Choose clip length, hotkey, fps, quality and monitor in a settings file
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
