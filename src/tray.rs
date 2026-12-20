@@ -22,9 +22,9 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetCursorPos, GetMessageW, IDI_APPLICATION, LoadIconW, MF_STRING, MSG, PostThreadMessageW,
-    RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD,
-    TrackPopupMenu, WM_APP, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
+    GetCursorPos, GetMessageW, IDI_APPLICATION, LoadIconW, MF_STRING, MSG, PostMessageW,
+    PostThreadMessageW, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, TPM_NONOTIFY,
+    TPM_RETURNCMD, TrackPopupMenu, WM_APP, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
 };
 use windows_sys::core::{PCWSTR, w};
 
@@ -113,12 +113,18 @@ pub fn popup(text: &str) {
     unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const data) };
 }
 
-/// Copies `text` into one of the form's fixed-size boxes. Text that is too long is cut off,
-/// and the last place always stays zero, because that is how Windows knows where it ends.
+/// Copies `text` into one of the form's fixed-size boxes. Text that is too long is cut off
+/// between two letters, because some (like emoji) take two places and half of one is garbage.
+/// The last place always stays zero, because that is how Windows knows where the text ends.
 fn copy_text(to: &mut [u16], text: &str) {
-    let room = to.len().saturating_sub(1);
-    for (to, from) in to[..room].iter_mut().zip(text.encode_utf16()) {
-        *to = from;
+    let mut used = 0;
+    for letter in text.chars() {
+        let size = letter.len_utf16();
+        if used + size >= to.len() {
+            break; // no room for the whole letter
+        }
+        letter.encode_utf16(&mut to[used..used + size]);
+        used += size;
     }
 }
 
@@ -242,6 +248,9 @@ fn open_menu(window: HWND) {
             window,
             null(),
         );
+        // Windows needs a message after the menu closes, even an empty one. Without it, the
+        // menu can close by itself the next time it opens.
+        PostMessageW(window, WM_NULL, 0, 0);
         if chosen != 0 {
             PostThreadMessageW(
                 MAIN_THREAD.load(Ordering::Relaxed),
@@ -267,5 +276,17 @@ mod tests {
         let mut roomy = [0; 4];
         copy_text(&mut roomy, "a");
         assert_eq!(roomy, [97, 0, 0, 0]);
+    }
+
+    #[test]
+    fn an_emoji_is_never_cut_in_half() {
+        // "ab" plus an emoji needs 4 places and the end, so the emoji does not fit in 4.
+        let mut small = [0; 4];
+        copy_text(&mut small, "ab\u{1F3AE}");
+        assert_eq!(small, [97, 98, 0, 0]);
+
+        let mut enough = [0; 5];
+        copy_text(&mut enough, "ab\u{1F3AE}");
+        assert_eq!(enough, [97, 98, 0xD83C, 0xDFAE, 0]);
     }
 }
