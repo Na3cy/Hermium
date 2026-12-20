@@ -1,6 +1,10 @@
 # Rust build output (made by "cargo build", never commit it)
 /target/
 
+# Installer downloads and output (made by installer\build.ps1)
+/installer/build/
+/installer/Output/
+
 # Test recordings
 *.mp4
 

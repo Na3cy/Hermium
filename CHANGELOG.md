@@ -9,15 +9,14 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Windows installer (`installer\build.ps1`, Inno Setup): installs for the current user without
+  admin rights, bundles an LGPL build of FFmpeg, and never deletes clips when uninstalled.
 - Hermium logo: shown in the README and built into `hermium.exe` as its icon.
 - Instant replay: Hermium records nonstop and saves the last `clip_seconds` when you press
   the hotkey (default Alt+F8). Saving joins recorded pieces without re-encoding, in well under a second.
 - Game detection: Hermium records only while a game from `games.json` is running. Add your own with
   `extra_games`, or set `game_detection` to `false` to record all the time. After a game closes, the
   hotkey still saves its last seconds until the next game starts.
-- Tray icon next to the clock, with a menu to save a clip, open the clips folder, open the settings or quit.
-- Small popups when a game starts recording, a clip or screenshot is saved, or something goes wrong.
-  Turn them off with `show_popups`.
 - `hotkey` setting.
 - Screenshot hotkey (`screenshot_hotkey`, default Alt+F7) that saves a PNG of the screen.
 - `codec` setting to record in H.264, H.265 or AV1.
