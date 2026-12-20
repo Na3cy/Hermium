@@ -10,6 +10,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Clips have sound: everything you hear on your PC. Turn it off with `game_sound`.
+- **Choose...** button in the settings window to pick the folder for your clips.
 
 ## [0.1.0-beta.1] - 2026-12-20
 

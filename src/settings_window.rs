@@ -4,9 +4,11 @@
 //! That way, all the memory a window needs is given back as soon as it closes.
 //! It reads settings.json, lets you change it, and writes it back when you press Save.
 
+use crate::folder_picker::{self, Choice};
 use crate::settings::{Codec, FrameRateMode, QualityPreset, Resolution, Settings};
-use eframe::egui::{self, ComboBox, DragValue, Grid, ScrollArea, TextEdit, Ui};
+use eframe::egui::{self, Button, ComboBox, DragValue, Grid, ScrollArea, TextEdit, Ui};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 /// The clip lengths with their own button, in seconds.
 const CLIP_LENGTHS: [(u32, &str); 4] = [(15, "15 s"), (30, "30 s"), (60, "1 min"), (120, "2 min")];
@@ -34,6 +36,8 @@ struct SettingsWindow {
     extra_games: String,
     /// The `output_folder` as text.
     output_folder: String,
+    /// Brings the chosen folder, while the window for choosing one is open.
+    choosing: Option<Receiver<Choice>>,
     /// True if settings.json could not be read, so saving would lose what is in it.
     broken: bool,
     /// What to tell the person, next to the Save button.
@@ -62,6 +66,7 @@ impl SettingsWindow {
         SettingsWindow {
             extra_games: settings.extra_games.join("\n"),
             output_folder: settings.output_folder.display().to_string(),
+            choosing: None,
             settings,
             broken: false,
             message,
@@ -70,6 +75,7 @@ impl SettingsWindow {
 
     /// Draws the window. Runs again every time something changes.
     fn show(&mut self, ui: &mut Ui) {
+        self.use_chosen_folder();
         egui::Panel::bottom("save").show(ui, |ui| self.save_row(ui));
         egui::CentralPanel::default().show(ui, |ui| {
             ScrollArea::vertical().show(ui, |ui| {
@@ -95,6 +101,24 @@ impl SettingsWindow {
                 ui.checkbox(&mut settings.start_with_windows, "Start with Windows");
             });
         });
+    }
+
+    /// Puts the folder you chose in the text field, once you are done choosing.
+    fn use_chosen_folder(&mut self) {
+        let Some(choosing) = &self.choosing else {
+            return;
+        };
+        match choosing.try_recv() {
+            Err(TryRecvError::Empty) => return, // still choosing
+            Ok(Ok(Some(folder))) => {
+                self.output_folder = folder.display().to_string();
+                self.message = "Press Save to use the new folder.".to_string();
+            }
+            Ok(Err(error)) => self.message = format!("Could not choose a folder: {error}"),
+            // Canceled, or the folder window crashed. Nothing changes.
+            Ok(Ok(None)) | Err(TryRecvError::Disconnected) => {}
+        }
+        self.choosing = None;
     }
 
     fn clips(&mut self, ui: &mut Ui) {
@@ -123,8 +147,17 @@ impl SettingsWindow {
             ui.end_row();
 
             let name = ui.label("Save clips in").id;
-            ui.text_edit_singleline(&mut self.output_folder)
-                .labelled_by(name);
+            ui.horizontal(|ui| {
+                ui.text_edit_singleline(&mut self.output_folder)
+                    .labelled_by(name);
+                let button = Button::new("Choose...");
+                if ui.add_enabled(self.choosing.is_none(), button).clicked() {
+                    let window = ui.ctx().clone();
+                    let folder = Path::new(self.output_folder.trim());
+                    let choice = folder_picker::open(folder, move || window.request_repaint());
+                    self.choosing = Some(choice);
+                }
+            });
             ui.end_row();
 
             ui.label("Shrink clips to");
@@ -274,6 +307,29 @@ mod tests {
     fn games_are_read_one_per_line() {
         assert_eq!(lines(" A.exe \n\n B C.exe\n"), ["A.exe", "B C.exe"]);
         assert_eq!(lines("  \n"), [""; 0]);
+    }
+
+    #[test]
+    fn a_chosen_folder_is_used_and_cancel_changes_nothing() {
+        let mut window = SettingsWindow::new(Settings::default(), String::new());
+        let before = window.output_folder.clone();
+        let (sender, choice) = std::sync::mpsc::channel();
+        window.choosing = Some(choice);
+        window.use_chosen_folder();
+        assert!(window.choosing.is_some()); // nothing chosen yet, so keep waiting
+
+        sender.send(Ok(None)).unwrap();
+        window.use_chosen_folder();
+        assert!(window.choosing.is_none());
+        assert_eq!(window.output_folder, before);
+
+        let (sender, choice) = std::sync::mpsc::channel();
+        window.choosing = Some(choice);
+        sender
+            .send(Ok(Some(PathBuf::from("D:\\My clips"))))
+            .unwrap();
+        window.use_chosen_folder();
+        assert_eq!(window.output_folder, "D:\\My clips");
     }
 
     #[test]

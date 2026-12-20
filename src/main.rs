@@ -10,6 +10,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ffmpeg; // the code in ffmpeg.rs
+mod folder_picker; // the code in folder_picker.rs
 mod games; // the code in games.rs
 mod hotkey; // the code in hotkey.rs
 mod job; // the code in job.rs
