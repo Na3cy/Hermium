@@ -67,18 +67,24 @@ const SHOW_AFTER_MS: u32 = 150;
 const HIDE_TIMER: usize = 2;
 const HIDE_AFTER_MS: u32 = 5000;
 
-/// When a popup plays the Windows notification sound.
+/// When a popup plays a sound, and which one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ding {
     Never,
     /// Only when the popup can't be shown, because a game is in real fullscreen.
     WhenHidden,
+    /// The same, but with the Windows error sound, so it doesn't sound like it worked.
+    ErrorWhenHidden,
     Always,
 }
 
 impl Ding {
     fn plays(self, hidden: bool) -> bool {
-        self == Ding::Always || (self == Ding::WhenHidden && hidden)
+        match self {
+            Ding::Never => false,
+            Ding::WhenHidden | Ding::ErrorWhenHidden => hidden,
+            Ding::Always => true,
+        }
     }
 }
 
@@ -243,7 +249,7 @@ fn show_window(window: HWND) {
     let popup = POPUP.lock().unwrap_or_else(PoisonError::into_inner);
     let hidden = game_in_fullscreen();
     if popup.ding.plays(hidden) {
-        play_ding();
+        play(popup.ding);
     }
     if hidden {
         return;
@@ -287,10 +293,15 @@ fn game_in_fullscreen() -> bool {
 }
 
 /// Plays in the background. There is no sound if it is turned off in Windows.
-fn play_ding() {
+fn play(ding: Ding) {
+    let sound = if ding == Ding::ErrorWhenHidden {
+        w!("SystemExclamation")
+    } else {
+        w!("Notification.Default")
+    };
     let flags = SND_ALIAS | SND_ASYNC | SND_NODEFAULT;
     // SAFETY: the name of the sound is a valid text that lives forever.
-    unsafe { PlaySoundW(w!("Notification.Default"), null_mut(), flags) };
+    unsafe { PlaySoundW(sound, null_mut(), flags) };
 }
 
 /// Draws the popup: the background, the wing, "Hermium" and the text.
@@ -480,6 +491,8 @@ mod tests {
     fn ding_replaces_a_hidden_popup() {
         assert!(Ding::WhenHidden.plays(true));
         assert!(!Ding::WhenHidden.plays(false));
+        assert!(Ding::ErrorWhenHidden.plays(true));
+        assert!(!Ding::ErrorWhenHidden.plays(false));
         assert!(Ding::Always.plays(false));
         assert!(!Ding::Never.plays(true));
     }
