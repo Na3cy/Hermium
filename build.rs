@@ -7,6 +7,9 @@ fn main() {
 
     let mut resource = winresource::WindowsResource::new();
     resource.set_icon("assets/hermium.ico");
+    // The name in the file's properties. Code signing needs it to be the project's name.
+    resource.set("ProductName", "Hermium");
+    resource.set("FileDescription", "Hermium");
     if let Err(error) = resource.compile() {
         // A missing icon tool should not stop the build: the app still works without an icon.
         println!("cargo:warning=could not add the Hermium icon: {error}");
