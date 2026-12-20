@@ -11,6 +11,7 @@
 
 mod clips; // the code in clips.rs
 mod clips_window; // the code in clips_window.rs
+mod encoder; // the code in encoder.rs
 mod ffmpeg; // the code in ffmpeg.rs
 mod folder_picker; // the code in folder_picker.rs
 mod games; // the code in games.rs
@@ -34,6 +35,7 @@ mod trim; // the code in trim.rs
 mod trim_window; // the code in trim_window.rs
 mod window; // the code in window.rs
 
+use encoder::Encoder;
 use games::Game;
 use hotkey::{Hotkey, HotkeyError};
 use popup_window::Ding;
@@ -194,8 +196,10 @@ type Recorded = Mutex<Option<Recording>>;
 
 /// What is in the buffer.
 struct Recording {
-    /// The settings it was recorded with.
+    /// The settings it was recorded with. They can be lower than yours without an NVIDIA card.
     settings: Settings,
+    /// What made the video.
+    encoder: Encoder,
     /// The folder for its clips inside the clips folder, or empty if we don't know the game.
     game_folder: String,
     /// The sounds that belong to it, unless they are turned off.
@@ -207,7 +211,8 @@ struct Recording {
 impl Recording {
     /// Looks again when the recording started. The earliest answer is the best one.
     fn update_start(&mut self, buffer: &Path) {
-        let found = replay::recording_start(buffer);
+        let delay = self.encoder.delay(self.settings.video().fps);
+        let found = replay::recording_start(buffer, delay);
         self.start = self.start.into_iter().chain(found).min();
     }
 }
@@ -285,6 +290,7 @@ impl App {
         replay::save_clip(
             &self.buffer,
             &recording.settings,
+            recording.encoder,
             sounds,
             volume,
             start,
@@ -522,34 +528,10 @@ fn record(
 
         match target(games.as_deref()) {
             Ok(Some(target)) if ffmpeg.is_none() => {
-                // Starting empties the buffer, so wait here if a clip is being saved right now.
-                let mut recorded = lock(recorded);
-                *recorded = None; // lets go of the old sound file, so it can be removed
-                match replay::start(&settings, buffer) {
+                match start(&settings, target, buffer, recorded) {
                     Ok(child) => ffmpeg = Some(child),
-                    Err(error) => return error.to_string(),
+                    Err(error) => return error,
                 }
-                let sounds: Result<Vec<Sound>, _> = sources(&settings)
-                    .into_iter()
-                    .map(|source| Sound::start(buffer, source, settings.clip_seconds))
-                    .collect();
-                let sounds = match sounds {
-                    Ok(sounds) => sounds,
-                    Err(error) => return error.to_string(),
-                };
-                *recorded = Some(Recording {
-                    settings: settings.clone(),
-                    // Without game detection, anything could be on the screen.
-                    game_folder: if games.is_some() {
-                        games::folder_name(target)
-                    } else {
-                        String::new()
-                    },
-                    sounds,
-                    start: None,
-                });
-                log::say(&format!("Recording {target}."));
-                popup(&settings, &format!("Recording {target}"), Ding::Never);
             }
             Ok(None) if ffmpeg.is_some() => {
                 stop(&mut ffmpeg, recorded);
@@ -594,14 +576,55 @@ fn record(
                 Err(error) => return error,
             };
             // Only start over if something has to be recorded differently now.
-            if replay::buffer_args(&settings) != replay::buffer_args(&new)
-                || sources(&settings) != sources(&new)
-            {
+            let video = |settings| replay::buffer_args(settings, Encoder::Nvidia);
+            if video(&settings) != video(&new) || sources(&settings) != sources(&new) {
                 stop(&mut ffmpeg, recorded);
             }
             settings = new;
         }
     }
+}
+
+/// Starts recording `target` with the best encoder this PC has, and tells the person about it.
+fn start(
+    settings: &Settings,
+    target: &str,
+    buffer: &Path,
+    recorded: &Recorded,
+) -> Result<Child, String> {
+    let (encoder, fitting) = replay::find_encoder(settings).map_err(|e| e.to_string())?;
+    let note = encoder.note(settings.codec, &fitting);
+    let ffmpeg = {
+        // Starting empties the buffer, so wait here if a clip is being saved right now.
+        let mut recorded = lock(recorded);
+        *recorded = None; // lets go of the old sound file, so it can be removed
+        let ffmpeg = replay::start(&fitting, encoder, buffer).map_err(|e| e.to_string())?;
+        let sounds: Result<Vec<Sound>, _> = sources(settings)
+            .into_iter()
+            .map(|source| Sound::start(buffer, source, settings.clip_seconds))
+            .collect();
+        *recorded = Some(Recording {
+            settings: fitting,
+            encoder,
+            // Without game detection, anything could be on the screen.
+            game_folder: if settings.game_detection {
+                games::folder_name(target)
+            } else {
+                String::new()
+            },
+            sounds: sounds.map_err(|e| e.to_string())?,
+            start: None,
+        });
+        ffmpeg
+    };
+    log::say(&format!("Recording {target}."));
+    let mut text = format!("Recording {target}");
+    if let Some(note) = note {
+        log::say(&format!("{note}."));
+        text = format!("{text}\n{note}");
+    }
+    popup(settings, &text, Ding::Never);
+    Ok(ffmpeg)
 }
 
 /// The games to look for, or `None` if game detection is off.

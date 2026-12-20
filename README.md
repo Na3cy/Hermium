@@ -11,14 +11,15 @@
 
 Lightweight, open-source instant replay for Windows. Clip your best gaming moments with low RAM use. No accounts, no social feed, just clips.
 
-> **Status:** early development, and NVIDIA only. Instant replay works, with the sound of your PC and, if you
-> want, your microphone. See [what has been tested](#what-has-been-tested).
+> **Status:** early development, and it works best with an NVIDIA card. Instant replay works, with the sound
+> of your PC and, if you want, your microphone. See [what has been tested](#what-has-been-tested).
 
 ## Features
 
 - [x] Record the screen with Windows Graphics Capture (nothing is injected into games)
 - [x] Automatic game detection: records only while a game from a simple, community-editable [list](games.json) is running
 - [x] Hardware encoding on NVIDIA graphics cards (NVENC)
+- [x] No NVIDIA card? Then your processor makes the video, up to 720p at 60 fps or 1080p at 30 fps
 - [x] Instant replay: press a hotkey to save the last 30 seconds, instantly (no re-encoding)
 - [x] Tray icon with a menu: save a clip, open the clips folder, open the settings, quit
 - [x] Settings window, opened from the tray icon
@@ -38,7 +39,12 @@ The full plan is in [ROADMAP.md](ROADMAP.md).
 ## Requirements
 
 - Windows 11. Windows 10 (version 2004 or newer) is meant to work too, but has not been tested yet
-- An NVIDIA graphics card (AMD and Intel support is planned)
+- An NVIDIA graphics card is best (AMD and Intel support is planned). Without one, your processor makes the
+  video: always H.264, and at most 720p at 60 fps or 1080p at 30 fps. That is more work for your PC, so a
+  game can run slower
+- Windows N editions without an NVIDIA card also need Microsoft's free Media Feature Pack
+
+Do you have an NVIDIA card, and does Hermium still say "No NVIDIA encoder found"? Update its driver.
 
 ### What has been tested
 
@@ -50,6 +56,7 @@ HITMAN World of Assassination.
 Not tested yet:
 
 - Windows 10, and older NVIDIA cards
+- A PC without an NVIDIA card. We only tested that on a PC where we hid the card from Hermium
 - The other games in [games.json](games.json)
 - Playing for an hour or more, and saving clips longer than a minute
 - More than 120 frames per second

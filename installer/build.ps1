@@ -64,7 +64,7 @@ Copy-Item (Join-Path $build "$name\bin\ffmpeg.exe") (Join-Path $build "ffmpeg.ex
 Copy-Item (Join-Path $build "$name\LICENSE.txt") (Join-Path $build "FFmpeg-LICENSE.txt") -Force
 $ffmpeg = Join-Path $build "ffmpeg.exe"
 
-# Check it is LGPL and has what Hermium uses: screen capture and NVIDIA encoding.
+# Check it is LGPL and has what Hermium uses: screen capture, NVIDIA encoding and the encoder of Windows.
 $buildConfig = (& $ffmpeg -hide_banner -buildconf) -join "`n"
 if ($buildConfig -match "--enable-(gpl|nonfree)") {
     throw "This FFmpeg build contains GPL or non-free parts. Hermium may only bundle an LGPL build."
@@ -74,6 +74,9 @@ if (-not ((& $ffmpeg -hide_banner -filters) -match "\sgfxcapture\s")) {
 }
 if (-not ((& $ffmpeg -hide_banner -encoders) -match "\sh264_nvenc\s")) {
     throw "This FFmpeg build has no h264_nvenc (NVIDIA encoding)."
+}
+if (-not ((& $ffmpeg -hide_banner -encoders) -match "\sh264_mf\s")) {
+    throw "This FFmpeg build has no h264_mf (the encoder of Windows, for PCs without an NVIDIA card)."
 }
 
 # Builds made with --enable-version3 are LGPL version 3; the others are LGPL version 2.1.
