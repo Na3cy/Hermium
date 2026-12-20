@@ -5,6 +5,7 @@
 //! It reads settings.json, lets you change it, and writes it back when you press Save.
 
 use crate::folder_picker::{self, Choice};
+use crate::memory;
 use crate::settings::{Codec, FrameRateMode, QualityPreset, Resolution, Settings};
 use eframe::egui::{self, Button, ComboBox, DragValue, Grid, ScrollArea, TextEdit, Ui};
 use std::path::{Path, PathBuf};
@@ -25,8 +26,17 @@ pub fn run() -> Result<(), String> {
         ..Default::default()
     };
     let mut window = SettingsWindow::load();
-    eframe::run_ui_native("Hermium settings", options, move |ui, _| window.show(ui))
-        .map_err(|e| format!("could not open the settings window: {e}"))
+    eframe::run_ui_native("Hermium settings", options, move |ui, _| {
+        window.show(ui);
+        // Getting ready to draw takes a lot of memory, above all the first time after an
+        // update. The graphics driver keeps it, but doesn't need it once the window is there.
+        match ui.ctx().cumulative_frame_nr() {
+            0 | 1 => ui.ctx().request_repaint(),
+            2 => memory::give_back(),
+            _ => {}
+        }
+    })
+    .map_err(|e| format!("could not open the settings window: {e}"))
 }
 
 /// Everything the window remembers while it is open.

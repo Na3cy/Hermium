@@ -14,6 +14,7 @@ mod folder_picker; // the code in folder_picker.rs
 mod games; // the code in games.rs
 mod hotkey; // the code in hotkey.rs
 mod job; // the code in job.rs
+mod memory; // the code in memory.rs
 mod message_box; // the code in message_box.rs
 mod popup_window; // the code in popup_window.rs
 mod replay; // the code in replay.rs
