@@ -19,6 +19,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Every game has its own folder for its clips, like `Videos\Hermium\VALORANT`. Older clips stay where
+  they are.
 - The settings window gives memory back to Windows as soon as it is open.
 - Shrinking a clip needs less memory, above all for trimmed clips.
 

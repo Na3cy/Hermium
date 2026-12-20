@@ -11,6 +11,7 @@
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
+use crate::clips;
 use serde::Deserialize;
 use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -47,6 +48,19 @@ pub fn find_running<'a>(games: &'a [Game], running: &[String]) -> Option<&'a Gam
             .iter()
             .any(|program| running.iter().any(|r| r.eq_ignore_ascii_case(program)))
     })
+}
+
+/// The name of the folder for the clips of a game. Windows doesn't allow every letter in it, so
+/// "Call of Duty: Modern Warfare" becomes "Call of Duty Modern Warfare".
+pub fn folder_name(game: &str) -> String {
+    let allowed: String = game
+        .chars()
+        .filter(|&letter| clips::allowed_in_name(letter))
+        .collect();
+    // Games from `extra_games` are called after their program, like "MyGame.exe".
+    let name = allowed.strip_suffix(".exe").unwrap_or(&allowed);
+    let name = name.trim_matches([' ', '.']);
+    if name.is_empty() { "Other" } else { name }.to_string()
 }
 
 /// The names of all programs running right now, for example `["explorer.exe", "cs2.exe"]`.
@@ -116,6 +130,25 @@ mod tests {
         assert_eq!(find(&["explorer.exe", "CS2.EXE"]), Some("Counter-Strike 2"));
         assert_eq!(find(&["mygame.exe"]), Some("MyGame.exe"));
         assert_eq!(find(&["explorer.exe", "notcs2.exe"]), None);
+    }
+
+    #[test]
+    fn every_game_gets_a_folder_that_windows_allows() {
+        assert_eq!(folder_name("VALORANT"), "VALORANT");
+        assert_eq!(
+            folder_name("Call of Duty: Modern Warfare"),
+            "Call of Duty Modern Warfare"
+        );
+        assert_eq!(folder_name("MyGame.exe"), "MyGame");
+        assert_eq!(folder_name("..\\.."), "Other"); // never a folder outside the clips folder
+
+        // Two games in the same folder would be confusing.
+        let folders: std::collections::HashSet<String> = list(&[])
+            .unwrap()
+            .iter()
+            .map(|game| folder_name(&game.name).to_lowercase())
+            .collect();
+        assert_eq!(folders.len(), list(&[]).unwrap().len());
     }
 
     #[test]
