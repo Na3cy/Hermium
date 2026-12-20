@@ -19,8 +19,7 @@ use hotkey::Hotkey;
 use settings::Settings;
 use std::path::Path;
 use std::process::{Child, Command, ExitCode};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tray::Tray;
 
@@ -91,7 +90,8 @@ fn run() -> Result<(), String> {
     };
     // Shared with the recording thread: true once there is something to save. It stays true
     // after a game closes, because the last clip is still in the buffer until the next game.
-    let can_save = Arc::new(AtomicBool::new(false));
+    // Whoever uses the buffer holds the lock, so a save and a new recording never overlap.
+    let can_save = Arc::new(Mutex::new(false));
     std::thread::spawn({
         let (settings, buffer, can_save) = (settings.clone(), buffer.clone(), can_save.clone());
         move || {
@@ -133,13 +133,16 @@ fn run() -> Result<(), String> {
             screenshot::take(&settings, &output)
                 .map(|()| output)
                 .map_err(|e| e.to_string())
-        } else if !can_save.load(Ordering::Relaxed) {
-            Err("no game has been recorded yet, so there is nothing to save".to_string())
         } else {
-            let output = replay::unique_path(folder, "clip", "mp4", seconds_since_1970());
-            replay::save_clip(&buffer, &settings, &output)
-                .map(|()| output)
-                .map_err(|e| e.to_string())
+            let can_save = lock(&can_save); // held until the clip is saved
+            if *can_save {
+                let output = replay::unique_path(folder, "clip", "mp4", seconds_since_1970());
+                replay::save_clip(&buffer, &settings, &output)
+                    .map(|()| output)
+                    .map_err(|e| e.to_string())
+            } else {
+                Err("no game has been recorded yet, so there is nothing to save".to_string())
+            }
         };
         match result {
             Ok(output) => {
@@ -158,6 +161,14 @@ fn run() -> Result<(), String> {
         }
     });
     Ok(())
+}
+
+/// Waits until nobody else holds the lock, then takes it. It is given back by itself when
+/// the result goes out of use.
+fn lock(can_save: &Mutex<bool>) -> MutexGuard<'_, bool> {
+    // "Poisoned" means another thread crashed while holding the lock. The value is only a
+    // yes or no, so it is still fine to use.
+    can_save.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Shows `text` as a small popup, if popups are on in the settings.
@@ -180,7 +191,7 @@ fn record(
     settings: &Settings,
     games: Option<&[Game]>,
     buffer: &Path,
-    can_save: &AtomicBool,
+    can_save: &Mutex<bool>,
 ) -> String {
     let mut ffmpeg: Option<Child> = None;
     let mut warned = false; // so a problem is reported once, not every 2 seconds
@@ -224,15 +235,19 @@ fn record(
         };
 
         ffmpeg = match (target, ffmpeg) {
-            (Some(target), None) => match replay::start(settings, buffer) {
-                Ok(child) => {
-                    can_save.store(true, Ordering::Relaxed);
-                    println!("Recording {target}.");
-                    popup(settings, &format!("Recording {target}"));
-                    Some(child)
+            (Some(target), None) => {
+                // Starting empties the buffer, so wait here if a clip is being saved right now.
+                let mut can_save = lock(can_save);
+                match replay::start(settings, buffer) {
+                    Ok(child) => {
+                        *can_save = true;
+                        println!("Recording {target}.");
+                        popup(settings, &format!("Recording {target}"));
+                        Some(child)
+                    }
+                    Err(error) => return error.to_string(),
                 }
-                Err(error) => return error.to_string(),
-            },
+            }
             (None, Some(mut child)) => {
                 let _ = child.kill(); // it may have just stopped by itself, which is fine
                 let _ = child.wait();
