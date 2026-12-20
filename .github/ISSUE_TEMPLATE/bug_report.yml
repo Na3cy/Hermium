@@ -18,6 +18,11 @@ body:
       label: Error message
       description: The text of Hermium's popup or message box, or everything it printed if you ran it with `cargo run`.
       render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Log file
+      description: Right-click Hermium's tray icon, choose **Open settings**, then **Open log folder**, and drag `hermium.log` in here. This page is public, so read the file first. Your Windows user folder is already left out, but the names of your games and clips are in it.
   - type: input
     id: version
     attributes:

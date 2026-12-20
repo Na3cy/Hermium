@@ -56,7 +56,7 @@ Version 1 is done when:
 - [x] Start with Windows, as a clear on/off switch
 - [x] Small "clip saved" and "recording started" popups (no game overlay)
 - [x] Installer, with a normal uninstall
-- [ ] Reset settings, and a logging mode for bug reports
+- [x] Reset settings, and a log file for bug reports
 
 ### Phase 4: Trim and share (medium)
 

@@ -6,7 +6,7 @@
 
 use crate::folder_picker::{self, Choice};
 use crate::settings::{Codec, FrameRateMode, QualityPreset, Resolution, Settings};
-use crate::window;
+use crate::{log, shell, window};
 use eframe::egui::{self, Button, ComboBox, DragValue, Grid, ScrollArea, TextEdit, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -92,8 +92,36 @@ impl SettingsWindow {
                 let settings = &mut self.settings;
                 ui.checkbox(&mut settings.show_popups, "Show small popups");
                 ui.checkbox(&mut settings.start_with_windows, "Start with Windows");
+                ui.horizontal(|ui| self.help(ui));
             });
         });
+    }
+
+    /// For when something doesn't work.
+    fn help(&mut self, ui: &mut Ui) {
+        let log = ui.button("Open log folder");
+        if log
+            .on_hover_text("Add hermium.log to your bug report. It tells what Hermium did.")
+            .clicked()
+            && !shell::open(&log::folder())
+        {
+            self.message = "Could not open the folder.".to_string();
+        }
+        if ui.button("Reset settings").clicked() {
+            self.reset();
+        }
+    }
+
+    /// Fills in the defaults everywhere. Like any other change, they only count after Save.
+    fn reset(&mut self) {
+        let settings = Settings::default();
+        self.extra_games = String::new();
+        self.output_folder = settings.output_folder.display().to_string();
+        self.choosing = None; // a folder you are still choosing would change it again
+        self.settings = settings;
+        self.message = "These are the defaults, also for the clips folder and your own games. \
+                        Press Save to use them, or close the window to keep yours."
+            .to_string();
     }
 
     /// Puts the folder you chose in the text field, once you are done choosing.
@@ -340,6 +368,23 @@ mod tests {
             .unwrap();
         window.use_chosen_folder();
         assert_eq!(window.output_folder, "D:\\My clips");
+    }
+
+    #[test]
+    fn reset_fills_in_the_defaults() {
+        let settings = Settings {
+            clip_seconds: 99,
+            extra_games: vec!["A.exe".to_string()],
+            output_folder: PathBuf::from("D:\\My clips"),
+            ..Settings::default()
+        };
+        let mut window = SettingsWindow::new(settings, String::new());
+        window.reset();
+        let defaults = Settings::default();
+        assert_eq!(window.settings, defaults);
+        assert_eq!(window.extra_games, "");
+        assert_eq!(Path::new(&window.output_folder), defaults.output_folder);
+        assert!(window.message.contains("Press Save"));
     }
 
     #[test]

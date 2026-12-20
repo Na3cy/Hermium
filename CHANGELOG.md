@@ -11,6 +11,10 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - Storage limit (`storage_limit_gb`, off by default): when you save a clip and all clips together are over
   it, the oldest ones are deleted for good. Clips you renamed don't count and always stay.
+- Log file for bug reports: `%LOCALAPPDATA%\Hermium\hermium.log` says what Hermium did and what went wrong.
+  It stays on your PC, and your Windows user folder is left out. **Open log folder** in the settings window
+  shows it.
+- **Reset settings** button in the settings window.
 
 ## [0.1.0-beta.2] - 2026-12-20
 
