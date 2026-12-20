@@ -19,6 +19,12 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - The settings window gives memory back to Windows as soon as it is open.
 
+### Fixed
+
+- `monitor: 0` now always records your main screen. Before, it was the first screen Windows listed,
+  which on some PCs with two screens is the other one. If you changed `monitor` to 1 to work around
+  this in beta 1, change it back to 0.
+
 ## [0.1.0-beta.1] - 2026-12-20
 
 The first test version, for beta testers.

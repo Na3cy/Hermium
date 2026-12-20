@@ -107,7 +107,7 @@ something about the video, the recording starts again, so the last seconds befor
 | `show_popups`   | `true`             | Show small popups, like "Clip saved", on the recorded screen. Windows' Do Not Disturb doesn't hide them; `false` turns them off. In a game in real (exclusive) fullscreen you only hear a ding when a clip or screenshot is saved, or the Windows error sound if saving failed, because a popup would minimize the game. They are left out of recordings |
 | `codec`         | `h264`             | Video format: `h264` (plays everywhere), `h265` (often smaller files; some Apple and older devices may not play it), `av1` (newest; needs RTX 40 or newer, and some apps can't play it yet) |
 | `game_sound`    | `true`             | Record the sound of your PC: the game, but also music and voice chat. `false` makes clips without sound |
-| `monitor`       | `0`                | Which screen: 0 is your main one, 1 the next, and so on |
+| `monitor`       | `0`                | Which screen: 0 is your main one, 1 the next, and so on. If there is no screen with that number, the main one |
 | `output_folder` | `Videos\Hermium`   | Where videos are saved (use `\\` between folders)    |
 | `start_with_windows` | `false`       | `true` starts Hermium when you sign in to Windows    |
 | `upload_limit_mb` | `20`             | **Shrink last clip for Discord** in the tray menu makes a file of at most this size (1 to 1000). [Discord allows](https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ) 20 MB for free, 50 MB with Nitro Basic and up to 1 GB with Nitro |
