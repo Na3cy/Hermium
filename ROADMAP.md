@@ -67,8 +67,8 @@ Version 1 is done when:
 ### Phase 5: Basic sound (medium)
 
 - [x] Record the sound of the PC (the game and everything else you hear)
-- [ ] Record the microphone on its own track
-- [ ] Choose the microphone
+- [x] Record the microphone on its own track
+- [x] Choose the microphone
 
 ### Phase 6: Game detection (medium)
 

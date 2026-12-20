@@ -10,6 +10,9 @@ use crate::hotkey::{Hotkey, HotkeyError};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// The loudest you can make the microphone, in percent.
+pub const MAX_VOLUME: u32 = 1000;
+
 /// Everything you can change. Each field becomes one entry in settings.json.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(default)] // if a line is missing from the file, use the default for it
@@ -44,6 +47,12 @@ pub struct Settings {
     pub show_popups: bool,
     /// Record the sound of the PC: the game and everything else you hear.
     pub game_sound: bool,
+    /// The microphone to record: "default" for the one Windows uses, or its name, for example
+    /// "Microphone (USB Audio)". Empty ("") means your voice is not recorded.
+    pub microphone: String,
+    /// How loud your microphone is in clips, in percent: 100 is how it sounds by itself, 200 is
+    /// twice as strong. Used when a clip is saved, so it also counts for what was just recorded.
+    pub microphone_volume: u32,
     /// Video format: "h264", "h265" or "av1".
     pub codec: Codec,
     /// Which screen to record: 0 is your main screen, 1 the next one, and so on.
@@ -178,6 +187,8 @@ impl Default for Settings {
             show_cursor: true,
             show_popups: true,
             game_sound: true,
+            microphone: String::new(), // nobody is recorded without choosing it
+            microphone_volume: 100,
             codec: Codec::default(),
             monitor: 0,
             output_folder: home_folder().join("Videos").join("Hermium"),
@@ -285,6 +296,7 @@ impl Settings {
             ("clip_seconds", self.clip_seconds, 1, 3600),
             ("fps", self.fps, 1, 240),
             ("bitrate_mbps", self.bitrate_mbps, 1, 200),
+            ("microphone_volume", self.microphone_volume, 0, MAX_VOLUME),
             ("upload_limit_mb", self.upload_limit_mb, 1, 1000),
             ("storage_limit_gb", self.storage_limit_gb, 0, 10_000),
         ];
@@ -335,6 +347,7 @@ mod tests {
         assert!(Settings::from_json(r#"{ "fps": 0 }"#).is_err());
         assert!(Settings::from_json(r#"{ "clip_seconds": 0 }"#).is_err());
         assert!(Settings::from_json(r#"{ "bitrate_mbps": 0 }"#).is_err());
+        assert!(Settings::from_json(r#"{ "microphone_volume": 1001 }"#).is_err());
         assert!(Settings::from_json(r#"{ "hotkey": "Banana" }"#).is_err());
         assert!(Settings::from_json(r#"{ "screenshot_hotkey": "Banana" }"#).is_err());
     }

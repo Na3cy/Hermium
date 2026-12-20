@@ -12,7 +12,7 @@
 Lightweight, open-source instant replay for Windows. Clip your best gaming moments with low RAM use. No accounts, no social feed, just clips.
 
 > **Status:** early development. Instant replay works, with the sound of your PC (NVIDIA only).
-> The microphone is next.
+> Clips can have your microphone too.
 
 ## Features
 
@@ -28,7 +28,7 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Choose clip length, hotkey, fps, quality and monitor in a settings file
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
 - [x] Sound: clips have the sound of your PC (the game and everything else you hear)
-- [ ] Microphone on its own track
+- [x] Microphone on its own track (off until you choose one)
 - [x] Clip list: see all your clips with a picture, and play, trim, shrink, rename or delete them
 
 No accounts, no social feed, no uploads.
@@ -107,6 +107,8 @@ something about the video, the recording starts again, so the last seconds befor
 | `show_popups`   | `true`             | Show small popups, like "Clip saved", on the recorded screen. Windows' Do Not Disturb doesn't hide them; `false` turns them off. In a game in real (exclusive) fullscreen you only hear a ding when a clip or screenshot is saved, or the Windows error sound if saving failed, because a popup would minimize the game. They are left out of recordings |
 | `codec`         | `h264`             | Video format: `h264` (plays everywhere), `h265` (often smaller files; some Apple and older devices may not play it), `av1` (newest; needs RTX 40 or newer, and some apps can't play it yet) |
 | `game_sound`    | `true`             | Record the sound of your PC: the game, but also music and voice chat. `false` makes clips without sound |
+| `microphone`    | `""`               | Record your voice: `"default"` for the microphone Windows uses, or its name. `""` means off. The first track of a clip then has everything together, and the PC and your microphone also get their own track |
+| `microphone_volume` | `100`         | How loud your microphone is in clips, in percent (0 to 1000). `200` is twice as strong. Counts from the next clip you save |
 | `monitor`       | `0`                | Which screen: 0 is your main one, 1 the next, and so on. If there is no screen with that number, the main one |
 | `output_folder` | `Videos\Hermium`   | Where videos are saved (use `\\` between folders). Every game gets its own folder in it, like `Videos\Hermium\VALORANT` |
 | `start_with_windows` | `false`       | `true` starts Hermium when you sign in to Windows    |
@@ -120,7 +122,8 @@ choose **Open settings**, and press **Open log folder** to find it. Then
 [open a bug report](https://github.com/Na3cy/Hermium/issues/new/choose) and add the file.
 
 Hermium never sends the log anywhere. Bug reports are public, so your Windows user folder is written as
-`%USERPROFILE%`. The log does have the names of your games and clips in it, so read it before you share it.
+`%USERPROFILE%`. The log does have the names of your games, clips and microphone in it, so read it before you
+share it.
 
 ## Contributing
 
