@@ -185,11 +185,13 @@ impl App {
             .as_ref()
             .is_some_and(|work| !work.is_finished())
         {
-            popup(&self.settings, "Still shrinking the last clip");
+            println!("Still shrinking the last clip.");
             return;
         }
         let settings = self.settings.clone();
-        popup(&settings, "Shrinking the last clip...");
+        // Only a popup when it is done. Windows shows popups one after another, so one that says
+        // "shrinking" would hold up the one that matters.
+        println!("Shrinking the last clip...");
         self.shrinking = Some(std::thread::spawn(move || {
             let limit = settings.upload_limit_mb;
             let text = match shrink::newest_clip(&settings.output_folder, limit) {
