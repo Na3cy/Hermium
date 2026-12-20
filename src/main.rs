@@ -61,6 +61,9 @@ const SETTINGS_ARGUMENT: &str = "--settings";
 /// How often to check whether a game started or stopped, or the settings changed.
 const GAME_CHECK: Duration = Duration::from_secs(2);
 
+/// How long to wait before reading settings.json again if it looks half-written.
+const HALF_WRITTEN: Duration = Duration::from_millis(300);
+
 /// Does the real work. Any error is returned as a message for `main` to print.
 fn run() -> Result<(), String> {
     // 1. Read the settings (or create settings.json the first time).
@@ -236,7 +239,13 @@ impl App {
 
     /// Reads settings.json again and starts using what changed.
     fn reload(&mut self) {
-        let mut new = match Settings::load() {
+        // Another program may be halfway through writing the file, so give it one more chance.
+        let mut loaded = Settings::load();
+        if loaded.is_err() {
+            std::thread::sleep(HALF_WRITTEN);
+            loaded = Settings::load();
+        }
+        let mut new = match loaded {
             Ok(new) => new,
             Err(error) => return self.warn(&format!("The new settings are not used: {error}")),
         };
@@ -258,7 +267,10 @@ impl App {
             if let Err(error) = claim(SAVE_CLIP, &new.hotkey) {
                 self.warn(&format!("Kept {}: {error}", self.settings.hotkey));
                 new.hotkey.clone_from(&self.settings.hotkey);
-                let _ = claim(SAVE_CLIP, &new.hotkey);
+                // Another program could have taken the old one in the meantime.
+                if let Err(error) = claim(SAVE_CLIP, &new.hotkey) {
+                    self.warn(&format!("No clip hotkey works right now: {error}"));
+                }
             }
         }
         self.settings = new;
