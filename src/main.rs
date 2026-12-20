@@ -195,7 +195,7 @@ impl App {
         let settings = self.settings.clone();
         println!("Shrinking the last clip...");
         if settings.show_popups {
-            popup_window::show_until_next("Shrinking the last clip..."); // until the one below
+            popup_window::show_until_next(settings.monitor, "Shrinking the last clip...");
         }
         self.shrinking = Some(std::thread::spawn(move || {
             let limit = settings.upload_limit_mb;
@@ -215,7 +215,7 @@ impl App {
             println!("{text}");
             // With a ding, because you may be doing something else in the meantime.
             if settings.show_popups {
-                popup_window::show_with_ding(&text);
+                popup_window::show_with_ding(settings.monitor, &text);
             }
         }));
     }
@@ -318,7 +318,7 @@ fn lock(recorded: &Recorded) -> MutexGuard<'_, Option<Settings>> {
 /// Shows `text` as a small popup, if popups are on in the settings.
 fn popup(settings: &Settings, text: &str) {
     if settings.show_popups {
-        popup_window::show(text);
+        popup_window::show(settings.monitor, text);
     }
 }
 

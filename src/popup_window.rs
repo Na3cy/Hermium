@@ -1,4 +1,4 @@
-//! Hermium's small popups in the corner of the screen, like "Clip saved".
+//! Hermium's small popups in the corner of the recorded screen, like "Clip saved".
 //!
 //! Windows has popups too, but it shows them one after another: "Ready to share" would have to
 //! wait until "Shrinking..." is gone. So Hermium draws its own, and new text replaces the old
@@ -14,29 +14,31 @@
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
-use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, CLEARTYPE_QUALITY, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DT_CALCRECT,
-    DT_EDITCONTROL, DT_NOPREFIX, DT_WORDBREAK, DeleteObject, DrawTextW, EndPaint, FW_NORMAL,
-    FW_SEMIBOLD, FillRect, GetDC, HDC, InvalidateRect, PAINTSTRUCT, ReleaseDC, SelectObject,
-    SetBkMode, SetTextColor, TRANSPARENT,
+    DT_EDITCONTROL, DT_NOPREFIX, DT_WORDBREAK, DeleteObject, DrawTextW, EndPaint,
+    EnumDisplayMonitors, FW_NORMAL, FW_SEMIBOLD, FillRect, GetDC, GetMonitorInfoW, HDC, HMONITOR,
+    InvalidateRect, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, PAINTSTRUCT,
+    ReleaseDC, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, GetDpiForWindow,
+    MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DI_NORMAL, DefWindowProcW, DrawIconEx, GetClientRect, HWND_TOPMOST, KillTimer,
-    LoadIconW, PostMessageW, RegisterClassW, SPI_GETWORKAREA, SW_HIDE, SWP_NOACTIVATE,
-    SWP_SHOWWINDOW, SetTimer, SetWindowDisplayAffinity, SetWindowPos, SetWindowTextW, ShowWindow,
-    SystemParametersInfoW, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_LBUTTONUP, WM_PAINT, WM_TIMER,
-    WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    LoadIconW, PostMessageW, RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetTimer,
+    SetWindowDisplayAffinity, SetWindowPos, SetWindowTextW, ShowWindow, WDA_EXCLUDEFROMCAPTURE,
+    WM_APP, WM_LBUTTONUP, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
-use windows_sys::core::{PCWSTR, w};
+use windows_sys::core::{BOOL, PCWSTR, w};
 
 // Sizes for a screen at 100% scaling. `scaled` makes them bigger on sharper screens.
 const WIDTH: i32 = 320;
@@ -64,6 +66,8 @@ const HIDE_AFTER_MS: u32 = 5000;
 /// What the popup says.
 struct Popup {
     text: String,
+    /// Which screen to show it on, counted like the `monitor` setting.
+    monitor: u32,
     /// Stay until the next popup, instead of going away after a few seconds.
     stays: bool,
     /// Play a sound when it shows.
@@ -72,6 +76,7 @@ struct Popup {
 
 static POPUP: Mutex<Popup> = Mutex::new(Popup {
     text: String::new(),
+    monitor: 0,
     stays: false,
     ding: false,
 });
@@ -107,28 +112,30 @@ pub fn start() -> Result<(), PopupError> {
     Ok(())
 }
 
-/// Shows `text` for a few seconds. Replaces the popup that is there now.
-pub fn show(text: &str) {
-    replace(text, false, false);
+/// Shows `text` for a few seconds on the screen that is recorded. Replaces the popup that is
+/// there now.
+pub fn show(monitor: u32, text: &str) {
+    replace(monitor, text, false, false);
 }
 
 /// The same, with the Windows notification sound.
-pub fn show_with_ding(text: &str) {
-    replace(text, false, true);
+pub fn show_with_ding(monitor: u32, text: &str) {
+    replace(monitor, text, false, true);
 }
 
 /// Shows `text` until the next popup. Use it for work that ends with a popup too.
-pub fn show_until_next(text: &str) {
-    replace(text, true, false);
+pub fn show_until_next(monitor: u32, text: &str) {
+    replace(monitor, text, true, false);
 }
 
-fn replace(text: &str, stays: bool, ding: bool) {
+fn replace(monitor: u32, text: &str, stays: bool, ding: bool) {
     let window = WINDOW.load(Ordering::Relaxed) as HWND;
     if window.is_null() {
         return;
     }
     *POPUP.lock().unwrap_or_else(PoisonError::into_inner) = Popup {
         text: text.to_string(),
+        monitor,
         stays,
         ding,
     };
@@ -221,10 +228,8 @@ unsafe extern "system" fn on_message(
 fn show_window(window: HWND) {
     let popup = POPUP.lock().unwrap_or_else(PoisonError::into_inner);
     let text = wide(&popup.text);
-    let dpi = dpi(window);
-    let mut screen = RECT::default();
-    // SAFETY: `text` ends with a zero, `screen` is a valid place for Windows to write to, and
-    // the drawing area is given back before the function ends.
+    let (screen, dpi) = screen(popup.monitor);
+    // SAFETY: `text` ends with a zero, and the drawing area is given back before the function ends.
     unsafe {
         // The name of the window, so screen readers can read it.
         SetWindowTextW(window, text.as_ptr());
@@ -233,8 +238,6 @@ fn show_window(window: HWND) {
         draw_text(area, &popup.text, &mut needed, TEXT_COLOR, dpi, DT_CALCRECT);
         ReleaseDC(window, area);
 
-        // The screen without the taskbar.
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut screen).cast(), 0);
         let width = scaled(WIDTH, dpi);
         let height = needed.bottom + scaled(PADDING, dpi);
         let (x, y) = corner(&screen, width, height, scaled(MARGIN, dpi));
@@ -362,6 +365,43 @@ fn dpi(window: HWND) -> i32 {
     i32::try_from(unsafe { GetDpiForWindow(window) }).unwrap_or(96)
 }
 
+/// The screen with this number, without its taskbar, and how sharp it is (see `dpi`).
+fn screen(number: u32) -> (RECT, i32) {
+    let mut all: Vec<HMONITOR> = Vec::new();
+    let mut info = MONITORINFO {
+        cbSize: u32::try_from(size_of::<MONITORINFO>()).unwrap_or(0),
+        ..Default::default()
+    };
+    let (mut dpi, mut same) = (96, 96);
+    // SAFETY: `add_screen` only uses `all`, which lives until the call returns. `info`, `dpi`
+    // and `same` are valid places for Windows to write to.
+    unsafe {
+        // FFmpeg counts the screens in this order too, so this finds the recorded one.
+        EnumDisplayMonitors(
+            null_mut(),
+            null(),
+            Some(add_screen),
+            (&raw mut all).expose_provenance().cast_signed(),
+        );
+        let found = usize::try_from(number).ok().and_then(|n| all.get(n));
+        // The main screen if there is no screen with this number (anymore).
+        let monitor = found
+            .copied()
+            .unwrap_or_else(|| MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY));
+        GetMonitorInfoW(monitor, &raw mut info);
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut dpi, &raw mut same);
+    }
+    (info.rcWork, i32::try_from(dpi).unwrap_or(96))
+}
+
+/// Windows calls this once for every screen. `all` is the list from `screen`.
+unsafe extern "system" fn add_screen(monitor: HMONITOR, _: HDC, _: *mut RECT, all: LPARAM) -> BOOL {
+    let all = std::ptr::with_exposed_provenance_mut::<Vec<HMONITOR>>(all.cast_unsigned());
+    // SAFETY: `screen` passes its own list, and waits until Windows is done with it.
+    unsafe { (*all).push(monitor) };
+    1 // go on with the next screen
+}
+
 /// A size for a 100% screen, made to fit this screen.
 fn scaled(size: i32, dpi: i32) -> i32 {
     size * dpi / 96
@@ -394,6 +434,18 @@ mod tests {
             bottom: 1032,
         };
         assert_eq!(corner(&screen, 320, 80, 16), (1584, 936));
+    }
+
+    #[test]
+    fn popup_sits_in_the_corner_of_a_second_screen() {
+        // Left of the main screen, so its numbers are below zero.
+        let screen = RECT {
+            left: -1920,
+            top: 0,
+            right: 0,
+            bottom: 1032,
+        };
+        assert_eq!(corner(&screen, 320, 80, 16), (-336, 936));
     }
 
     #[test]
