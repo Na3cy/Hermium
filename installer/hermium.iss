@@ -10,12 +10,20 @@
 #ifndef AppVersion
   #error Run installer\build.ps1 instead of compiling this file by hand.
 #endif
+#ifndef FileVersion
+  #error Run installer\build.ps1 instead of compiling this file by hand.
+#endif
 
 [Setup]
 ; Never change AppId: Windows uses it to recognise Hermium when updating or uninstalling.
 AppId={{70E04E51-EB37-49D1-BB80-EC4375D6784F}
 AppName=Hermium
 AppVersion={#AppVersion}
+; The version in the installer's file properties, the same as in hermium.exe. Windows only
+; allows numbers there, so it is the version without "-beta.2" (FileVersion, like 0.1.0).
+VersionInfoVersion={#FileVersion}
+VersionInfoProductName=Hermium
+VersionInfoProductTextVersion={#AppVersion}
 AppPublisher=Hermium contributors
 AppPublisherURL=https://github.com/Na3cy/Hermium
 AppSupportURL=https://github.com/Na3cy/Hermium/issues
@@ -53,9 +61,12 @@ Name: "{autodesktop}\Hermium"; Filename: "{app}\hermium.exe"; Tasks: desktopicon
 Filename: "{app}\hermium.exe"; Description: "{cm:LaunchProgram,Hermium}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; Only the replay buffer: short pieces of video that are recorded over all the time.
+; Only the replay buffer (short pieces of video that are recorded over all the time) and the log.
 ; Saved clips (Videos\Hermium, or the output_folder setting) and settings.json are never deleted.
 Type: filesandordirs; Name: "{localappdata}\Hermium\buffer"
+Type: files; Name: "{localappdata}\Hermium\hermium.log"
+Type: files; Name: "{localappdata}\Hermium\hermium.old.log"
+Type: dirifempty; Name: "{localappdata}\Hermium"
 
 [Code]
 const

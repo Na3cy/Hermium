@@ -126,7 +126,9 @@ $iscc = @(
 if (-not $iscc) {
     throw "Inno Setup was not found. Install it with: winget install JRSoftware.InnoSetup"
 }
-& $iscc "/DAppVersion=$appVersion" (Join-Path $PSScriptRoot "hermium.iss")
+# File properties only allow numbers, so "0.1.0-beta.2" becomes "0.1.0" there.
+$fileVersion = ($appVersion -split "[-+]")[0]
+& $iscc "/DAppVersion=$appVersion" "/DFileVersion=$fileVersion" (Join-Path $PSScriptRoot "hermium.iss")
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup could not build the installer." }
 
 Write-Host ""

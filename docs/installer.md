@@ -18,9 +18,9 @@ install FFmpeg or Rust themselves.
 
 Uninstalling removes the program files, the replay buffer
 (`%LOCALAPPDATA%\Hermium\buffer`, short pieces of video that are recorded over all the
-time) and Hermium's startup entry if it points to this copy. It **never deletes saved
-clips** (`Videos\Hermium`, or wherever `output_folder` points) and keeps `settings.json`,
-so reinstalling keeps your settings.
+time), the log file (`hermium.log`) and Hermium's startup entry if it points to this copy.
+It **never deletes saved clips** (`Videos\Hermium`, or wherever `output_folder` points)
+and keeps `settings.json`, so reinstalling keeps your settings.
 
 ## Building it
 
