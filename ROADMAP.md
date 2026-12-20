@@ -25,9 +25,9 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 
 ### Phase 1: Video quality and capture settings (easy)
 
-- [ ] Show or hide the mouse cursor in recordings (in review)
-- [ ] Constant or variable frame rate (in review)
-- [ ] Quality presets (Low, Standard, High) plus custom resolution, fps and bitrate (in review)
+- [x] Show or hide the mouse cursor in recordings
+- [x] Constant or variable frame rate
+- [x] Quality presets (Low, Standard, High) plus custom resolution, fps and bitrate
 - [ ] Aspect ratio: match the game, or force one (for example 16:9)
 - [ ] Choose which monitor to record (already a setting; a friendly picker comes with the app window)
 
@@ -39,13 +39,13 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 
 ### Phase 3: App feel (medium)
 
-- [ ] Tray icon: runs quietly in the background
+- [x] Tray icon: runs quietly in the background
 - [x] Settings window (instead of editing settings.json by hand)
 - [x] Use new settings right away, without a restart
 - [x] Folder picker in the settings window
-- [ ] Start with Windows, as a clear on/off switch (in review)
+- [x] Start with Windows, as a clear on/off switch
 - [x] Small "clip saved" and "recording started" popups (no game overlay)
-- [ ] Installer, with a normal uninstall (in review)
+- [x] Installer, with a normal uninstall
 - [ ] Reset settings, and a logging mode for bug reports
 
 ### Phase 4: Trim and share (medium)
@@ -71,7 +71,7 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 ### Phase 7: Hotkeys and feedback (easy to medium)
 
 - [ ] Optional sound when a clip is saved
-- [ ] Screenshot hotkey, with an on/off switch
+- [x] Screenshot hotkey, with an on/off switch
 - [ ] Extra clip hotkeys, each with its own length (15 seconds to 5 minutes, or custom)
 - [ ] Tap or hold: one key does two lengths
 - [ ] Mouse side buttons and controller buttons as hotkeys
