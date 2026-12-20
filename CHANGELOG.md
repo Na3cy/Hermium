@@ -7,14 +7,17 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Storage limit (`storage_limit_gb`, off by default): when you save a clip and all clips together are over
+  it, the oldest ones go to the Recycle Bin. Clips you renamed don't count and always stay.
+
 ## [0.1.0-beta.2] - 2026-12-20
 
 The second test version: sound, a clip list, trimming and a folder per game.
 
 ### Added
 
-- Storage limit (`storage_limit_gb`, off by default): when you save a clip and all clips together are over
-  it, the oldest ones go to the Recycle Bin. Clips you renamed don't count and always stay.
 - Clips have sound: everything you hear on your PC. Turn it off with `game_sound`.
 - **Choose...** button in the settings window to pick the folder for your clips.
 - In a game in exclusive fullscreen you hear an error sound if a clip or screenshot could not be saved.
