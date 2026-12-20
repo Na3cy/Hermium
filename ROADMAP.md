@@ -51,6 +51,7 @@ Version 1 is done when:
 - [ ] Tray icon: runs quietly in the background
 - [x] Settings window (instead of editing settings.json by hand)
 - [x] Use new settings right away, without a restart
+- [x] **My clips...**: a simple window with your clips to play, trim, shrink, rename or delete (to the Recycle Bin). The full library with thumbnails stays in phase 10.
 - [x] Folder picker in the settings window
 - [ ] Start with Windows, as a clear on/off switch (in review)
 - [x] Small "clip saved" and "recording started" popups (no game overlay)
@@ -114,8 +115,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 
 ### Phase 10: Clip library and storage (medium)
 
-- [x] Window with all clips and their pictures: play, trim, shrink, rename and delete (to the Recycle Bin)
-- [ ] Also show screenshots there, filter by game, search
+- [ ] Full library with thumbnails, built on **My clips...** from version 1: also show screenshots, filter by game, search
 - [ ] Clip title and game name saved with each clip
 - [ ] Favorites and a trash folder
 - [ ] Storage limit with auto-delete of the oldest files (optionally only long recordings)
