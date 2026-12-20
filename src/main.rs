@@ -11,15 +11,17 @@ mod job; // the code in job.rs
 mod replay; // the code in replay.rs
 mod screenshot; // the code in screenshot.rs
 mod settings; // the code in settings.rs
+mod tray; // the code in tray.rs
 
 use games::Game;
 use hotkey::Hotkey;
 use settings::Settings;
 use std::path::Path;
-use std::process::{Child, ExitCode};
+use std::process::{Child, Command, ExitCode};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use tray::Tray;
 
 fn main() -> ExitCode {
     match run() {
@@ -31,9 +33,12 @@ fn main() -> ExitCode {
     }
 }
 
-/// The numbers we give Windows for each hotkey, so we know which one was pressed.
-const CLIP_HOTKEY: i32 = 1;
-const SCREENSHOT_HOTKEY: i32 = 2;
+/// Everything a hotkey or the tray menu can ask for. Windows hands these numbers back to us.
+const SAVE_CLIP: i32 = 1;
+const TAKE_SCREENSHOT: i32 = 2;
+const OPEN_CLIPS: i32 = 3;
+const OPEN_SETTINGS: i32 = 4;
+const QUIT: i32 = 5;
 
 /// How often to check whether a game started or stopped.
 const GAME_CHECK: Duration = Duration::from_secs(2);
@@ -46,13 +51,13 @@ fn run() -> Result<(), String> {
     // Claim the hotkeys first. If another Hermium is already running, this fails
     // before we touch its recording.
     Hotkey::parse(&settings.hotkey)
-        .and_then(|hotkey| hotkey.register(CLIP_HOTKEY, &settings.hotkey))
+        .and_then(|hotkey| hotkey.register(SAVE_CLIP, &settings.hotkey))
         .map_err(|e| e.to_string())?;
     // The screenshot key is a bonus: if another program already uses it, warn and
     // keep going, so clips still work.
     let screenshots_on = !settings.screenshot_hotkey.is_empty()
         && match Hotkey::parse(&settings.screenshot_hotkey)
-            .and_then(|hotkey| hotkey.register(SCREENSHOT_HOTKEY, &settings.screenshot_hotkey))
+            .and_then(|hotkey| hotkey.register(TAKE_SCREENSHOT, &settings.screenshot_hotkey))
         {
             Ok(()) => true,
             Err(error) => {
@@ -96,10 +101,26 @@ fn run() -> Result<(), String> {
         settings.clip_seconds, settings.clip_seconds
     );
 
-    // 3. Wait for the hotkeys. Each press saves a clip or a screenshot.
-    hotkey::wait_for_presses(|id| {
+    // The tray icon is a bonus too: without it, the hotkeys still work.
+    let tray = Tray::show()
+        .inspect_err(|error| eprintln!("Hermium: warning: {error}."))
+        .ok();
+
+    // 3. Wait for a hotkey or a choice from the tray menu, and do what it asks.
+    hotkey::wait_for_presses(|action| {
         let folder = &settings.output_folder;
-        let result = if id == SCREENSHOT_HOTKEY {
+        match action {
+            OPEN_CLIPS => return open_with("explorer", folder),
+            OPEN_SETTINGS => return open_with("notepad", &Settings::file_path()),
+            QUIT => {
+                if let Some(tray) = &tray {
+                    tray.remove();
+                }
+                std::process::exit(0);
+            }
+            _ => {} // saving a clip or a screenshot, below
+        }
+        let result = if action == TAKE_SCREENSHOT {
             let output = replay::unique_path(folder, "screenshot", "png", seconds_since_1970());
             screenshot::take(&settings, &output)
                 .map(|()| output)
@@ -118,6 +139,13 @@ fn run() -> Result<(), String> {
         }
     });
     Ok(())
+}
+
+/// Opens `path` with a Windows program, for example a folder with File Explorer.
+fn open_with(program: &str, path: &Path) {
+    if let Err(error) = Command::new(program).arg(path).spawn() {
+        eprintln!("Hermium: could not open {}: {error}", path.display());
+    }
 }
 
 /// Keeps the replay buffer recording while one of `games` runs, or all the time if

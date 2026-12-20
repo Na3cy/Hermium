@@ -15,6 +15,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Game detection: Hermium records only while a game from `games.json` is running. Add your own with
   `extra_games`, or set `game_detection` to `false` to record all the time. After a game closes, the
   hotkey still saves its last seconds until the next game starts.
+- Tray icon next to the clock, with a menu to save a clip, open the clips folder, open the settings or quit.
 - `hotkey` setting.
 - Screenshot hotkey (`screenshot_hotkey`, default Alt+F7) that saves a PNG of the screen.
 - `codec` setting to record in H.264, H.265 or AV1.
