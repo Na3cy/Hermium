@@ -91,6 +91,7 @@ const QUIT: i32 = 5;
 const SHRINK_CLIP: i32 = 7;
 const TRIM_CLIP: i32 = 8;
 const SHOW_CLIPS: i32 = 9;
+const OPEN_LAST_CLIP: i32 = 10;
 /// Not in the menu: settings.json changed.
 const RELOAD: i32 = 6;
 
@@ -243,6 +244,7 @@ impl App {
             OPEN_CLIPS => open_with("explorer", &self.settings.output_folder),
             OPEN_SETTINGS => open_window(&mut self.settings_window, SETTINGS_ARGUMENT),
             SHOW_CLIPS => open_window(&mut self.clips_window, CLIPS_ARGUMENT),
+            OPEN_LAST_CLIP => self.open_last_clip(),
             TRIM_CLIP => open_window(&mut self.trim_window, TRIM_ARGUMENT),
             SHRINK_CLIP => self.shrink_clip(),
             RELOAD => self.reload(),
@@ -351,6 +353,19 @@ impl App {
             // With a ding, because you may be doing something else in the meantime.
             popup(&settings, &text, Ding::Always);
         }));
+    }
+
+    /// Plays the newest clip in the video player Windows uses for it.
+    fn open_last_clip(&self) {
+        let Some(clip) = clips::newest(&self.settings.output_folder) else {
+            popup(&self.settings, "There is no clip yet", Ding::Never);
+            return;
+        };
+        if shell::open(&clip) {
+            log::say(&format!("Opened {}", clip.display()));
+        } else {
+            self.warn(&format!("Could not open {}", file_name(&clip)));
+        }
     }
 
     /// Tells the person how saving went.

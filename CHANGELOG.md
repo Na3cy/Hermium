@@ -19,6 +19,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   It stays on your PC, and your Windows user folder is left out. **Open log folder** in the settings window
   shows it.
 - **Reset settings** button in the settings window.
+- **Open last clip** in the tray menu plays the newest clip in your normal video player.
 - Hermium works without an NVIDIA graphics card. Your processor then makes the video, in H.264 and at most
   720p at 60 fps or 1080p at 30 fps. The popup at the start of a recording says so. Shrinking clips works
   too. An NVIDIA card that can't make the chosen `codec` now records in H.264 instead of stopping.

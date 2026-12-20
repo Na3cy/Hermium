@@ -60,7 +60,7 @@ Version 1 is done when:
 
 ### Phase 4: Trim and share (medium)
 
-- [ ] Open a clip right after saving it
+- [x] Open a clip right after saving it (**Open last clip** in the tray menu)
 - [x] Trim the start and end of a clip
 - [x] Compress to fit an upload limit (for example 20 MB for Discord)
 
