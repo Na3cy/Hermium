@@ -59,9 +59,9 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 
 ### Phase 6: Game detection (medium)
 
-- [ ] Game list as a plain JSON file that anyone can add to
-- [ ] Detect when a listed game starts and stops, and start or stop the buffer
-- [ ] Add a game by hand
+- [x] Game list as a plain JSON file that anyone can add to
+- [x] Detect when a listed game starts and stops, and start or stop the buffer
+- [x] Add a game by hand (the `extra_games` setting; a button comes with the app window)
 
 ## After version 1
 

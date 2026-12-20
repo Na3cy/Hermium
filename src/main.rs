@@ -1,19 +1,25 @@
 //! Hermium: lightweight, open-source instant replay for Windows.
 //!
 //! When you run the app, Rust starts at the `main` function below.
-//! Hermium records your screen nonstop in the background. Press the hotkey
-//! (Alt+F8 unless you change it) to save the last 30 seconds as an MP4.
+//! While a game runs, Hermium records your screen in the background. Press the
+//! hotkey (Alt+F8 unless you change it) to save the last 30 seconds as an MP4.
 //! Everything is set in settings.json (see `settings.rs`).
 
+mod games; // the code in games.rs
 mod hotkey; // the code in hotkey.rs
 mod job; // the code in job.rs
 mod replay; // the code in replay.rs
 mod screenshot; // the code in screenshot.rs
 mod settings; // the code in settings.rs
 
+use games::Game;
 use hotkey::Hotkey;
 use settings::Settings;
-use std::process::ExitCode;
+use std::path::Path;
+use std::process::{Child, ExitCode};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 fn main() -> ExitCode {
     match run() {
@@ -28,6 +34,9 @@ fn main() -> ExitCode {
 /// The numbers we give Windows for each hotkey, so we know which one was pressed.
 const CLIP_HOTKEY: i32 = 1;
 const SCREENSHOT_HOTKEY: i32 = 2;
+
+/// How often to check whether a game started or stopped.
+const GAME_CHECK: Duration = Duration::from_secs(2);
 
 /// Does the real work. Any error is returned as a message for `main` to print.
 fn run() -> Result<(), String> {
@@ -55,27 +64,34 @@ fn run() -> Result<(), String> {
     std::fs::create_dir_all(&settings.output_folder)
         .map_err(|e| format!("could not create {}: {e}", settings.output_folder.display()))?;
 
-    // 2. Start recording nonstop in the background.
+    // 2. Record in the background: while a game runs, or all the time if game detection is off.
     let buffer = replay::buffer_folder();
-    let mut ffmpeg = replay::start(&settings, &buffer).map_err(|e| e.to_string())?;
-
-    // If FFmpeg ever stops, there is nothing to save, so stop Hermium too.
-    std::thread::spawn(move || {
-        let status = ffmpeg.wait();
-        eprintln!("Hermium: the recording stopped unexpectedly ({status:?}).");
-        eprintln!("Please report it at https://github.com/Na3cy/Hermium/issues");
-        std::process::exit(1);
+    let games = if settings.game_detection {
+        Some(games::list(&settings.extra_games).map_err(|e| format!("games.json: {e}"))?)
+    } else {
+        None
+    };
+    // Shared with the recording thread, so the hotkey knows if there is anything to save.
+    let recording = Arc::new(AtomicBool::new(false));
+    std::thread::spawn({
+        let (settings, buffer, recording) = (settings.clone(), buffer.clone(), recording.clone());
+        move || {
+            // Without the recording there is nothing to save, so if it fails, stop Hermium too.
+            let error = record(&settings, games.as_deref(), &buffer, &recording);
+            eprintln!("Hermium: {error}");
+            std::process::exit(1);
+        }
     });
 
     println!(
-        "Instant replay is on. Press {} to save the last {} seconds. Press Ctrl+C to quit.",
+        "Press {} to save the last {} seconds. Press Ctrl+C to quit.",
         settings.hotkey, settings.clip_seconds
     );
     if screenshots_on {
         println!("Press {} to save a screenshot.", settings.screenshot_hotkey);
     }
     println!(
-        "(A clip can only hold what was recorded since Hermium started, so the full {} seconds are ready after {} seconds.)",
+        "(A clip can only hold what was recorded since the recording started, so the full {} seconds are ready after {} seconds.)",
         settings.clip_seconds, settings.clip_seconds
     );
 
@@ -87,6 +103,8 @@ fn run() -> Result<(), String> {
             screenshot::take(&settings, &output)
                 .map(|()| output)
                 .map_err(|e| e.to_string())
+        } else if !recording.load(Ordering::Relaxed) {
+            Err("no game is running, so there is nothing to save".to_string())
         } else {
             let output = replay::unique_path(folder, "clip", "mp4", seconds_since_1970());
             replay::save_clip(&buffer, &settings, &output)
@@ -99,6 +117,63 @@ fn run() -> Result<(), String> {
         }
     });
     Ok(())
+}
+
+/// Keeps the replay buffer recording while one of `games` runs, or all the time if
+/// `games` is `None`. Only returns if something goes wrong, with the reason.
+fn record(
+    settings: &Settings,
+    games: Option<&[Game]>,
+    buffer: &Path,
+    recording: &AtomicBool,
+) -> String {
+    let mut ffmpeg: Option<Child> = None;
+    if games.is_some() {
+        println!("Waiting for a game to start...");
+    }
+    loop {
+        // FFmpeg should only stop when we stop it.
+        if let Some(child) = &mut ffmpeg
+            && let Ok(Some(status)) = child.try_wait()
+        {
+            return format!(
+                "the recording stopped unexpectedly ({status}).\n\
+                 Please report it at https://github.com/Na3cy/Hermium/issues"
+            );
+        }
+
+        // What we should be recording right now, or `None` for nothing.
+        let target = if let Some(games) = games {
+            let Ok(running) = games::running_programs() else {
+                // Windows could not answer this time. Change nothing and ask again later.
+                std::thread::sleep(GAME_CHECK);
+                continue;
+            };
+            games::find_running(games, &running).map(|game| game.name.as_str())
+        } else {
+            Some("your screen")
+        };
+
+        ffmpeg = match (target, ffmpeg) {
+            (Some(target), None) => match replay::start(settings, buffer) {
+                Ok(child) => {
+                    recording.store(true, Ordering::Relaxed);
+                    println!("Recording {target}.");
+                    Some(child)
+                }
+                Err(error) => return error.to_string(),
+            },
+            (None, Some(mut child)) => {
+                recording.store(false, Ordering::Relaxed);
+                let _ = child.kill(); // it may have just stopped by itself, which is fine
+                let _ = child.wait();
+                println!("The game closed. Waiting for the next one...");
+                None
+            }
+            (_, unchanged) => unchanged,
+        };
+        std::thread::sleep(GAME_CHECK);
+    }
 }
 
 /// The current time as seconds since 1 January 1970, the usual way computers count time.

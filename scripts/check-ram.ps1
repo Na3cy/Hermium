@@ -15,12 +15,26 @@ param(
 cargo build --release --locked
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
+# Use your own settings, but with game detection off, so it records without a game running.
+# This happens in a temporary copy; your real settings file is not changed.
+$realAppData = $env:APPDATA
+$tempAppData = Join-Path ([IO.Path]::GetTempPath()) "hermium-check-ram"
+New-Item -ItemType Directory -Force "$tempAppData\Hermium" | Out-Null
+$settings = [pscustomobject]@{}
+if (Test-Path "$realAppData\Hermium\settings.json") {
+    $settings = Get-Content "$realAppData\Hermium\settings.json" -Raw | ConvertFrom-Json
+}
+$settings | Add-Member -NotePropertyName game_detection -NotePropertyValue $false -Force
+$settings | ConvertTo-Json | Set-Content "$tempAppData\Hermium\settings.json" -Encoding utf8
+$env:APPDATA = $tempAppData
+
 $hermium = Start-Process -FilePath "$PSScriptRoot\..\target\release\hermium.exe" -PassThru -WindowStyle Hidden
 try {
     Write-Host "Recording for $Seconds seconds..."
     Start-Sleep -Seconds $Seconds
 
     $ids = @($hermium.Id) + @((Get-CimInstance Win32_Process -Filter "ParentProcessId=$($hermium.Id)").ProcessId)
+    $isRecording = [bool](Get-CimInstance Win32_Process -Filter "ParentProcessId=$($hermium.Id) AND Name='ffmpeg.exe'")
     $totalMB = 0
     foreach ($id in $ids) {
         $info = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess=$id"
@@ -31,12 +45,17 @@ try {
     Write-Host "Total: $totalMB MB (limit $LimitMB MB)"
 }
 finally {
+    $env:APPDATA = $realAppData
     # Stop FFmpeg first, then Hermium.
     Get-CimInstance Win32_Process -Filter "ParentProcessId=$($hermium.Id)" |
         ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
     Stop-Process -Id $hermium.Id -ErrorAction SilentlyContinue
 }
 
+if (-not $isRecording) {
+    Write-Host "FAIL: Hermium was not recording, so nothing was measured. Is another Hermium open?" -ForegroundColor Red
+    exit 1
+}
 if ($totalMB -gt $LimitMB) {
     Write-Host "FAIL: Hermium uses more than $LimitMB MB." -ForegroundColor Red
     exit 1

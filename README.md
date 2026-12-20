@@ -12,18 +12,18 @@
 Lightweight, open-source instant replay for Windows. Clip your best gaming moments with low RAM use. No accounts, no social feed, just clips.
 
 > **Status:** early development. Instant replay works (video only, NVIDIA only).
-> Audio and game detection are next.
+> Audio is next.
 
 ## Features
 
 - [x] Record the screen with Windows Graphics Capture (no injection into games, anti-cheat safe)
+- [x] Automatic game detection: records only while a game from a simple, community-editable [list](games.json) is running
 - [x] Hardware encoding on NVIDIA graphics cards (NVENC)
 - [x] Instant replay: press a hotkey to save the last 30 seconds, instantly (no re-encoding)
 - [x] Low memory: about 50 MB in total while recording (hard limit 150 MB)
 - [x] Choose clip length, hotkey, fps, quality and monitor in a settings file
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
 - [ ] Game and microphone audio on separate tracks
-- [ ] Automatic game detection from a simple, community-editable JSON list
 - [ ] Clip library, trimming and export (including "compress to Discord size")
 
 No accounts, no social feed, no uploads.
@@ -48,7 +48,8 @@ The full plan is in [ROADMAP.md](ROADMAP.md).
    cargo run
    ```
 
-Hermium now records in the background. Press **Alt+F8** to save the last 30 seconds
+Hermium now waits for a game from [games.json](games.json) and records while it runs.
+If your game is not on the list, add it with the `extra_games` setting below. Press **Alt+F8** to save the last 30 seconds
 to `Videos\Hermium`. Press **Ctrl+C** in the terminal to quit.
 
 While it runs, Hermium keeps only the last few seconds of video in small pieces in
@@ -64,6 +65,8 @@ Open it with Notepad, change a value, save, and run Hermium again.
 | `clip_seconds`  | `30`               | How many seconds a saved clip contains (1 to 3600)   |
 | `hotkey`        | `Alt+F8`           | Shortcut that saves a clip, like `Ctrl+Shift+S` or `F9` |
 | `screenshot_hotkey` | `Alt+F7`       | Shortcut that saves a PNG screenshot; `""` turns it off |
+| `game_detection` | `true`            | Record only while a listed game is running; `false` records all the time |
+| `extra_games`   | `[]`               | Your own games, by program name, like `["MyGame.exe"]` (see Task Manager, Details tab) |
 | `quality_preset` | `standard`        | `low` (720p, 30 fps, 5 Mbps), `standard` (1080p, 60 fps, 12 Mbps), `high` (screen size, 60 fps, 30 Mbps) or `custom` |
 | `resolution`    | `native`           | Custom only: `native`, `720p`, `1080p`, `1440p` or `2160p` |
 | `fps`           | `60`               | Custom only: frames per second (1 to 240)            |
