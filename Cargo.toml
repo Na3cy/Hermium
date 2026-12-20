@@ -19,18 +19,18 @@ publish = false                # this is an app, not a library for crates.io
 # serde + serde_json read and write our settings file (JSON).
 # thiserror makes clear, typed error messages.
 # windows-sys lets us ask Windows for a hotkey, tie FFmpeg to Hermium, see which programs run
-# show the tray icon and add Hermium to the programs that start with Windows.
+# show the tray icon and popups, and add Hermium to the programs that start with Windows.
 # eframe draws the settings window. Only the parts we need: OpenGL ("glow") uses far less memory
 # than the default, and accesskit lets screen readers read the window.
 eframe = { version = "=0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 thiserror = "=2.0.21"
-windows-sys = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # Extra code checks. "warn" shows a hint; CI turns every warning into an error.
 [lints.rust]
-unsafe_code = "deny"           # no "unsafe" Rust, except where a file explicitly allows it (games.rs, hotkey.rs, job.rs, startup.rs, tray.rs)
+unsafe_code = "deny"           # no "unsafe" Rust, except where a file explicitly allows it (games.rs, hotkey.rs, job.rs, popup_window.rs, startup.rs, tray.rs)
 missing_debug_implementations = "warn"
 
 [lints.clippy]

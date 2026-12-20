@@ -8,6 +8,7 @@
 mod games; // the code in games.rs
 mod hotkey; // the code in hotkey.rs
 mod job; // the code in job.rs
+mod popup_window; // the code in popup_window.rs
 mod replay; // the code in replay.rs
 mod screenshot; // the code in screenshot.rs
 mod settings; // the code in settings.rs
@@ -75,8 +76,11 @@ fn run() -> Result<(), String> {
     claim(SAVE_CLIP, &settings.hotkey).map_err(|e| e.to_string())?;
     create_folder(&settings.output_folder)?;
 
-    // The tray icon is a bonus: without it, the hotkeys still work. It comes early, so it
-    // can show the problems below.
+    // The popups and the tray icon are a bonus: without them, the hotkeys still work. The
+    // popups come early, so they can show the problems below.
+    if let Err(error) = popup_window::start() {
+        eprintln!("Hermium: warning: {error}.");
+    }
     let tray = Tray::show()
         .inspect_err(|error| eprintln!("Hermium: warning: {error}."))
         .ok();
@@ -177,7 +181,7 @@ impl App {
         Ok(output)
     }
 
-    /// Makes a small version of the newest clip. This takes a few seconds, so it runs on its
+    /// Makes a small version of the newest clip and opens it. This takes a few seconds, so it runs on its
     /// own thread, and the hotkeys keep working.
     fn shrink_clip(&mut self) {
         if self
@@ -189,20 +193,27 @@ impl App {
             return;
         }
         let settings = self.settings.clone();
-        // Only a popup when it is done. Windows shows popups one after another, so one that says
-        // "shrinking" would hold up the one that matters.
         println!("Shrinking the last clip...");
+        if settings.show_popups {
+            popup_window::show_until_next("Shrinking the last clip..."); // until the one below
+        }
         self.shrinking = Some(std::thread::spawn(move || {
             let limit = settings.upload_limit_mb;
-            let text = match shrink::newest_clip(&settings.output_folder, limit) {
-                Ok(Shrunk::Made(file)) => format!("Ready to share: {}", file_name(&file)),
-                Ok(Shrunk::AlreadyFits(file)) => {
-                    format!("{} is already under {limit} MB", file_name(&file))
+            let (text, clip) = match shrink::newest_clip(&settings.output_folder, limit) {
+                Ok(Shrunk::Made(file)) => {
+                    (format!("Ready to share: {}", file_name(&file)), Some(file))
                 }
-                Err(error) => format!("Not shrunk: {error}"),
+                Ok(Shrunk::AlreadyFits(file)) => (
+                    format!("{} is already under {limit} MB", file_name(&file)),
+                    Some(file),
+                ),
+                Err(error) => (format!("Not shrunk: {error}"), None),
             };
             println!("{text}");
             popup(&settings, &text);
+            if let Some(clip) = clip {
+                open_with("explorer", &clip); // plays it in your normal video player
+            }
         }));
     }
 
@@ -304,7 +315,7 @@ fn lock(recorded: &Recorded) -> MutexGuard<'_, Option<Settings>> {
 /// Shows `text` as a small popup, if popups are on in the settings.
 fn popup(settings: &Settings, text: &str) {
     if settings.show_popups {
-        tray::popup(text);
+        popup_window::show(text);
     }
 }
 
@@ -323,7 +334,8 @@ fn open_settings_window(window: &mut Option<Child>) {
     }
 }
 
-/// Opens `path` with a Windows program, for example a folder with File Explorer.
+/// Opens `path` with a Windows program, for example a folder with File Explorer. File Explorer
+/// opens a file with the program that is normally used for it.
 fn open_with(program: &str, path: &Path) {
     if let Err(error) = Command::new(program).arg(path).spawn() {
         eprintln!("Hermium: could not open {}: {error}", path.display());

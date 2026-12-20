@@ -19,10 +19,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   hotkey still saves its last seconds until the next game starts.
 - Tray icon next to the clock, with a menu to save a clip, open the clips folder, open the settings or quit.
 - Small popups when a game starts recording, a clip or screenshot is saved, or something goes wrong.
+  Hermium draws them itself, so a new one replaces the old one at once, and they are left out of recordings.
   Turn them off with `show_popups`.
 - Settings window with everything from `settings.json`, opened from the tray icon. New settings are used
   within a few seconds, without a restart.
-- **Shrink last clip for Discord** in the tray menu makes a small version of the newest clip next to it.
+- **Shrink last clip for Discord** in the tray menu makes a small version of the newest clip next to it and opens it.
   The size is set with `upload_limit_mb` (20 MB, Discord's free limit).
 - `hotkey` setting.
 - Screenshot hotkey (`screenshot_hotkey`, default Alt+F7) that saves a PNG of the screen.
