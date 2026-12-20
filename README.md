@@ -43,12 +43,14 @@ The full plan is in [ROADMAP.md](ROADMAP.md).
 ### What has been tested
 
 Hermium is tested on Windows 11 with RTX 50 series cards, on 1080p and 1440p screens. The game we
-tested it in is VALORANT, also in exclusive fullscreen.
+tested the most is VALORANT, with sound and also in exclusive fullscreen. We also checked that recording
+starts by itself in Attack on Titan 3, BOMBANANA, Call of Duty: Modern Warfare, Counter-Strike 2 and
+HITMAN World of Assassination.
 
 Not tested yet:
 
 - Windows 10, and older NVIDIA cards
-- Recording the other games in [games.json](games.json)
+- The other games in [games.json](games.json)
 - Playing for an hour or more, and saving clips longer than a minute
 - More than 120 frames per second
 - Unplugging the microphone while recording, and Bluetooth headsets
