@@ -358,6 +358,7 @@ impl App {
     /// Plays the newest clip in the video player Windows uses for it.
     fn open_last_clip(&self) {
         let Some(clip) = clips::newest(&self.settings.output_folder) else {
+            log::say("There is no clip yet."); // also when popups are off
             popup(&self.settings, "There is no clip yet", Ding::Never);
             return;
         };
