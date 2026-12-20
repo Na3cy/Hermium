@@ -6,7 +6,7 @@
 
 use crate::settings::{Codec, FrameRateMode, QualityPreset, Resolution, Settings};
 use eframe::egui::{self, ComboBox, DragValue, Grid, ScrollArea, TextEdit, Ui};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The clip lengths with their own button, in seconds.
 const CLIP_LENGTHS: [(u32, &str); 4] = [(15, "15 s"), (30, "30 s"), (60, "1 min"), (120, "2 min")];
@@ -34,6 +34,8 @@ struct SettingsWindow {
     extra_games: String,
     /// The `output_folder` as text.
     output_folder: String,
+    /// True if settings.json could not be read, so saving would lose what is in it.
+    broken: bool,
     /// What to tell the person, next to the Save button.
     message: String,
 }
@@ -43,10 +45,16 @@ impl SettingsWindow {
     fn load() -> SettingsWindow {
         match Settings::load() {
             Ok(settings) => SettingsWindow::new(settings, String::new()),
-            Err(error) => SettingsWindow::new(
-                Settings::default(),
-                format!("These are the default settings, because of a problem: {error}"),
-            ),
+            Err(error) => SettingsWindow {
+                broken: true,
+                ..SettingsWindow::new(
+                    Settings::default(),
+                    format!(
+                        "These are the default settings, because of a problem: {error}. \
+                         If you press Save, your old file is kept as settings.json.bak."
+                    ),
+                )
+            },
         }
     }
 
@@ -55,6 +63,7 @@ impl SettingsWindow {
             extra_games: settings.extra_games.join("\n"),
             output_folder: settings.output_folder.display().to_string(),
             settings,
+            broken: false,
             message,
         }
     }
@@ -195,14 +204,27 @@ impl SettingsWindow {
             if ui.button("Save").clicked() {
                 self.settings.extra_games = lines(&self.extra_games);
                 self.settings.output_folder = PathBuf::from(self.output_folder.trim());
-                self.message = match self.settings.save(&Settings::file_path()) {
-                    Ok(()) => "Saved. Hermium uses this in a few seconds.".to_string(),
+                self.message = match save(&self.settings, &Settings::file_path(), self.broken) {
+                    Ok(()) => {
+                        self.broken = false;
+                        "Saved. Hermium uses this in a few seconds.".to_string()
+                    }
                     Err(error) => format!("Not saved: {error}"),
                 };
             }
             ui.label(&self.message);
         });
     }
+}
+
+/// Saves the settings to `path`. If the file there is `broken`, it is kept as a copy first
+/// (settings.json.bak), so nobody loses their old settings over a typo.
+fn save(settings: &Settings, path: &Path, broken: bool) -> Result<(), String> {
+    if broken && path.exists() {
+        std::fs::copy(path, path.with_extension("json.bak"))
+            .map_err(|e| format!("could not keep a copy of the old file: {e}"))?;
+    }
+    settings.save(path).map_err(|e| e.to_string())
 }
 
 /// One row with a name and a list to choose from.
@@ -242,6 +264,25 @@ mod tests {
     }
 
     #[test]
+    fn a_broken_file_is_kept_as_a_copy() {
+        let folder = std::env::temp_dir().join(format!("hermium-window-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("settings.json");
+        let copy = folder.join("settings.json.bak");
+
+        std::fs::write(&path, "{ oops").unwrap();
+        save(&Settings::default(), &path, true).unwrap();
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "{ oops");
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(Settings::from_json(&saved).unwrap(), Settings::default());
+
+        // A good file is simply replaced, so the copy stays what it was.
+        save(&Settings::default(), &path, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "{ oops");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
     fn the_window_draws_with_every_preset_and_changes_nothing_by_itself() {
         for preset in [QualityPreset::Standard, QualityPreset::Custom] {
             let settings = Settings {
@@ -250,7 +291,9 @@ mod tests {
                 ..Settings::default()
             };
             let mut window = SettingsWindow::new(settings.clone(), String::new());
-            egui::__run_test_ui(|ui| window.show(ui));
+            egui::Context::default()
+                .run_ui(egui::RawInput::default(), |ui| window.show(ui))
+                .drop_without_applying_deltas();
             assert_eq!(window.settings, settings);
             assert_eq!(window.extra_games, "A.exe");
         }
