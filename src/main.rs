@@ -5,9 +5,15 @@
 //! hotkey (Alt+F8 unless you change it) to save the last 30 seconds as an MP4.
 //! Everything is set in settings.json (see `settings.rs`).
 
+// The installed Hermium runs without a terminal window. `cargo run` keeps the terminal, so you
+// can read what Hermium prints while you work on it.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod ffmpeg; // the code in ffmpeg.rs
 mod games; // the code in games.rs
 mod hotkey; // the code in hotkey.rs
 mod job; // the code in job.rs
+mod message_box; // the code in message_box.rs
 mod replay; // the code in replay.rs
 mod screenshot; // the code in screenshot.rs
 mod settings; // the code in settings.rs
@@ -29,6 +35,7 @@ use std::time::{Duration, SystemTime};
 use tray::Tray;
 
 fn main() -> ExitCode {
+    show_crashes();
     // The tray menu starts Hermium a second time with this, just to show the window.
     let result = if std::env::args().any(|arg| arg == SETTINGS_ARGUMENT) {
         settings_window::run()
@@ -39,9 +46,22 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("Hermium: {message}");
+            message_box::show_error(&message);
             ExitCode::FAILURE
         }
     }
+}
+
+/// If Hermium itself has a bug and crashes, says so in a message box too.
+fn show_crashes() {
+    let print = std::panic::take_hook(); // what Rust normally does: print the crash
+    std::panic::set_hook(Box::new(move |crash| {
+        print(crash);
+        message_box::show_error(&format!(
+            "Something went wrong inside Hermium. Please start it again, and report this at \
+             https://github.com/Na3cy/Hermium/issues\n\n{crash}"
+        ));
+    }));
 }
 
 /// Everything a hotkey or the tray menu can ask for. Windows hands these numbers back to us.
@@ -67,7 +87,8 @@ const HALF_WRITTEN: Duration = Duration::from_millis(300);
 fn run() -> Result<(), String> {
     // 1. Read the settings (or create settings.json the first time).
     println!("Settings file: {}", Settings::file_path().display());
-    let settings = Settings::load().map_err(|e| e.to_string())?;
+    let settings_file = format!("The settings are in {}", Settings::file_path().display());
+    let settings = Settings::load().map_err(|error| format!("{error}.\n\n{settings_file}"))?;
     // Add Hermium to the programs that start with Windows, or take it out, to match
     // the `start_with_windows` setting. A problem here should not stop the recording.
     if let Err(error) = startup::sync(settings.start_with_windows) {
@@ -75,7 +96,12 @@ fn run() -> Result<(), String> {
     }
     // Claim the hotkeys first. If another Hermium is already running, this fails
     // before we touch its recording.
-    claim(SAVE_CLIP, &settings.hotkey).map_err(|e| e.to_string())?;
+    claim(SAVE_CLIP, &settings.hotkey).map_err(|error| {
+        format!(
+            "Hermium may already be running: look for its icon next to the clock.\n\n\
+             If it isn't there: {error}.\n\n{settings_file}"
+        )
+    })?;
     create_folder(&settings.output_folder)?;
 
     // The tray icon is a bonus: without it, the hotkeys still work. It comes early, so it
@@ -94,7 +120,9 @@ fn run() -> Result<(), String> {
             // Without the recording there is nothing to save, so if it fails, stop Hermium too.
             let error = record(settings, &new_settings, &buffer, &recorded);
             eprintln!("Hermium: {error}");
-            std::process::exit(1);
+            tray::popup("Hermium stopped recording"); // easier to notice during a game
+            message_box::show_error(&error);
+            tray::send_to_main(QUIT); // also takes the tray icon away
         }
     });
 

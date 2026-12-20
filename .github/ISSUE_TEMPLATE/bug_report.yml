@@ -15,8 +15,8 @@ body:
   - type: textarea
     id: output
     attributes:
-      label: Terminal output
-      description: Paste everything Hermium printed. It is formatted as code automatically.
+      label: Error message
+      description: The text of Hermium's popup or message box, or everything it printed if you ran it with `cargo run`.
       render: text
   - type: input
     id: version

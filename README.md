@@ -53,7 +53,10 @@ The full plan is in [ROADMAP.md](ROADMAP.md).
 
 Hermium now waits for a game from [games.json](games.json) and records while it runs.
 If your game is not on the list, add it with the `extra_games` setting below. Press **Alt+F8** to save the last 30 seconds
-to `Videos\Hermium`. Press **Ctrl+C** in the terminal to quit.
+to `Videos\Hermium`. To quit, use the tray icon or press **Ctrl+C** in the terminal.
+
+Only `cargo run` keeps a terminal open. The release build (and so the installed Hermium) has no
+window of its own, and shows a message box if something makes it stop.
 
 While it runs, Hermium keeps only the last few seconds of video in small pieces in
 `%LOCALAPPDATA%\Hermium\buffer`, so it never fills up your disk.
