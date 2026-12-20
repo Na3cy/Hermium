@@ -64,8 +64,13 @@ pub fn start(settings: &Settings, folder: &Path) -> Result<Child, ReplayError> {
     }
     std::fs::create_dir_all(folder).map_err(io_error)?;
 
+    // FFmpeg counts the screens in Windows' order, Hermium with the main screen first.
+    let screen = Settings {
+        monitor: crate::screens::capture_index(settings.monitor),
+        ..settings.clone()
+    };
     let ffmpeg = crate::ffmpeg::command()
-        .args(buffer_args(settings))
+        .args(buffer_args(&screen))
         .current_dir(folder) // FFmpeg writes the pieces here
         .spawn()
         .map_err(start_error)?;
@@ -95,6 +100,7 @@ fn loop_size(clip_seconds: u32) -> u32 {
 }
 
 /// The instructions for FFmpeg's nonstop recording. Kept separate so tests can check it.
+/// `settings.monitor` goes to FFmpeg as it is, so `start` changes it to FFmpeg's number first.
 pub fn buffer_args(settings: &Settings) -> Vec<String> {
     let pieces = pieces_per_clip(settings.clip_seconds);
     let video = settings.video();

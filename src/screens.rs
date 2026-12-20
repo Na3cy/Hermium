@@ -1,0 +1,91 @@
+//! Which screen is which.
+//!
+//! Hermium counts the screens with the main one first: 0 is the main screen, then the others in
+//! the order Windows lists them. Windows (and so FFmpeg) lists them in its own order, where the
+//! main screen can be anywhere, so the number is changed before FFmpeg gets it.
+
+// Talking to Windows directly needs `unsafe` Rust: the compiler cannot check
+// code outside Rust, so we promise it is used correctly. It is kept to this file.
+#![allow(unsafe_code)]
+
+use std::ptr::{null, null_mut};
+use windows_sys::Win32::Foundation::{LPARAM, POINT, RECT};
+use windows_sys::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint,
+};
+use windows_sys::core::BOOL;
+
+/// FFmpeg's number for Hermium's screen `number`. The main screen if there is no such screen.
+pub fn capture_index(number: u32) -> u32 {
+    let (all, main) = screens();
+    u32::try_from(windows_index(number, all.len(), main)).unwrap_or(0)
+}
+
+/// Hermium's screen `number`. The main screen if there is no such screen.
+pub fn monitor(number: u32) -> HMONITOR {
+    let (all, main) = screens();
+    all.get(windows_index(number, all.len(), main))
+        .copied()
+        // SAFETY: only asks which screen is the main one.
+        .unwrap_or_else(|| unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) })
+}
+
+/// Where in Windows' list of `count` screens Hermium's screen `number` is, when the main screen
+/// is at `main` in that list.
+fn windows_index(number: u32, count: usize, main: usize) -> usize {
+    let others = (0..count).filter(|&screen| screen != main);
+    let ours: Vec<usize> = std::iter::once(main).chain(others).collect();
+    usize::try_from(number)
+        .ok()
+        .and_then(|number| ours.get(number).copied())
+        .unwrap_or(main)
+}
+
+/// All screens in Windows' order, and where the main one is in that list.
+fn screens() -> (Vec<HMONITOR>, usize) {
+    let mut all: Vec<HMONITOR> = Vec::new();
+    // SAFETY: `add_screen` only uses `all`, which lives until the call returns.
+    let main = unsafe {
+        EnumDisplayMonitors(
+            null_mut(),
+            null(),
+            Some(add_screen),
+            (&raw mut all).expose_provenance().cast_signed(),
+        );
+        MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY)
+    };
+    let main = all.iter().position(|&screen| screen == main).unwrap_or(0);
+    (all, main)
+}
+
+/// Windows calls this once for every screen. `all` is the list from `screens`.
+unsafe extern "system" fn add_screen(monitor: HMONITOR, _: HDC, _: *mut RECT, all: LPARAM) -> BOOL {
+    let all = std::ptr::with_exposed_provenance_mut::<Vec<HMONITOR>>(all.cast_unsigned());
+    // SAFETY: `screens` passes its own list, and waits until Windows is done with it.
+    unsafe { (*all).push(monitor) };
+    1 // go on with the next screen
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_main_screen_comes_first() {
+        // Windows lists the main screen second, like on a PC where it is the right one of two.
+        assert_eq!(windows_index(0, 2, 1), 1);
+        assert_eq!(windows_index(1, 2, 1), 0);
+        // With three screens, the others keep Windows' order.
+        assert_eq!(windows_index(1, 3, 1), 0);
+        assert_eq!(windows_index(2, 3, 1), 2);
+        // When Windows lists the main screen first, nothing changes.
+        assert_eq!(windows_index(0, 2, 0), 0);
+        assert_eq!(windows_index(1, 2, 0), 1);
+    }
+
+    #[test]
+    fn a_missing_screen_means_the_main_one() {
+        assert_eq!(windows_index(5, 2, 1), 1);
+        assert_eq!(windows_index(0, 0, 0), 0);
+    }
+}

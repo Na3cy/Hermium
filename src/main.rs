@@ -18,6 +18,7 @@ mod memory; // the code in memory.rs
 mod message_box; // the code in message_box.rs
 mod popup_window; // the code in popup_window.rs
 mod replay; // the code in replay.rs
+mod screens; // the code in screens.rs
 mod screenshot; // the code in screenshot.rs
 mod settings; // the code in settings.rs
 mod settings_window; // the code in settings_window.rs

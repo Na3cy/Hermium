@@ -22,8 +22,13 @@ pub enum ScreenshotError {
 
 /// Saves a picture of the screen chosen in the settings to `output`.
 pub fn take(settings: &Settings, output: &Path) -> Result<(), ScreenshotError> {
+    // FFmpeg counts the screens in Windows' order, Hermium with the main screen first.
+    let screen = Settings {
+        monitor: crate::screens::capture_index(settings.monitor),
+        ..settings.clone()
+    };
     let mut ffmpeg = crate::ffmpeg::command()
-        .args(screenshot_args(settings))
+        .args(screenshot_args(&screen))
         .arg(output)
         .spawn()
         .map_err(ScreenshotError::Start)?;
@@ -58,6 +63,7 @@ pub fn take(settings: &Settings, output: &Path) -> Result<(), ScreenshotError> {
 }
 
 /// The instructions for FFmpeg. Kept separate so tests can check them.
+/// `settings.monitor` goes to FFmpeg as it is, so `take` changes it to FFmpeg's number first.
 fn screenshot_args(settings: &Settings) -> Vec<String> {
     // hwdownload copies the picture from the graphics card; bgra is a normal color format.
     let source = format!(

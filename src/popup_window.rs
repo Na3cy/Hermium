@@ -17,15 +17,14 @@
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
-use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, CLEARTYPE_QUALITY, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DT_CALCRECT,
-    DT_EDITCONTROL, DT_NOPREFIX, DT_WORDBREAK, DeleteObject, DrawTextW, EndPaint,
-    EnumDisplayMonitors, FW_NORMAL, FW_SEMIBOLD, FillRect, GetDC, GetMonitorInfoW, HDC, HMONITOR,
-    InvalidateRect, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, PAINTSTRUCT,
+    DT_EDITCONTROL, DT_NOPREFIX, DT_WORDBREAK, DeleteObject, DrawTextW, EndPaint, FW_NORMAL,
+    FW_SEMIBOLD, FillRect, GetDC, GetMonitorInfoW, HDC, InvalidateRect, MONITORINFO, PAINTSTRUCT,
     ReleaseDC, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT};
@@ -42,7 +41,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_APP, WM_LBUTTONUP, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_POPUP,
 };
-use windows_sys::core::{BOOL, PCWSTR, w};
+use windows_sys::core::{PCWSTR, w};
 
 // Sizes for a screen at 100% scaling. `scaled` makes them bigger on sharper screens.
 const WIDTH: i32 = 320;
@@ -404,41 +403,21 @@ fn dpi(window: HWND) -> i32 {
     i32::try_from(unsafe { GetDpiForWindow(window) }).unwrap_or(96)
 }
 
-/// The screen with this number, without its taskbar, and how sharp it is (see `dpi`).
+/// The screen with this number (counted like the `monitor` setting), without its taskbar, and
+/// how sharp it is (see `dpi`).
 fn screen(number: u32) -> (RECT, i32) {
-    let mut all: Vec<HMONITOR> = Vec::new();
+    let monitor = crate::screens::monitor(number);
     let mut info = MONITORINFO {
         cbSize: u32::try_from(size_of::<MONITORINFO>()).unwrap_or(0),
         ..Default::default()
     };
     let (mut dpi, mut same) = (96, 96);
-    // SAFETY: `add_screen` only uses `all`, which lives until the call returns. `info`, `dpi`
-    // and `same` are valid places for Windows to write to.
+    // SAFETY: `info`, `dpi` and `same` are valid places for Windows to write to.
     unsafe {
-        // FFmpeg counts the screens in this order too, so this finds the recorded one.
-        EnumDisplayMonitors(
-            null_mut(),
-            null(),
-            Some(add_screen),
-            (&raw mut all).expose_provenance().cast_signed(),
-        );
-        let found = usize::try_from(number).ok().and_then(|n| all.get(n));
-        // The main screen if there is no screen with this number (anymore).
-        let monitor = found
-            .copied()
-            .unwrap_or_else(|| MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY));
         GetMonitorInfoW(monitor, &raw mut info);
         GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut dpi, &raw mut same);
     }
     (info.rcWork, i32::try_from(dpi).unwrap_or(96))
-}
-
-/// Windows calls this once for every screen. `all` is the list from `screen`.
-unsafe extern "system" fn add_screen(monitor: HMONITOR, _: HDC, _: *mut RECT, all: LPARAM) -> BOOL {
-    let all = std::ptr::with_exposed_provenance_mut::<Vec<HMONITOR>>(all.cast_unsigned());
-    // SAFETY: `screen` passes its own list, and waits until Windows is done with it.
-    unsafe { (*all).push(monitor) };
-    1 // go on with the next screen
 }
 
 /// A size for a 100% screen, made to fit this screen.
