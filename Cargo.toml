@@ -20,6 +20,9 @@ publish = false                # this is an app, not a library for crates.io
 # thiserror makes clear, typed error messages.
 # windows-sys lets us ask Windows for a hotkey, tie FFmpeg to Hermium, see which programs run
 # show the tray icon and add Hermium to the programs that start with Windows.
+# eframe draws the settings window. Only the parts we need: OpenGL ("glow") uses far less memory
+# than the default, and accesskit lets screen readers read the window.
+eframe = { version = "=0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 thiserror = "=2.0.21"

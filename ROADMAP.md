@@ -40,7 +40,9 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 ### Phase 3: App feel (medium)
 
 - [ ] Tray icon: runs quietly in the background
-- [ ] Settings window (instead of editing settings.json by hand), including a folder picker
+- [x] Settings window (instead of editing settings.json by hand)
+- [ ] Use new settings right away, without a restart
+- [ ] Folder picker in the settings window
 - [ ] Start with Windows, as a clear on/off switch (in review)
 - [x] Small "clip saved" and "recording started" popups (no game overlay)
 - [ ] Installer, with a normal uninstall (in review)

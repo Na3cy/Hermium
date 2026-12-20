@@ -11,6 +11,7 @@ mod job; // the code in job.rs
 mod replay; // the code in replay.rs
 mod screenshot; // the code in screenshot.rs
 mod settings; // the code in settings.rs
+mod settings_window; // the code in settings_window.rs
 mod startup; // the code in startup.rs
 mod tray; // the code in tray.rs
 
@@ -24,7 +25,13 @@ use std::time::Duration;
 use tray::Tray;
 
 fn main() -> ExitCode {
-    match run() {
+    // The tray menu starts Hermium a second time with this, just to show the window.
+    let result = if std::env::args().any(|arg| arg == SETTINGS_ARGUMENT) {
+        settings_window::run()
+    } else {
+        run()
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("Hermium: {message}");
@@ -39,6 +46,9 @@ const TAKE_SCREENSHOT: i32 = 2;
 const OPEN_CLIPS: i32 = 3;
 const OPEN_SETTINGS: i32 = 4;
 const QUIT: i32 = 5;
+
+/// Starts Hermium as just the settings window.
+const SETTINGS_ARGUMENT: &str = "--settings";
 
 /// How often to check whether a game started or stopped.
 const GAME_CHECK: Duration = Duration::from_secs(2);
@@ -114,12 +124,15 @@ fn run() -> Result<(), String> {
         settings.clip_seconds, settings.clip_seconds
     );
 
+    // The settings window, while it is open.
+    let mut settings_window: Option<Child> = None;
+
     // 3. Wait for a hotkey or a choice from the tray menu, and do what it asks.
     hotkey::wait_for_presses(|action| {
         let folder = &settings.output_folder;
         match action {
             OPEN_CLIPS => return open_with("explorer", folder),
-            OPEN_SETTINGS => return open_with("notepad", &Settings::file_path()),
+            OPEN_SETTINGS => return open_settings_window(&mut settings_window),
             QUIT => {
                 if let Some(tray) = &tray {
                     tray.remove();
@@ -175,6 +188,21 @@ fn lock(can_save: &Mutex<bool>) -> MutexGuard<'_, bool> {
 fn popup(settings: &Settings, text: &str) {
     if settings.show_popups {
         tray::popup(text);
+    }
+}
+
+/// Opens the settings window, unless it is already open.
+fn open_settings_window(window: &mut Option<Child>) {
+    if let Some(window) = window
+        && matches!(window.try_wait(), Ok(None))
+    {
+        return;
+    }
+    let started =
+        std::env::current_exe().and_then(|exe| Command::new(exe).arg(SETTINGS_ARGUMENT).spawn());
+    match started {
+        Ok(child) => *window = Some(child),
+        Err(error) => eprintln!("Hermium: could not open the settings window: {error}"),
     }
 }
 

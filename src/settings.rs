@@ -239,8 +239,9 @@ impl Settings {
         Ok(settings)
     }
 
-    /// Writes the settings to `path`, nicely spaced out so it is easy to read.
-    fn save(&self, path: &Path) -> Result<(), SettingsError> {
+    /// Checks the settings and writes them to `path`, nicely spaced out so it is easy to read.
+    pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        self.check()?;
         let io_error = |source| SettingsError::Io {
             path: path.to_path_buf(),
             source,

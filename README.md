@@ -21,6 +21,7 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Hardware encoding on NVIDIA graphics cards (NVENC)
 - [x] Instant replay: press a hotkey to save the last 30 seconds, instantly (no re-encoding)
 - [x] Tray icon with a menu: save a clip, open the clips folder, open the settings, quit
+- [x] Settings window, opened from the tray icon
 - [x] Low memory: about 50 MB in total while recording (hard limit 150 MB)
 - [x] Choose clip length, hotkey, fps, quality and monitor in a settings file
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
@@ -65,7 +66,8 @@ It needs [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or newer. See [docs
 ## Settings
 
 The first time you run Hermium it creates `%APPDATA%\Hermium\settings.json`.
-Open it with Notepad, change a value, save, and run Hermium again.
+Right-click the tray icon and choose **Open settings** to change them in a window. You can also edit the
+file with Notepad. Either way, quit Hermium and start it again to use the new settings.
 
 | Setting         | Default            | What it does                                         |
 | --------------- | ------------------ | ---------------------------------------------------- |
