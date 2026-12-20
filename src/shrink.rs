@@ -4,11 +4,10 @@
 //! The length is fixed, so Hermium works out the bitrate that fits the limit and lets
 //! FFmpeg make a new, smaller file next to the clip. The clip itself is never changed.
 //!
-//! The graphics card reads the clip (through Direct3D) and makes the new video. That keeps
-//! FFmpeg at about 65 MB of memory, so shrinking while a game is being recorded stays under
-//! Hermium's limit.
+//! The graphics card reads the clip (through Direct3D) and makes the new video, and FFmpeg gets a
+//! limit on its memory. So shrinking while a game is being recorded stays under Hermium's limit.
 
-use crate::{ffmpeg, job};
+use crate::{ffmpeg, job, memory};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::time::Duration;
@@ -19,6 +18,9 @@ const WORST_BITRATE: u64 = 300;
 const SOUND_BITRATE: u64 = 128;
 /// How often to try again with a lower bitrate if the file is still too big.
 const TRIES: u32 = 3;
+/// The most memory FFmpeg gets, in megabytes. Without a limit, the graphics driver fills up to
+/// 170 MB at the start (above all for trimmed clips) and keeps it, but it only needs it once.
+const MEMORY_MB: usize = 80;
 
 /// What can go wrong while shrinking a clip.
 #[derive(Debug, thiserror::Error)]
@@ -165,6 +167,7 @@ fn run(args: &[String]) -> Result<(), ShrinkError> {
         .map_err(ShrinkError::Start)?;
     // If Hermium closes while this runs, this FFmpeg stops too.
     job::stop_with_hermium(&ffmpeg)?;
+    memory::limit(&ffmpeg, MEMORY_MB); // only after the line above, which would undo it
     let status = ffmpeg.wait().map_err(ShrinkError::Start)?;
     if status.success() {
         Ok(())
