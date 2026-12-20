@@ -213,7 +213,10 @@ impl App {
                 Err(error) => format!("Not shrunk: {error}"),
             };
             println!("{text}");
-            popup(&settings, &text);
+            // With a ding, because you may be doing something else in the meantime.
+            if settings.show_popups {
+                popup_window::show_with_ding(&text);
+            }
         }));
     }
 

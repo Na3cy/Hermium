@@ -24,6 +24,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     FW_SEMIBOLD, FillRect, GetDC, HDC, InvalidateRect, PAINTSTRUCT, ReleaseDC, SelectObject,
     SetBkMode, SetTextColor, TRANSPARENT,
 };
+use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext,
@@ -65,11 +66,14 @@ struct Popup {
     text: String,
     /// Stay until the next popup, instead of going away after a few seconds.
     stays: bool,
+    /// Play a sound when it shows.
+    ding: bool,
 }
 
 static POPUP: Mutex<Popup> = Mutex::new(Popup {
     text: String::new(),
     stays: false,
+    ding: false,
 });
 /// Our window as a plain number, so any thread can show a popup (0 = no window).
 static WINDOW: AtomicUsize = AtomicUsize::new(0);
@@ -105,15 +109,20 @@ pub fn start() -> Result<(), PopupError> {
 
 /// Shows `text` for a few seconds. Replaces the popup that is there now.
 pub fn show(text: &str) {
-    replace(text, false);
+    replace(text, false, false);
+}
+
+/// The same, with the Windows notification sound.
+pub fn show_with_ding(text: &str) {
+    replace(text, false, true);
 }
 
 /// Shows `text` until the next popup. Use it for work that ends with a popup too.
 pub fn show_until_next(text: &str) {
-    replace(text, true);
+    replace(text, true, false);
 }
 
-fn replace(text: &str, stays: bool) {
+fn replace(text: &str, stays: bool, ding: bool) {
     let window = WINDOW.load(Ordering::Relaxed) as HWND;
     if window.is_null() {
         return;
@@ -121,6 +130,7 @@ fn replace(text: &str, stays: bool) {
     *POPUP.lock().unwrap_or_else(PoisonError::into_inner) = Popup {
         text: text.to_string(),
         stays,
+        ding,
     };
     // SAFETY: only sends plain numbers to our own window.
     unsafe { PostMessageW(window, NEW_TEXT, 0, 0) };
@@ -238,6 +248,14 @@ fn show_window(window: HWND) {
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
         InvalidateRect(window, null(), 0); // draw the new text
+        if popup.ding {
+            // Plays in the background. No sound if it is turned off in Windows.
+            PlaySoundW(
+                w!("Notification.Default"),
+                null_mut(),
+                SND_ALIAS | SND_ASYNC | SND_NODEFAULT,
+            );
+        }
         if !popup.stays {
             SetTimer(window, HIDE_TIMER, HIDE_AFTER_MS, None);
         }
