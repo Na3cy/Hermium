@@ -22,11 +22,12 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Instant replay: press a hotkey to save the last 30 seconds, instantly (no re-encoding)
 - [x] Tray icon with a menu: save a clip, open the clips folder, open the settings, quit
 - [x] Settings window, opened from the tray icon
+- [x] Shrink the last clip to fit Discord's free limit of 20 MB, with one click in the tray menu
 - [x] Low memory: about 50 MB in total while recording (hard limit 150 MB)
 - [x] Choose clip length, hotkey, fps, quality and monitor in a settings file
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
 - [ ] Game and microphone audio on separate tracks
-- [ ] Clip library, trimming and export (including "compress to Discord size")
+- [ ] Clip library, trimming and export
 
 No accounts, no social feed, no uploads.
 
@@ -88,6 +89,7 @@ something about the video, the recording starts again, so the last seconds befor
 | `monitor`       | `0`                | Which screen: 0 is your main one, 1 the next, and so on |
 | `output_folder` | `Videos\Hermium`   | Where videos are saved (use `\\` between folders)    |
 | `start_with_windows` | `false`       | `true` starts Hermium when you sign in to Windows    |
+| `upload_limit_mb` | `20`             | **Shrink last clip for Discord** in the tray menu makes a file of at most this size (1 to 1000). [Discord allows](https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ) 20 MB for free, 50 MB with Nitro Basic and up to 1 GB with Nitro |
 
 ## Contributing
 

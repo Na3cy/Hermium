@@ -119,6 +119,12 @@ impl SettingsWindow {
             ui.text_edit_singleline(&mut self.output_folder)
                 .labelled_by(name);
             ui.end_row();
+
+            ui.label("Shrink clips to");
+            let limit = DragValue::new(&mut settings.upload_limit_mb);
+            ui.add(limit.range(1..=1000).suffix(" MB"))
+                .on_hover_text("Discord allows 20 MB for free, 50 MB with Nitro Basic");
+            ui.end_row();
         });
     }
 

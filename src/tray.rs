@@ -17,8 +17,8 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NOSOUND, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-    NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NONE, NIIF_NOSOUND, NIM_ADD, NIM_DELETE,
+    NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
@@ -29,8 +29,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::{PCWSTR, w};
 
 /// The menu, from top to bottom: the action's number and the text people see.
-const MENU: [(i32, PCWSTR); 4] = [
+const MENU: [(i32, PCWSTR); 5] = [
     (crate::SAVE_CLIP, w!("Save clip")),
+    (crate::SHRINK_CLIP, w!("Shrink last clip for Discord")),
     (crate::OPEN_CLIPS, w!("Open clips folder")),
     (crate::OPEN_SETTINGS, w!("Open settings")),
     (crate::QUIT, w!("Quit Hermium")),
@@ -113,13 +114,22 @@ pub fn send_to_main(action: i32) {
 
 /// Shows a small popup from the tray icon, without a sound. Does nothing without an icon.
 pub fn popup(text: &str) {
+    notify(text, NIIF_NOSOUND);
+}
+
+/// The same, with the normal Windows notification sound.
+pub fn popup_with_ding(text: &str) {
+    notify(text, NIIF_NONE);
+}
+
+fn notify(text: &str, sound: u32) {
     let window = WINDOW.load(Ordering::Relaxed) as HWND;
     if window.is_null() {
         return;
     }
     let mut data = icon_data(window);
     data.uFlags = NIF_INFO;
-    data.dwInfoFlags = NIIF_NOSOUND;
+    data.dwInfoFlags = sound;
     copy_text(&mut data.szInfoTitle, "Hermium");
     copy_text(&mut data.szInfo, text);
     // SAFETY: `data` is filled in and lives until the call returns.
