@@ -47,8 +47,9 @@ pub struct Settings {
     pub show_popups: bool,
     /// Record the sound of the PC: the game and everything else you hear.
     pub game_sound: bool,
-    /// The microphone to record: "default" for the one Windows uses, or its name, for example
-    /// "Microphone (USB Audio)". Empty ("") means your voice is not recorded.
+    /// The microphone to record: "default" for the one Windows uses, "calls" for the one Windows
+    /// uses for calls, or its name, for example "Microphone (USB Audio)". Empty ("") means your
+    /// voice is not recorded.
     pub microphone: String,
     /// How loud your microphone is in clips, in percent: 100 is how it sounds by itself, 200 is
     /// twice as strong. Used when a clip is saved, so it also counts for what was just recorded.

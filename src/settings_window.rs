@@ -276,7 +276,7 @@ impl SettingsWindow {
         let volume = &mut self.settings.microphone_volume;
         let chosen = &mut self.settings.microphone;
         // The chosen one stays in the list when it is not connected.
-        let special = ["", sound::DEFAULT_MICROPHONE];
+        let special = ["", sound::DEFAULT_MICROPHONE, sound::CALLS_MICROPHONE];
         let gone = !special.contains(&chosen.as_str()) && !self.microphones.contains(chosen);
         let names = gone.then(|| chosen.clone());
         let names = names.iter().chain(&self.microphones).map(String::as_str);
@@ -288,7 +288,8 @@ impl SettingsWindow {
         let text = |name: &str| match name {
             "" => "Off".to_string(),
             sound::DEFAULT_MICROPHONE => "The one Windows uses".to_string(),
-            name if gone && name == options[2] => format!("{name} (not connected)"),
+            sound::CALLS_MICROPHONE => "The one Windows uses for calls".to_string(),
+            name if gone && name == options[special.len()] => format!("{name} (not connected)"),
             name => name.to_string(),
         };
         Grid::new("sound").num_columns(2).show(ui, |ui| {
@@ -305,8 +306,10 @@ impl SettingsWindow {
                 .response
                 .labelled_by(label)
                 .on_hover_text(
-                    "Your voice gets its own track. With some Bluetooth headsets, \
-                     everything sounds worse while the microphone is on.",
+                    "Your voice gets its own track. Windows can use another microphone for calls. \
+                     If your voice is missing in clips, try that one, or choose yours by name.\n\n\
+                     With some Bluetooth headsets, everything sounds worse while the microphone \
+                     is on.",
                 );
             ui.end_row();
 
