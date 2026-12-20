@@ -23,7 +23,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   Turn them off with `show_popups`.
 - Settings window with everything from `settings.json`, opened from the tray icon. New settings are used
   within a few seconds, without a restart.
-- **Shrink last clip for Discord** in the tray menu makes a small version of the newest clip next to it and opens it.
+- **Shrink last clip for Discord** in the tray menu makes a small version of the newest clip next to it.
   The size is set with `upload_limit_mb` (20 MB, Discord's free limit).
 - `hotkey` setting.
 - Screenshot hotkey (`screenshot_hotkey`, default Alt+F7) that saves a PNG of the screen.
