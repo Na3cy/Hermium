@@ -28,8 +28,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::{PCWSTR, w};
 
 /// The menu, from top to bottom: the action's number and the text people see.
-const MENU: [(i32, PCWSTR); 7] = [
+const MENU: [(i32, PCWSTR); 8] = [
     (crate::SAVE_CLIP, w!("Save clip")),
+    (crate::OPEN_LAST_CLIP, w!("Open last clip")),
     (crate::SHOW_CLIPS, w!("My clips...")),
     (crate::TRIM_CLIP, w!("Trim last clip...")),
     (crate::SHRINK_CLIP, w!("Shrink last clip for Discord")),
