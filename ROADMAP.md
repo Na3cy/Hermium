@@ -22,7 +22,7 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 - [x] Choose the clip length and the hotkey
 - [x] Video format: H.264, H.265 or AV1
 - [x] Choose the capture folder (the `output_folder` setting, or **Choose...** in the settings window)
-- [x] Low memory: about 65 MB in total while recording (hard limit 150 MB)
+- [x] Low memory: about 50 MB in total while recording at 1080p, and about 65 MB at 1440p (hard limit 150 MB)
 - [x] Recording stops whenever Hermium stops; a second copy of Hermium can't break the first
 
 ## Version 1

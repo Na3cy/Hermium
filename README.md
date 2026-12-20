@@ -6,17 +6,17 @@
 
 [![CI](https://github.com/Na3cy/Hermium/actions/workflows/ci.yml/badge.svg)](https://github.com/Na3cy/Hermium/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-informational)
+![Platform: Windows](https://img.shields.io/badge/platform-Windows%2011-informational)
 ![Rust 1.100](https://img.shields.io/badge/rust-1.100-orange.svg)
 
 Lightweight, open-source instant replay for Windows. Clip your best gaming moments with low RAM use. No accounts, no social feed, just clips.
 
-> **Status:** early development. Instant replay works, with the sound of your PC (NVIDIA only).
-> Clips can have your microphone too.
+> **Status:** early development, and NVIDIA only. Instant replay works, with the sound of your PC and, if you
+> want, your microphone. See [what has been tested](#what-has-been-tested).
 
 ## Features
 
-- [x] Record the screen with Windows Graphics Capture (no injection into games, anti-cheat safe)
+- [x] Record the screen with Windows Graphics Capture (nothing is injected into games)
 - [x] Automatic game detection: records only while a game from a simple, community-editable [list](games.json) is running
 - [x] Hardware encoding on NVIDIA graphics cards (NVENC)
 - [x] Instant replay: press a hotkey to save the last 30 seconds, instantly (no re-encoding)
@@ -24,8 +24,8 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Settings window, opened from the tray icon
 - [x] Trim the start and end off the last clip, without losing quality
 - [x] Shrink the last clip to fit Discord's free limit of 20 MB, with one click in the tray menu
-- [x] Low memory: about 50 MB in total while recording (hard limit 150 MB)
-- [x] Choose clip length, hotkey, fps, quality and monitor in a settings file
+- [x] Low memory: about 50 MB in total while recording at 1080p, and about 65 MB at 1440p (hard limit 150 MB)
+- [x] Choose clip length, hotkey, fps, quality and monitor
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
 - [x] Sound: clips have the sound of your PC (the game and everything else you hear)
 - [x] Microphone on its own track (off until you choose one)
@@ -37,8 +37,23 @@ The full plan is in [ROADMAP.md](ROADMAP.md).
 
 ## Requirements
 
-- Windows 10 (version 2004 or newer) or Windows 11
+- Windows 11. Windows 10 (version 2004 or newer) is meant to work too, but has not been tested yet
 - An NVIDIA graphics card (AMD and Intel support is planned)
+
+### What has been tested
+
+Hermium is tested on Windows 11 with RTX 50 series cards, on 1080p and 1440p screens. The game we
+tested it in is VALORANT, also in exclusive fullscreen.
+
+Not tested yet:
+
+- Windows 10, and older NVIDIA cards
+- Recording the other games in [games.json](games.json)
+- Playing for an hour or more, and saving clips longer than a minute
+- More than 120 frames per second
+- Unplugging the microphone while recording, and Bluetooth headsets
+
+Did you try one of these? Please tell us in the [beta test](https://github.com/Na3cy/Hermium/issues/55).
 
 ## Installing
 
