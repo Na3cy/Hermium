@@ -131,10 +131,12 @@ pub fn buffer_args(settings: &Settings, encoder: Encoder) -> Vec<String> {
         .map_or_else(String::new, |(width, height)| {
             format!(":width={width}:height={height}:resize_mode=scale_aspect")
         });
-    // The processor needs the pictures in normal memory, in the kind of colors that video uses.
-    // Without the labels at the end, players would show slightly wrong colors.
+    // Video stores colors in another way than a screen, and there are several ways to do it. The
+    // labels (setparams) say which one was used, because a player that guesses wrong shows slightly
+    // wrong colors. The NVIDIA chip changes the colors by itself, always in the way called BT.601.
+    // The processor needs the pictures in normal memory, with the colors already changed.
     let for_encoder = match encoder {
-        Encoder::Nvidia => "",
+        Encoder::Nvidia => ",setparams=range=tv:colorspace=bt470bg",
         Encoder::Processor => {
             ",hwdownload,format=bgra,scale=out_color_matrix=bt709:out_range=tv,format=nv12,\
              setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
@@ -613,7 +615,8 @@ mod tests {
 
         assert!(has(
             "-filter_complex",
-            "gfxcapture=monitor_idx=1:max_framerate=120:capture_cursor=true"
+            "gfxcapture=monitor_idx=1:max_framerate=120:capture_cursor=true,\
+             setparams=range=tv:colorspace=bt470bg"
         ));
         assert!(has("-r", "120"));
         assert!(has("-b:v", "20M"));

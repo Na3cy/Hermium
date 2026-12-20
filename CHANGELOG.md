@@ -23,6 +23,10 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   720p at 60 fps or 1080p at 30 fps. The popup at the start of a recording says so. Shrinking clips works
   too. An NVIDIA card that can't make the chosen `codec` now records in H.264 instead of stopping.
 
+### Fixed
+
+- Clips have the right color label. Before, some players and video editors could show them with wrong colors.
+
 ## [0.1.0-beta.2] - 2026-12-20
 
 The second test version: sound, a clip list, trimming and a folder per game.
