@@ -71,13 +71,14 @@ fn run() -> Result<(), String> {
     } else {
         None
     };
-    // Shared with the recording thread, so the hotkey knows if there is anything to save.
-    let recording = Arc::new(AtomicBool::new(false));
+    // Shared with the recording thread: true once there is something to save. It stays true
+    // after a game closes, because the last clip is still in the buffer until the next game.
+    let can_save = Arc::new(AtomicBool::new(false));
     std::thread::spawn({
-        let (settings, buffer, recording) = (settings.clone(), buffer.clone(), recording.clone());
+        let (settings, buffer, can_save) = (settings.clone(), buffer.clone(), can_save.clone());
         move || {
             // Without the recording there is nothing to save, so if it fails, stop Hermium too.
-            let error = record(&settings, games.as_deref(), &buffer, &recording);
+            let error = record(&settings, games.as_deref(), &buffer, &can_save);
             eprintln!("Hermium: {error}");
             std::process::exit(1);
         }
@@ -103,8 +104,8 @@ fn run() -> Result<(), String> {
             screenshot::take(&settings, &output)
                 .map(|()| output)
                 .map_err(|e| e.to_string())
-        } else if !recording.load(Ordering::Relaxed) {
-            Err("no game is running, so there is nothing to save".to_string())
+        } else if !can_save.load(Ordering::Relaxed) {
+            Err("no game has been recorded yet, so there is nothing to save".to_string())
         } else {
             let output = replay::unique_path(folder, "clip", "mp4", seconds_since_1970());
             replay::save_clip(&buffer, &settings, &output)
@@ -125,9 +126,10 @@ fn record(
     settings: &Settings,
     games: Option<&[Game]>,
     buffer: &Path,
-    recording: &AtomicBool,
+    can_save: &AtomicBool,
 ) -> String {
     let mut ffmpeg: Option<Child> = None;
+    let mut warned = false; // so a problem is reported once, not every 2 seconds
     if games.is_some() {
         println!("Waiting for a game to start...");
     }
@@ -144,10 +146,19 @@ fn record(
 
         // What we should be recording right now, or `None` for nothing.
         let target = if let Some(games) = games {
-            let Ok(running) = games::running_programs() else {
-                // Windows could not answer this time. Change nothing and ask again later.
-                std::thread::sleep(GAME_CHECK);
-                continue;
+            let running = match games::running_programs() {
+                Ok(running) => running,
+                Err(error) => {
+                    // Change nothing and ask again later, but say so the first time.
+                    if !warned {
+                        eprintln!(
+                            "Hermium: warning: could not see which programs are running ({error}). Trying again."
+                        );
+                        warned = true;
+                    }
+                    std::thread::sleep(GAME_CHECK);
+                    continue;
+                }
             };
             games::find_running(games, &running).map(|game| game.name.as_str())
         } else {
@@ -157,17 +168,19 @@ fn record(
         ffmpeg = match (target, ffmpeg) {
             (Some(target), None) => match replay::start(settings, buffer) {
                 Ok(child) => {
-                    recording.store(true, Ordering::Relaxed);
+                    can_save.store(true, Ordering::Relaxed);
                     println!("Recording {target}.");
                     Some(child)
                 }
                 Err(error) => return error.to_string(),
             },
             (None, Some(mut child)) => {
-                recording.store(false, Ordering::Relaxed);
                 let _ = child.kill(); // it may have just stopped by itself, which is fine
                 let _ = child.wait();
-                println!("The game closed. Waiting for the next one...");
+                println!(
+                    "The game closed. You can still press {} to save its last {} seconds, until the next game starts.",
+                    settings.hotkey, settings.clip_seconds
+                );
                 None
             }
             (_, unchanged) => unchanged,
