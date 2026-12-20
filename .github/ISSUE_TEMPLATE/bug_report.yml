@@ -22,7 +22,7 @@ body:
     id: log
     attributes:
       label: Log file
-      description: Right-click Hermium's tray icon, choose **Open settings**, then **Open log folder**, and drag `hermium.log` in here. This page is public, so read the file first. Your Windows user folder is already left out, but the names of your games and clips are in it.
+      description: Right-click Hermium's tray icon, choose **Open settings**, then **Open log folder**, and drag `hermium.log` in here. This page is public, so read the file first. Your Windows user folder is already left out, but the names of your games, clips and microphone are in it.
   - type: input
     id: version
     attributes:

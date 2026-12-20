@@ -39,7 +39,7 @@ use hotkey::{Hotkey, HotkeyError};
 use popup_window::Ding;
 use settings::Settings;
 use shrink::Shrunk;
-use sound::{Moment, Sound};
+use sound::{Moment, Sound, Source};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode};
 use std::sync::mpsc::{Receiver, Sender};
@@ -198,8 +198,8 @@ struct Recording {
     settings: Settings,
     /// The folder for its clips inside the clips folder, or empty if we don't know the game.
     game_folder: String,
-    /// The sound that belongs to it, unless that is turned off.
-    sound: Option<Sound>,
+    /// The sounds that belong to it, unless they are turned off.
+    sounds: Vec<Sound>,
     /// When the first picture was recorded, as far as we know. Needed to add the right sound.
     start: Option<Moment>,
 }
@@ -278,14 +278,26 @@ impl App {
         create_folder(&folder)?;
         let output = replay::unique_path(&folder, "clip", "mp4", seconds_since_1970());
         recording.update_start(&self.buffer);
-        let sound = recording.sound.as_ref().zip(recording.start);
-        // Use the settings the buffer was recorded with. The current ones may be newer.
-        replay::save_clip(&self.buffer, &recording.settings, sound, &output)
-            .map_err(|e| e.to_string())?;
+        let (sounds, start) = (&recording.sounds, recording.start);
+        // Use the settings the buffer was recorded with. The current ones may be newer. Only the
+        // volume can still be changed afterwards.
+        let volume = self.settings.microphone_volume;
+        replay::save_clip(
+            &self.buffer,
+            &recording.settings,
+            sounds,
+            volume,
+            start,
+            &output,
+        )
+        .map_err(|e| e.to_string())?;
         // All in one popup, because a second one would replace the first before you see it.
-        let text = match recording.sound.as_ref().and_then(Sound::problem) {
-            Some(problem) => format!("Clip saved, but some sound is missing: {problem}"),
-            None => "Clip saved".to_string(),
+        let problems: Vec<String> = sounds.iter().filter_map(Sound::problem).collect();
+        let text = if problems.is_empty() {
+            "Clip saved".to_string()
+        } else {
+            let problems = problems.join(", and ");
+            format!("Clip saved, but some sound is missing: {problems}")
         };
         Ok((output, text))
     }
@@ -517,13 +529,14 @@ fn record(
                     Ok(child) => ffmpeg = Some(child),
                     Err(error) => return error.to_string(),
                 }
-                let mut sound = None;
-                if settings.game_sound {
-                    match Sound::start(buffer, settings.clip_seconds) {
-                        Ok(started) => sound = Some(started),
-                        Err(error) => return error.to_string(),
-                    }
-                }
+                let sounds: Result<Vec<Sound>, _> = sources(&settings)
+                    .into_iter()
+                    .map(|source| Sound::start(buffer, source, settings.clip_seconds))
+                    .collect();
+                let sounds = match sounds {
+                    Ok(sounds) => sounds,
+                    Err(error) => return error.to_string(),
+                };
                 *recorded = Some(Recording {
                     settings: settings.clone(),
                     // Without game detection, anything could be on the screen.
@@ -532,7 +545,7 @@ fn record(
                     } else {
                         String::new()
                     },
-                    sound,
+                    sounds,
                     start: None,
                 });
                 log::say(&format!("Recording {target}."));
@@ -582,7 +595,7 @@ fn record(
             };
             // Only start over if something has to be recorded differently now.
             if replay::buffer_args(&settings) != replay::buffer_args(&new)
-                || settings.game_sound != new.game_sound
+                || sources(&settings) != sources(&new)
             {
                 stop(&mut ffmpeg, recorded);
             }
@@ -601,6 +614,18 @@ fn game_list(settings: &Settings) -> Result<Option<Vec<Game>>, String> {
         .map_err(|e| format!("games.json: {e}"))
 }
 
+/// The sounds to record. Each one gets its own track in a clip.
+fn sources(settings: &Settings) -> Vec<Source> {
+    let mut sources = Vec::new();
+    if settings.game_sound {
+        sources.push(Source::Pc);
+    }
+    if !settings.microphone.is_empty() {
+        sources.push(Source::Microphone(settings.microphone.clone()));
+    }
+    sources
+}
+
 /// What should be recorded right now, or `None` for nothing.
 fn target(games: Option<&[Game]>) -> std::io::Result<Option<&str>> {
     let Some(games) = games else {
@@ -616,10 +641,8 @@ fn stop(ffmpeg: &mut Option<Child>, recorded: &Recorded) {
         let _ = child.kill(); // it may have just stopped by itself, which is fine
         let _ = child.wait();
     }
-    if let Some(recording) = lock(recorded).as_mut()
-        && let Some(sound) = &mut recording.sound
-    {
-        sound.stop();
+    if let Some(recording) = lock(recorded).as_mut() {
+        recording.sounds.iter_mut().for_each(Sound::stop);
     }
 }
 

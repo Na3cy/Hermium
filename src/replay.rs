@@ -212,12 +212,15 @@ pub fn recording_start(folder: &Path) -> Option<Moment> {
     Some(Moment::from_system_time(finished).plus_seconds(-newest.end))
 }
 
-/// Glues the newest pieces into `output`, with the sound that belongs to them if there is any.
-/// `sound` comes with the moment the first picture was recorded. Takes a fraction of a second.
+/// Glues the newest pieces into `output`, with the `sounds` that belong to them if there are any.
+/// `microphone_volume` is in percent. `start` is the moment the first picture was recorded.
+/// Takes about a second.
 pub fn save_clip(
     folder: &Path,
     settings: &Settings,
-    sound: Option<(&Sound, Moment)>,
+    sounds: &[Sound],
+    microphone_volume: u32,
+    start: Option<Moment>,
     output: &Path,
 ) -> Result<(), ReplayError> {
     let clip_seconds = settings.clip_seconds;
@@ -234,8 +237,9 @@ pub fn save_clip(
     };
     let finished = parse_piece_list(&list);
     let mut pieces = newest_pieces(&finished, pieces_per_clip(clip_seconds));
-    let sound = sound.map(|(sound, start)| (sound, start, sound.end()));
-    if let Some((_, start, end)) = sound {
+    // When the recording started and ended, if there is sound.
+    let times = start.zip(sounds.iter().map(Sound::end).min());
+    if let Some((start, end)) = times {
         let first = end.plus_seconds(-f64::from(clip_seconds));
         pieces = recent_pieces(pieces, |piece| start.plus_seconds(piece.end) >= first);
     }
@@ -255,15 +259,27 @@ pub fn save_clip(
         .args(["-nostdin", "-n", "-hide_banner", "-loglevel", "fatal"])
         .args(["-f", "concat", "-i"])
         .arg(&concat_path);
-    if let (Some((sound, start, end)), Some(first)) = (sound, pieces.first()) {
-        let sound_path = folder.join("clip-sound.pcm");
+    if let (Some((start, end)), Some(first)) = (times, pieces.first()) {
         let clip_start = start.plus_seconds(first.start);
-        sound.copy(clip_start, end, &sound_path)?;
         let (rate, channels) = (sound::RATE.to_string(), sound::CHANNELS.to_string());
-        save.args(["-f", "s16le", "-ar", &rate, "-ac", &channels, "-i"])
-            .arg(sound_path)
-            .args(["-map", "0:v", "-map", "1:a"])
-            .args(["-c:a", "aac", "-b:a", "192k"]) // sound is small, so this is quick
+        for sound in sounds {
+            let sound_path = folder.join(sound.clip_file_name());
+            sound.copy(clip_start, end, &sound_path)?;
+            save.args(["-f", "s16le", "-ar", &rate, "-ac", &channels, "-i"])
+                .arg(sound_path);
+        }
+        let tracks: Vec<(&str, u32)> = sounds
+            .iter()
+            .map(|sound| {
+                let volume = if sound.is_microphone() {
+                    microphone_volume
+                } else {
+                    100
+                };
+                (sound.track_name(), volume)
+            })
+            .collect();
+        save.args(sound_args(&tracks))
             // The video goes on while we save. Stop both at the moment the key was pressed.
             .args(["-t", &format!("{:.3}", end.seconds_since(clip_start))]);
     }
@@ -282,6 +298,59 @@ pub fn save_clip(
     } else {
         Err(ReplayError::SaveFailed(status))
     }
+}
+
+/// Keeps sound that became too loud from crackling. It does nothing to the rest.
+const LIMITER: &str = "alimiter=level=0:latency=1";
+
+/// The instructions for FFmpeg that put every sound on its own track. `sounds` has the name and
+/// the volume in percent of every sound, in the order of the inputs after the video.
+///
+/// With more than one sound, there is an extra first track with everything together, because
+/// Discord and most video players only play the first track.
+fn sound_args(sounds: &[(&str, u32)]) -> Vec<String> {
+    let together = sounds.len() > 1;
+    let mut filters = Vec::new();
+    let mut tracks = Vec::new(); // where each track comes from, and its name
+    let mut inputs = String::new(); // what goes into the track with everything
+    for (number, (name, volume)) in (1..).zip(sounds) {
+        let mut from = format!("{number}:a");
+        let mut input = format!("[{from}]");
+        if *volume != 100 {
+            let louder = format!("{input}volume={volume}/100,{LIMITER}");
+            from = format!("[own{number}]");
+            // FFmpeg can use the result of a filter only once, so make two of it if needed.
+            if together {
+                input = format!("[mix{number}]");
+                filters.push(format!("{louder},asplit{from}{input}"));
+            } else {
+                filters.push(format!("{louder}{from}"));
+            }
+        }
+        inputs += &input;
+        tracks.push((from, *name));
+    }
+    if together {
+        // normalize=0: keep every sound as loud as it was.
+        let count = sounds.len();
+        filters.push(format!(
+            "{inputs}amix=inputs={count}:normalize=0,{LIMITER}[all]"
+        ));
+        tracks.insert(0, ("[all]".to_string(), "Everything"));
+    }
+
+    let mut args = vec!["-map".to_string(), "0:v".to_string()];
+    if !filters.is_empty() {
+        args.extend(["-filter_complex".to_string(), filters.join(";")]);
+    }
+    for (number, (from, name)) in tracks.into_iter().enumerate() {
+        args.extend(["-map".to_string(), from]);
+        // MP4 files have no "title" for a track, but they do have this.
+        let name = format!("handler_name={name}");
+        args.extend([format!("-metadata:s:a:{number}"), name]);
+    }
+    args.extend(["-c:a", "aac", "-b:a", "192k"].map(String::from)); // small, so this is quick
+    args
 }
 
 /// One finished piece of video, as FFmpeg lists it: its file name and when it
@@ -551,6 +620,34 @@ mod tests {
             }
             other => panic!("expected FfmpegStartFailed, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn every_sound_gets_its_own_track() {
+        let one = sound_args(&[("PC sound", 100)]).join(" ");
+        assert!(one.starts_with("-map 0:v -map 1:a -metadata:s:a:0 handler_name=PC sound"));
+        assert!(!one.contains("-filter_complex"));
+
+        // Everything together comes first, for players that only play one track.
+        let two = sound_args(&[("PC sound", 100), ("Microphone", 100)]).join(" ");
+        assert!(two.contains("[1:a][2:a]amix=inputs=2"));
+        assert!(two.contains("-map [all] -metadata:s:a:0 handler_name=Everything"));
+        assert!(two.contains("-map 1:a -metadata:s:a:1 handler_name=PC sound"));
+        assert!(two.contains("-map 2:a -metadata:s:a:2 handler_name=Microphone"));
+        assert!(!two.contains("volume"));
+    }
+
+    #[test]
+    fn the_microphone_can_be_louder() {
+        let one = sound_args(&[("Microphone", 250)]).join(" ");
+        assert!(one.contains("[1:a]volume=250/100,alimiter=level=0:latency=1[own1] -map [own1]"));
+
+        // Both its own track and the one with everything get louder. The PC stays the same.
+        let two = sound_args(&[("PC sound", 100), ("Microphone", 250)]).join(" ");
+        assert!(two.contains("[2:a]volume=250/100"));
+        assert!(two.contains("asplit[own2][mix2];[1:a][mix2]amix=inputs=2"));
+        assert!(two.contains("-map 1:a -metadata:s:a:1 handler_name=PC sound"));
+        assert!(two.contains("-map [own2] -metadata:s:a:2 handler_name=Microphone"));
     }
 
     #[test]

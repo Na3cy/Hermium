@@ -1,9 +1,10 @@
-//! Recording what you hear: the sound your PC plays.
+//! Recording sound: what your PC plays, and your microphone.
 //!
 //! How it works (the simple version):
 //! - FFmpeg can't record the PC's own sound on Windows, so Hermium asks Windows for a copy
 //!   of it ("loopback"). This never touches the game, so it is safe with anti-cheat.
-//! - The sound goes into one file that works like a loop of tape: the newest seconds are
+//! - The microphone works the same way, next to it. It is only opened if you chose one.
+//! - Each sound goes into its own file that works like a loop of tape: the newest seconds are
 //!   recorded over the oldest, so it never grows, and almost nothing is kept in RAM.
 //! - Windows says exactly when every bit of sound was played. Each bit is put in the place in
 //!   the file that belongs to that moment, so sound and video stay together, also when nothing
@@ -14,6 +15,7 @@
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
+use crate::log;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -21,15 +23,18 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
+use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+use windows::Win32::Foundation::{E_ACCESSDENIED, ERROR_NOT_FOUND};
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_E_DEVICE_IN_USE,
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_LOOPBACK,
-    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient, IAudioClient, IMMDevice,
-    IMMDeviceEnumerator, MMDeviceEnumerator, WAVE_FORMAT_PCM, WAVEFORMATEX, eConsole, eRender,
+    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE, IAudioCaptureClient,
+    IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, WAVE_FORMAT_PCM,
+    WAVEFORMATEX, eCapture, eConsole, eRender,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-    CoUninitialize,
+    CoUninitialize, STGM_READ,
 };
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
@@ -67,16 +72,66 @@ pub enum SoundError {
     /// Some programs (Voicemeeter, for example) can keep a headset or speaker for themselves.
     #[error("another program is using this sound output")]
     OutputTaken,
+    #[error("there is no headset or speaker")]
+    NoOutput,
+    #[error("another program is using the microphone")]
+    MicrophoneTaken,
+    #[error("there is no microphone")]
+    NoMicrophone,
+    #[error("{0} is not connected")]
+    NotConnected(String),
+    #[error(
+        "Windows doesn't let Hermium use the microphone. Allow it in the Windows settings, \
+         under Privacy & security, Microphone"
+    )]
+    MicrophoneBlocked,
+    #[error("the microphone doesn't work: {0}")]
+    Microphone(#[source] windows::core::Error),
     #[error("Windows did not give access to the PC's sound: {0}")]
-    Windows(#[source] windows::core::Error),
+    Windows(#[from] windows::core::Error),
 }
 
-impl From<windows::core::Error> for SoundError {
-    fn from(error: windows::core::Error) -> SoundError {
-        if error.code() == AUDCLNT_E_DEVICE_IN_USE {
-            SoundError::OutputTaken
-        } else {
-            SoundError::Windows(error)
+impl SoundError {
+    /// Replaces Windows' own text, which is hard to understand, for the problems we know.
+    fn explain(self, source: &Source) -> SoundError {
+        let SoundError::Windows(error) = self else {
+            return self;
+        };
+        let code = error.code();
+        let (taken, missing) = (
+            code == AUDCLNT_E_DEVICE_IN_USE,
+            code == ERROR_NOT_FOUND.to_hresult(),
+        );
+        match source {
+            Source::Pc if taken => SoundError::OutputTaken,
+            Source::Pc if missing => SoundError::NoOutput,
+            Source::Pc => SoundError::Windows(error),
+            Source::Microphone(_) if taken => SoundError::MicrophoneTaken,
+            Source::Microphone(_) if missing => SoundError::NoMicrophone,
+            Source::Microphone(_) if code == E_ACCESSDENIED => SoundError::MicrophoneBlocked,
+            Source::Microphone(_) => SoundError::Microphone(error),
+        }
+    }
+}
+
+/// The `microphone` setting for "whichever microphone Windows uses".
+pub const DEFAULT_MICROPHONE: &str = "default";
+
+/// What to record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// Everything you hear.
+    Pc,
+    /// The microphone with this name, or [`DEFAULT_MICROPHONE`].
+    Microphone(String),
+}
+
+impl Source {
+    /// The file it is recorded into.
+    fn file_name(&self) -> &'static str {
+        match self {
+            Source::Pc => "sound.pcm",
+            Source::Microphone(_) => "microphone.pcm",
         }
     }
 }
@@ -121,9 +176,10 @@ impl Moment {
     }
 }
 
-/// The PC's sound, being recorded in the background. Stops when this goes out of use.
+/// One sound, being recorded in the background. Stops when this goes out of use.
 #[derive(Debug)]
 pub struct Sound {
+    source: Source,
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
     path: PathBuf,
@@ -147,8 +203,8 @@ struct Shared {
 
 impl Sound {
     /// Starts recording into a file in `folder`, which keeps enough for a clip of `clip_seconds`.
-    pub fn start(folder: &Path, clip_seconds: u32) -> Result<Sound, SoundError> {
-        let path = folder.join("sound.pcm");
+    pub fn start(folder: &Path, source: Source, clip_seconds: u32) -> Result<Sound, SoundError> {
+        let path = folder.join(source.file_name());
         let size = i64::from(clip_seconds + SPARE_SECONDS) * i64::from(RATE);
         let shared = Arc::new(Shared {
             start: Moment::now(),
@@ -158,16 +214,34 @@ impl Sound {
         });
         let mut tape = Tape::new(File::create(&path)?, size);
         let thread = std::thread::spawn({
-            let shared = shared.clone();
-            move || record(&shared, &mut tape)
+            let (shared, source) = (shared.clone(), source.clone());
+            move || record(&source, &shared, &mut tape)
         });
         Ok(Sound {
+            source,
             shared,
             thread: Some(thread),
             path,
             size,
             stopped: None,
         })
+    }
+
+    /// What its track in a clip is called.
+    pub fn track_name(&self) -> &'static str {
+        match self.source {
+            Source::Pc => "PC sound",
+            Source::Microphone(_) => "Microphone",
+        }
+    }
+
+    pub fn is_microphone(&self) -> bool {
+        matches!(self.source, Source::Microphone(_))
+    }
+
+    /// A good name for the file with the part that belongs in a clip.
+    pub fn clip_file_name(&self) -> String {
+        format!("clip-{}", self.source.file_name())
     }
 
     /// Stops recording. What was recorded can still be saved.
@@ -328,17 +402,17 @@ fn byte_count(samples: i64) -> usize {
 
 /// Records until it is told to stop. If the sound device is gone (a headset was unplugged),
 /// it keeps trying, and the missing part becomes silence.
-fn record(shared: &Shared, tape: &mut Tape<File>) {
+fn record(source: &Source, shared: &Shared, tape: &mut Tape<File>) {
     // SAFETY: prepares this thread for talking to Windows' sound system. It is undone below,
     // after everything that uses it is gone.
     let ready = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
     while !shared.stop.load(Ordering::Relaxed) {
-        let result = Device::open().and_then(|device| {
+        let result = Device::open(source).and_then(|device| {
             shared.set_problem(None);
             device.record(shared, tape)
         });
         if let Err(error) = result {
-            shared.set_problem(Some(error.to_string()));
+            shared.set_problem(Some(error.explain(source).to_string()));
             // Wait half a second before trying again, but stay quick to stop.
             for _ in 0..10 {
                 if !shared.stop.load(Ordering::Relaxed) {
@@ -360,7 +434,9 @@ impl Shared {
         if let Some(problem) = &problem
             && current.is_none()
         {
-            eprintln!("Hermium: warning: no sound right now ({problem}). Trying again.");
+            log::problem(&format!(
+                "warning: some sound is missing right now ({problem}). Trying again."
+            ));
         }
         *current = problem;
     }
@@ -373,8 +449,9 @@ impl Shared {
     }
 }
 
-/// The headset or speaker whose sound is being recorded.
+/// The headset, speaker or microphone whose sound is being recorded.
 struct Device {
+    source: Source,
     list: IMMDeviceEnumerator,
     id: String,
     client: IAudioClient,
@@ -382,8 +459,8 @@ struct Device {
 }
 
 impl Device {
-    /// Opens the device Windows plays sound on right now.
-    fn open() -> Result<Device, SoundError> {
+    /// Opens the microphone you chose, or the device Windows plays sound on right now.
+    fn open(source: &Source) -> Result<Device, SoundError> {
         let format = WAVEFORMATEX {
             wFormatTag: u16::try_from(WAVE_FORMAT_PCM).unwrap_or(1),
             nChannels: CHANNELS,
@@ -393,16 +470,18 @@ impl Device {
             wBitsPerSample: 16,
             cbSize: 0,
         };
-        // LOOPBACK: a copy of what is played. The other two: let Windows convert it to `format`.
-        let flags = AUDCLNT_STREAMFLAGS_LOOPBACK
-            | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
-            | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        // Let Windows convert it to `format`.
+        let mut flags =
+            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        if *source == Source::Pc {
+            flags |= AUDCLNT_STREAMFLAGS_LOOPBACK; // a copy of what is played
+        }
         let one_second = 10_000_000; // in units of 100 nanoseconds
         // SAFETY: this thread was prepared in `record`, and `format` lives until the calls return.
         unsafe {
             let list: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-            let device = list.GetDefaultAudioEndpoint(eRender, eConsole)?;
+            let device = find(&list, source)?;
             let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
             client.Initialize(
                 AUDCLNT_SHAREMODE_SHARED,
@@ -415,6 +494,7 @@ impl Device {
             let sound = client.GetService()?;
             client.Start()?;
             Ok(Device {
+                source: source.clone(),
                 id: device_id(&device)?,
                 list,
                 client,
@@ -423,7 +503,7 @@ impl Device {
         }
     }
 
-    /// Records until told to stop, or until Windows plays sound on another device.
+    /// Records until told to stop, or until Windows switches to another device.
     fn record(&self, shared: &Shared, tape: &mut Tape<File>) -> Result<(), SoundError> {
         let mut last_check = Instant::now();
         while !shared.stop.load(Ordering::Relaxed) {
@@ -432,9 +512,7 @@ impl Device {
             shared.fill(tape)?;
             if last_check.elapsed() >= DEVICE_CHECK {
                 last_check = Instant::now();
-                // SAFETY: only asks Windows which device is in use now.
-                let now = unsafe { self.list.GetDefaultAudioEndpoint(eRender, eConsole) }?;
-                if device_id(&now)? != self.id {
+                if device_id(&find(&self.list, &self.source)?)? != self.id {
                     break; // `record` above opens the new one
                 }
             }
@@ -483,6 +561,66 @@ impl Drop for Device {
     fn drop(&mut self) {
         // SAFETY: `client` is valid. If it can't stop because the device is gone, it already did.
         let _ = unsafe { self.client.Stop() };
+    }
+}
+
+/// The device to record `source` from right now.
+fn find(list: &IMMDeviceEnumerator, source: &Source) -> Result<IMMDevice, SoundError> {
+    // SAFETY: only asks Windows which device is in use now.
+    let default = |kind| unsafe { list.GetDefaultAudioEndpoint(kind, eConsole) };
+    match source {
+        Source::Pc => Ok(default(eRender)?),
+        Source::Microphone(name) if name == DEFAULT_MICROPHONE => Ok(default(eCapture)?),
+        Source::Microphone(wanted) => connected(list)?
+            .into_iter()
+            .find(|(name, _)| name == wanted)
+            .map(|(_, device)| device)
+            .ok_or_else(|| SoundError::NotConnected(wanted.clone())),
+    }
+}
+
+/// Every connected microphone, with its name.
+fn connected(list: &IMMDeviceEnumerator) -> Result<Vec<(String, IMMDevice)>, SoundError> {
+    // SAFETY: only reads which microphones there are, and what they are called.
+    unsafe {
+        let devices = list.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+        let mut found = Vec::new();
+        for number in 0..devices.GetCount()? {
+            let device = devices.Item(number)?;
+            let details = device.OpenPropertyStore(STGM_READ)?;
+            let name = details.GetValue(&PKEY_Device_FriendlyName)?;
+            found.push((name.to_string(), device));
+        }
+        Ok(found)
+    }
+}
+
+/// The names of the connected microphones, to choose from. This does not turn any of them on.
+pub fn microphones() -> Vec<String> {
+    let names = || {
+        // SAFETY: prepares this thread for talking to Windows' sound system. The thread ends
+        // right after, and only then is it undone, so nothing uses it anymore.
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+            let list: windows::core::Result<IMMDeviceEnumerator> =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL);
+            let names = list.map_err(SoundError::from).and_then(|list| {
+                let found = connected(&list)?;
+                Ok(found.into_iter().map(|(name, _)| name).collect::<Vec<_>>())
+            });
+            CoUninitialize();
+            names
+        }
+    };
+    // On its own thread, because the settings window needs its thread prepared differently.
+    let names = std::thread::spawn(names).join();
+    match names {
+        Ok(Ok(names)) => names,
+        Ok(Err(error)) => {
+            log::problem(&format!("warning: could not list the microphones: {error}"));
+            Vec::new()
+        }
+        Err(_) => Vec::new(), // it crashed, which was already reported
     }
 }
 
@@ -578,14 +716,28 @@ mod tests {
     }
 
     #[test]
-    fn an_output_that_is_taken_has_its_own_message() {
-        let message = |code| SoundError::from(windows::core::Error::from_hresult(code)).to_string();
+    fn known_problems_have_their_own_message() {
+        let message = |source: &Source, code| {
+            SoundError::from(windows::core::Error::from_hresult(code))
+                .explain(source)
+                .to_string()
+        };
+        let microphone = Source::Microphone(DEFAULT_MICROPHONE.to_string());
+        let gone = ERROR_NOT_FOUND.to_hresult();
         assert_eq!(
-            message(AUDCLNT_E_DEVICE_IN_USE),
+            message(&Source::Pc, AUDCLNT_E_DEVICE_IN_USE),
             "another program is using this sound output"
         );
-        let other = message(windows::Win32::Media::Audio::AUDCLNT_E_DEVICE_INVALIDATED);
-        assert!(other.starts_with("Windows did not give access"));
+        assert_eq!(
+            message(&microphone, AUDCLNT_E_DEVICE_IN_USE),
+            "another program is using the microphone"
+        );
+        assert_eq!(message(&microphone, gone), "there is no microphone");
+        assert!(message(&microphone, E_ACCESSDENIED).contains("Privacy & security"));
+        // Anything else keeps the text from Windows.
+        let other = windows::Win32::Media::Audio::AUDCLNT_E_DEVICE_INVALIDATED;
+        assert!(message(&Source::Pc, other).starts_with("Windows did not give access"));
+        assert!(message(&microphone, other).starts_with("the microphone doesn't work"));
     }
 
     #[test]

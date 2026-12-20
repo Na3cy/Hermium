@@ -5,9 +5,9 @@
 //! It reads settings.json, lets you change it, and writes it back when you press Save.
 
 use crate::folder_picker::{self, Choice};
-use crate::settings::{Codec, FrameRateMode, QualityPreset, Resolution, Settings};
-use crate::{log, shell, window};
-use eframe::egui::{self, Button, ComboBox, DragValue, Grid, ScrollArea, TextEdit, Ui};
+use crate::settings::{Codec, FrameRateMode, MAX_VOLUME, QualityPreset, Resolution, Settings};
+use crate::{log, shell, sound, window};
+use eframe::egui::{self, Button, ComboBox, DragValue, Grid, ScrollArea, Slider, TextEdit, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -17,7 +17,8 @@ const CLIP_LENGTHS: [(u32, &str); 4] = [(15, "15 s"), (30, "30 s"), (60, "1 min"
 /// Opens the window and waits until it is closed.
 pub fn run() -> Result<(), String> {
     let mut window = SettingsWindow::load();
-    window::run("Hermium settings", [500.0, 680.0], move |ui| {
+    window.microphones = sound::microphones();
+    window::run("Hermium settings", [500.0, 710.0], move |ui| {
         window.show(ui);
     })
 }
@@ -31,6 +32,8 @@ struct SettingsWindow {
     output_folder: String,
     /// Brings the chosen folder, while the window for choosing one is open.
     choosing: Option<Receiver<Choice>>,
+    /// The names of the connected microphones.
+    microphones: Vec<String>,
     /// True if settings.json could not be read, so saving would lose what is in it.
     broken: bool,
     /// What to tell the person, next to the Save button.
@@ -61,6 +64,7 @@ impl SettingsWindow {
             output_folder: settings.output_folder.display().to_string(),
             choosing: None,
             settings,
+            microphones: Vec::new(),
             broken: false,
             message,
         }
@@ -79,11 +83,7 @@ impl SettingsWindow {
                 self.video(ui);
                 ui.separator();
                 ui.heading("Sound");
-                let sound = &mut self.settings.game_sound;
-                ui.checkbox(
-                    sound,
-                    "Record the PC's sound (the game and all else you hear)",
-                );
+                self.sound(ui);
                 ui.separator();
                 ui.heading("Games");
                 self.games(ui);
@@ -268,6 +268,62 @@ impl SettingsWindow {
         ui.checkbox(&mut settings.show_cursor, "Show the mouse pointer");
     }
 
+    fn sound(&mut self, ui: &mut Ui) {
+        ui.checkbox(
+            &mut self.settings.game_sound,
+            "Record the PC's sound (the game and all else you hear)",
+        );
+        let volume = &mut self.settings.microphone_volume;
+        let chosen = &mut self.settings.microphone;
+        // The chosen one stays in the list when it is not connected.
+        let special = ["", sound::DEFAULT_MICROPHONE];
+        let gone = !special.contains(&chosen.as_str()) && !self.microphones.contains(chosen);
+        let names = gone.then(|| chosen.clone());
+        let names = names.iter().chain(&self.microphones).map(String::as_str);
+        let options: Vec<String> = special
+            .into_iter()
+            .chain(names)
+            .map(ToString::to_string)
+            .collect();
+        let text = |name: &str| match name {
+            "" => "Off".to_string(),
+            sound::DEFAULT_MICROPHONE => "The one Windows uses".to_string(),
+            name if gone && name == options[2] => format!("{name} (not connected)"),
+            name => name.to_string(),
+        };
+        Grid::new("sound").num_columns(2).show(ui, |ui| {
+            let label = ui.label("Microphone").id;
+            ComboBox::from_id_salt("microphone")
+                .width(260.0)
+                .selected_text(text(chosen))
+                .truncate()
+                .show_ui(ui, |ui| {
+                    for option in &options {
+                        ui.selectable_value(chosen, option.clone(), text(option));
+                    }
+                })
+                .response
+                .labelled_by(label)
+                .on_hover_text(
+                    "Your voice gets its own track. With some Bluetooth headsets, \
+                     everything sounds worse while the microphone is on.",
+                );
+            ui.end_row();
+
+            let label = ui.label("Microphone volume").id;
+            // Without a microphone there is nothing to make louder.
+            ui.add_enabled_ui(!chosen.is_empty(), |ui| {
+                ui.spacing_mut().slider_width = 200.0;
+                let volume = Slider::new(volume, 0..=MAX_VOLUME).suffix("%");
+                ui.add(volume).labelled_by(label).on_hover_text(
+                    "Make it higher if the game drowns out your voice. After you press Save, \
+                     the next clip uses it.",
+                );
+            });
+            ui.end_row();
+        });
+    }
+
     fn games(&mut self, ui: &mut Ui) {
         ui.checkbox(
             &mut self.settings.game_detection,
@@ -412,6 +468,8 @@ mod tests {
             let settings = Settings {
                 quality_preset: preset,
                 extra_games: vec!["A.exe".to_string()],
+                microphone: "Not connected".to_string(),
+                microphone_volume: 123,
                 ..Settings::default()
             };
             let mut window = SettingsWindow::new(settings.clone(), String::new());

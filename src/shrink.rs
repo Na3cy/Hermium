@@ -157,7 +157,8 @@ fn shrink_args(clip: &Path, bitrate: u64, output: &Path) -> Vec<String> {
         ]
         .map(String::from),
     );
-    args.extend(["-c:a", "aac", "-b:a"].map(String::from));
+    // Only the first sound track, which has everything. The ? is for clips without sound.
+    args.extend(["-map", "0:v:0", "-map", "0:a:0?", "-c:a", "aac", "-b:a"].map(String::from));
     args.push(format!("{SOUND_BITRATE}k"));
     args.push(output.display().to_string());
     args
@@ -244,6 +245,7 @@ mod tests {
         assert!(args(1000).contains("fps=min(30\\,source_fps)"));
         assert!(!args(2000).contains("fps="));
         assert!(args(2000).contains("-b:v 2000k -maxrate 3000k -bufsize 4000k"));
+        assert!(args(2000).contains("-map 0:v:0 -map 0:a:0?"));
         assert!(args(2000).ends_with("b.mp4"));
     }
 

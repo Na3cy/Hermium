@@ -9,6 +9,9 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Record your microphone, on its own track. It is off until you choose one, in the settings window or with
+  `microphone`. The first track has everything together, because Discord and most players only play that one.
+  Make your voice louder or softer with the slider in the settings window, or with `microphone_volume`.
 - Storage limit (`storage_limit_gb`, off by default): when you save a clip and all clips together are over
   it, the oldest ones are deleted for good. Clips you renamed don't count and always stay.
 - Log file for bug reports: `%LOCALAPPDATA%\Hermium\hermium.log` says what Hermium did and what went wrong.
