@@ -40,8 +40,8 @@ If Windows says running scripts is disabled on this system, run it like this ins
 `powershell -ExecutionPolicy Bypass -File .\installer\build.ps1`
 
 The script builds `hermium.exe`, downloads the LGPL FFmpeg build and checks that it has
-no GPL or non-free parts and supports screen capture (`gfxcapture`) and NVIDIA encoding
-(`h264_nvenc`). It then downloads the matching FFmpeg source code and compiles the
+no GPL or non-free parts and supports screen capture (`gfxcapture`), NVIDIA encoding
+(`h264_nvenc`) and the encoder of Windows (`h264_mf`). It then downloads the matching FFmpeg source code and compiles the
 installer. The result is in `installer\Output\hermium-<version>-setup.exe`.
 
 Downloads are kept in `installer\build`, so a second build is fast. The FFmpeg zip's

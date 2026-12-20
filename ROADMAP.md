@@ -44,7 +44,7 @@ Version 1 is done when:
 
 ### Phase 2: Fallback for PCs without a supported encoder (medium)
 
-- [ ] CPU encoding as a fallback: H.264 only, using the encoder that comes with Windows, limited to 720p60 or 1080p30. If H.265 or AV1 is chosen, Hermium switches to H.264 and says so. Windows N editions need Microsoft's Media Feature Pack for this.
+- [x] CPU encoding as a fallback: H.264 only, using the encoder that comes with Windows, limited to 720p60 or 1080p30. If H.265 or AV1 is chosen, Hermium switches to H.264 and says so. Windows N editions need Microsoft's Media Feature Pack for this.
 
 ### Phase 3: App feel (medium)
 

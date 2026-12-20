@@ -97,6 +97,15 @@ impl Codec {
         }
     }
 
+    /// How people write it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Codec::H264 => "H.264",
+            Codec::H265 => "H.265",
+            Codec::Av1 => "AV1",
+        }
+    }
+
     /// The label to put on the video inside an MP4, if the default one is a problem.
     /// Apple players only accept H.265 labelled "hvc1", not FFmpeg's default "hev1".
     pub fn mp4_tag(self) -> Option<&'static str> {

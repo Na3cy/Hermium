@@ -9,17 +9,24 @@
 //!   is copied, not re-made ("re-encoded"), so saving takes a fraction of a second.
 //!
 //! FFmpeg captures with Windows Graphics Capture (no injection into games, safe
-//! with anti-cheat) and makes the video on the NVIDIA chip (NVENC).
+//! with anti-cheat) and makes the video on the NVIDIA chip (NVENC), or on the processor if there
+//! is none (see `encoder.rs`).
 
+use crate::encoder::{Encoder, NO_ENCODER};
+use crate::memory;
 use crate::settings::{FrameRateMode, Settings};
 use crate::sound::{self, Moment, Sound};
 use std::path::{Path, PathBuf};
 use std::process::Child;
+use std::time::Duration;
 
 /// Length of one piece of video, in seconds.
 const SEGMENT_SECONDS: u32 = 2;
 /// File FFmpeg keeps up to date with the names of the finished pieces, oldest first.
 const SEGMENT_LIST: &str = "segments.txt";
+/// The most memory FFmpeg gets when the processor makes the video, in megabytes. The encoder of
+/// Windows fills up to 450 MB, but hardly uses most of it.
+const PROCESSOR_MEMORY_MB: usize = 75;
 
 /// What can go wrong with the replay buffer.
 #[derive(Debug, thiserror::Error)]
@@ -39,6 +46,8 @@ pub enum ReplayError {
     Job(#[from] crate::job::JobError),
     #[error(transparent)]
     Sound(#[from] sound::SoundError),
+    #[error("{NO_ENCODER}")]
+    NoEncoder,
     #[error("nothing is recorded yet. Wait a few seconds and try again")]
     NothingRecorded,
     #[error("saving the clip failed ({0})")]
@@ -53,8 +62,16 @@ pub fn buffer_folder() -> PathBuf {
         .join("buffer")
 }
 
-/// Empties the buffer folder and starts FFmpeg recording into it, in the background.
-pub fn start(settings: &Settings, folder: &Path) -> Result<Child, ReplayError> {
+/// Finds out what can make the video on this PC, and the settings that fit it.
+pub fn find_encoder(settings: &Settings) -> Result<(Encoder, Settings), ReplayError> {
+    let found = Encoder::find(settings.codec).map_err(start_error)?;
+    let (encoder, codec) = found.ok_or(ReplayError::NoEncoder)?;
+    Ok((encoder, encoder.fit(codec, settings)))
+}
+
+/// Empties the buffer folder and starts FFmpeg recording into it, in the background. `encoder`
+/// and `settings` come from `find_encoder`.
+pub fn start(settings: &Settings, encoder: Encoder, folder: &Path) -> Result<Child, ReplayError> {
     let io_error = |source| ReplayError::Io {
         path: folder.to_path_buf(),
         source,
@@ -70,11 +87,14 @@ pub fn start(settings: &Settings, folder: &Path) -> Result<Child, ReplayError> {
         ..settings.clone()
     };
     let ffmpeg = crate::ffmpeg::command()
-        .args(buffer_args(&screen))
+        .args(buffer_args(&screen, encoder))
         .current_dir(folder) // FFmpeg writes the pieces here
         .spawn()
         .map_err(start_error)?;
     crate::job::stop_with_hermium(&ffmpeg)?;
+    if encoder == Encoder::Processor {
+        memory::limit(&ffmpeg, PROCESSOR_MEMORY_MB); // only after the line above, which would undo it
+    }
     Ok(ffmpeg)
 }
 
@@ -101,7 +121,7 @@ fn loop_size(clip_seconds: u32) -> u32 {
 
 /// The instructions for FFmpeg's nonstop recording. Kept separate so tests can check it.
 /// `settings.monitor` goes to FFmpeg as it is, so `start` changes it to FFmpeg's number first.
-pub fn buffer_args(settings: &Settings) -> Vec<String> {
+pub fn buffer_args(settings: &Settings, encoder: Encoder) -> Vec<String> {
     let pieces = pieces_per_clip(settings.clip_seconds);
     let video = settings.video();
     // Shrinking the picture happens on the graphics card, inside Windows Graphics Capture.
@@ -111,8 +131,17 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
         .map_or_else(String::new, |(width, height)| {
             format!(":width={width}:height={height}:resize_mode=scale_aspect")
         });
+    // The processor needs the pictures in normal memory, in the kind of colors that video uses.
+    // Without the labels at the end, players would show slightly wrong colors.
+    let for_encoder = match encoder {
+        Encoder::Nvidia => "",
+        Encoder::Processor => {
+            ",hwdownload,format=bgra,scale=out_color_matrix=bt709:out_range=tv,format=nv12,\
+             setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+        }
+    };
     let source = format!(
-        "gfxcapture=monitor_idx={}:max_framerate={}:capture_cursor={}{size}",
+        "gfxcapture=monitor_idx={}:max_framerate={}:capture_cursor={}{size}{for_encoder}",
         settings.monitor, video.fps, settings.show_cursor
     );
     let segment_seconds = SEGMENT_SECONDS.to_string();
@@ -139,16 +168,17 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
         "-hide_banner",
         "-loglevel",
         "error", // only show real problems
+        "-filter_threads",
+        "1", // more of them would only cost memory
         "-filter_complex",
         &source, // the video source: Windows Graphics Capture
     ];
+    let mut make_video = encoder.args(settings.codec, "p4");
+    if encoder == Encoder::Nvidia {
+        // Make every keyframe below one that a clip can start with.
+        make_video.extend(["-forced-idr", "1"].map(String::from));
+    }
     let rest = [
-        "-c:v",
-        settings.codec.nvidia_encoder(), // make the video on the NVIDIA chip, in the chosen format
-        "-preset",
-        "p4",
-        "-rc",
-        "vbr", // variable bitrate: more data for busy scenes, less for calm ones
         "-b:v",
         &bitrate,
         "-maxrate",
@@ -159,18 +189,6 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
         // Done by time (every 2 seconds), so it also works with a variable frame rate.
         "-force_key_frames",
         &keyframe_rule,
-        "-forced-idr",
-        "1",
-        // Low memory: no looking ahead, no reordered frames, and only 2 frames
-        // waiting for the video chip. This cuts FFmpeg's RAM use by about two thirds.
-        "-rc-lookahead",
-        "0",
-        "-bf",
-        "0",
-        "-delay",
-        "0",
-        "-surfaces",
-        "2",
         "-f",
         "segment", // cut the video into pieces
         "-segment_time",
@@ -194,30 +212,29 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
         "seg%04d.mkv",
     ];
 
-    start
-        .iter()
-        .chain(frame_timing)
-        .chain(rest.iter())
-        .map(ToString::to_string)
-        .collect()
+    let text = |args: &[&str]| args.iter().map(ToString::to_string).collect::<Vec<_>>();
+    [text(&start), text(frame_timing), make_video, text(&rest)].concat()
 }
 
 /// When the first picture was recorded, according to the newest finished piece: the moment it
 /// was finished minus where it ends. Being late by some milliseconds is normal, and after a still
 /// moment it can be much more, so the earliest answer during a recording is the best one.
-pub fn recording_start(folder: &Path) -> Option<Moment> {
+/// `delay` is how long the encoder keeps a picture to itself.
+pub fn recording_start(folder: &Path, delay: Duration) -> Option<Moment> {
     let path = folder.join(SEGMENT_LIST);
     let newest = parse_piece_list(&std::fs::read_to_string(&path).ok()?).pop()?;
     let finished = std::fs::metadata(&path).and_then(|f| f.modified()).ok()?;
-    Some(Moment::from_system_time(finished).plus_seconds(-newest.end))
+    let age = newest.end + delay.as_secs_f64();
+    Some(Moment::from_system_time(finished).plus_seconds(-age))
 }
 
 /// Glues the newest pieces into `output`, with the `sounds` that belong to them if there are any.
-/// `microphone_volume` is in percent. `start` is the moment the first picture was recorded.
-/// Takes about a second.
+/// `settings` and `encoder` are what they were recorded with. `microphone_volume` is in percent.
+/// `start` is the moment the first picture was recorded. Takes about a second.
 pub fn save_clip(
     folder: &Path,
     settings: &Settings,
+    encoder: Encoder,
     sounds: &[Sound],
     microphone_volume: u32,
     start: Option<Moment>,
@@ -228,6 +245,11 @@ pub fn save_clip(
         path: folder.to_path_buf(),
         source,
     };
+    // When the recording started and ended, if there is sound.
+    let times = start.zip(sounds.iter().map(Sound::end).min());
+    // Then wait until the last pictures before that moment are on disk too.
+    let delay = encoder.delay(settings.video().fps);
+    std::thread::sleep(delay * 5 / 4); // a bit longer, for writing them
     let list = match std::fs::read_to_string(folder.join(SEGMENT_LIST)) {
         Ok(list) => list,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -236,9 +258,9 @@ pub fn save_clip(
         Err(e) => return Err(io_error(e)),
     };
     let finished = parse_piece_list(&list);
-    let mut pieces = newest_pieces(&finished, pieces_per_clip(clip_seconds));
-    // When the recording started and ended, if there is sound.
-    let times = start.zip(sounds.iter().map(Sound::end).min());
+    // While waiting, a new piece may have started. Then the clip needs one more from before.
+    let count = pieces_per_clip(clip_seconds) + u32::from(!delay.is_zero());
+    let mut pieces = newest_pieces(&finished, count);
     if let Some((start, end)) = times {
         let first = end.plus_seconds(-f64::from(clip_seconds));
         pieces = recent_pieces(pieces, |piece| start.plus_seconds(piece.end) >= first);
@@ -534,7 +556,7 @@ mod tests {
 
     #[test]
     fn recorder_writes_frames_right_away() {
-        let args = buffer_args(&Settings::default());
+        let args = buffer_args(&Settings::default(), Encoder::Nvidia);
         assert!(args.windows(2).any(
             |pair| pair[0] == "-segment_format_options" && pair[1].contains("flush_packets=1")
         ));
@@ -548,19 +570,19 @@ mod tests {
             frame_rate_mode: FrameRateMode::Variable,
             ..Settings::default()
         };
-        let args = buffer_args(&settings);
+        let args = buffer_args(&settings, Encoder::Nvidia);
         assert!(args.iter().any(|a| a.contains("capture_cursor=false")));
         assert!(args.windows(2).any(|pair| pair == ["-fps_mode", "vfr"]));
         assert!(!args.iter().any(|a| a == "-r"));
 
-        let args = buffer_args(&Settings::default());
+        let args = buffer_args(&Settings::default(), Encoder::Nvidia);
         assert!(args.windows(2).any(|pair| pair == ["-fps_mode", "cfr"]));
         assert!(args.windows(2).any(|pair| pair == ["-r", "60"]));
     }
 
     #[test]
     fn presets_set_size_and_bitrate() {
-        let args = buffer_args(&Settings::default()); // the "standard" preset
+        let args = buffer_args(&Settings::default(), Encoder::Nvidia); // the "standard" preset
         let has = |a: &str, b: &str| args.windows(2).any(|pair| pair == [a, b]);
         assert!(args.iter().any(|a| a.contains(":width=1920:height=1080:")));
         assert!(has("-b:v", "12M"));
@@ -570,7 +592,7 @@ mod tests {
             quality_preset: QualityPreset::High,
             ..Settings::default()
         };
-        let args = buffer_args(&high);
+        let args = buffer_args(&high, Encoder::Nvidia);
         assert!(!args.iter().any(|a| a.contains(":width="))); // native size
         assert!(args.windows(2).any(|pair| pair == ["-b:v", "30M"]));
     }
@@ -586,7 +608,7 @@ mod tests {
             monitor: 1,
             ..Settings::default()
         };
-        let args = buffer_args(&settings);
+        let args = buffer_args(&settings, Encoder::Nvidia);
         let has = |a: &str, b: &str| args.windows(2).any(|pair| pair == [a, b]);
 
         assert!(has(

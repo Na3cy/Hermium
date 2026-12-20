@@ -6,7 +6,10 @@
 //!
 //! The graphics card reads the clip (through Direct3D) and makes the new video, and FFmpeg gets a
 //! limit on its memory. So shrinking while a game is being recorded stays under Hermium's limit.
+//! Without an NVIDIA graphics card, the processor does both. That takes longer.
 
+use crate::encoder::{Encoder, NO_ENCODER, SMALLEST};
+use crate::settings::Codec;
 use crate::{clips, ffmpeg, job, memory};
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
@@ -21,6 +24,8 @@ const TRIES: u32 = 3;
 /// The most memory FFmpeg gets, in megabytes. Without a limit, the graphics driver fills up to
 /// 170 MB at the start (above all for trimmed clips) and keeps it, but it only needs it once.
 const MEMORY_MB: usize = 80;
+/// The same when the processor does it. Less, because recording needs more then.
+const PROCESSOR_MEMORY_MB: usize = 55;
 
 /// What can go wrong while shrinking a clip.
 #[derive(Debug, thiserror::Error)]
@@ -37,6 +42,8 @@ pub enum ShrinkError {
     TooLong(u32),
     #[error(transparent)]
     Job(#[from] job::JobError),
+    #[error("{NO_ENCODER}")]
+    NoEncoder,
     #[error("FFmpeg stopped with an error ({0})")]
     Failed(ExitStatus),
 }
@@ -65,15 +72,28 @@ pub fn shrink(clip: &Path, limit_mb: u32) -> Result<Shrunk, ShrinkError> {
     let length = length(clip)?;
     let mut bitrate = fitting_bitrate(limit, length);
     let output = small_name(clip);
+    let found = Encoder::find(Codec::H264).map_err(ShrinkError::Start)?;
+    let (encoder, _) = found.ok_or(ShrinkError::NoEncoder)?;
 
-    for _ in 0..TRIES {
-        if bitrate < WORST_BITRATE {
-            break;
-        }
-        run(&shrink_args(clip, bitrate, &output)).inspect_err(|_| remove(&output))?;
+    if bitrate < WORST_BITRATE {
+        return Err(ShrinkError::TooLong(limit_mb));
+    }
+    for attempt in 1..=TRIES {
+        let too_low = bitrate < WORST_BITRATE || attempt == TRIES;
+        let aim = match encoder {
+            // The encoder of Windows often misses a low bitrate, but it has another way.
+            Encoder::Processor if too_low => None,
+            _ if bitrate < WORST_BITRATE => break,
+            _ => Some(bitrate),
+        };
+        let args = shrink_args(clip, aim, &output, encoder);
+        run(&args, encoder).inspect_err(|_| remove(&output))?;
         let size = size(&output)?;
         if size <= limit {
             return Ok(Shrunk::Made(output));
+        }
+        if aim.is_none() {
+            break; // it doesn't get any smaller
         }
         // FFmpeg only aims for the bitrate. Lower it by as much as the file is too big.
         bitrate = bitrate * limit / size * 95 / 100;
@@ -90,30 +110,31 @@ fn fitting_bitrate(limit: u64, length: Duration) -> u64 {
     (limit * 8 * 93 / 100 / milliseconds).saturating_sub(SOUND_BITRATE)
 }
 
-/// The instructions for FFmpeg. Kept separate so tests can check them.
-fn shrink_args(clip: &Path, bitrate: u64, output: &Path) -> Vec<String> {
+/// The instructions for FFmpeg. Kept separate so tests can check them. Without a `bitrate`, the
+/// processor makes the video as small as it can.
+fn shrink_args(clip: &Path, bitrate: Option<u64>, output: &Path, encoder: Encoder) -> Vec<String> {
     let mut args: Vec<String> = [
         "-nostdin",
         "-y", // replace an older small version of the same clip
         "-hide_banner",
         "-loglevel",
         "error",
-        // Read the clip on the graphics card. Without this, FFmpeg needs up to 390 MB.
         "-threads",
         "1",
-        "-hwaccel",
-        "d3d11va",
-        "-hwaccel_output_format",
-        "d3d11",
-        "-i",
     ]
     .map(String::from)
     .to_vec();
-    args.push(clip.display().to_string());
+    if encoder == Encoder::Nvidia {
+        // Read the clip on the graphics card. Without this, FFmpeg needs up to 390 MB.
+        let on_the_card = ["-hwaccel", "d3d11va", "-hwaccel_output_format", "d3d11"];
+        args.extend(on_the_card.map(String::from));
+    }
+    args.extend(["-i".to_string(), clip.display().to_string()]);
 
     // With little data per second, a smaller picture looks better than a blocky big one.
-    let height = match bitrate {
-        4000.. => None,
+    let height = match bitrate.unwrap_or(0) {
+        // Without the graphics card, a big picture takes too long.
+        4000.. if encoder == Encoder::Nvidia => None,
         1500.. => Some(720),
         _ => Some(480),
     };
@@ -128,35 +149,27 @@ fn shrink_args(clip: &Path, bitrate: u64, output: &Path) -> Vec<String> {
         } else {
             ""
         };
-        let scale = format!("hwdownload,format=nv12,{fps}scale=-2:min({height}\\,ih)");
+        let scale = match encoder {
+            Encoder::Nvidia => format!("hwdownload,format=nv12,{fps}scale=-2:min({height}\\,ih)"),
+            Encoder::Processor => format!("{fps}scale=-2:min({height}\\,ih),format=nv12"),
+        };
         args.extend(["-filter_threads", "1", "-vf"].map(String::from));
         args.push(scale);
     }
 
-    args.extend(["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr"].map(String::from));
-    for (name, kilobits) in [
-        ("-b:v", bitrate),
-        ("-maxrate", bitrate * 3 / 2),
-        ("-bufsize", bitrate * 2),
-    ] {
-        args.extend([name.to_string(), format!("{kilobits}k")]);
+    args.extend(encoder.args(Codec::H264, "p5"));
+    if let Some(bitrate) = bitrate {
+        for (name, kilobits) in [
+            ("-b:v", bitrate),
+            ("-maxrate", bitrate * 3 / 2),
+            ("-bufsize", bitrate * 2),
+        ] {
+            args.extend([name.to_string(), format!("{kilobits}k")]);
+        }
+    } else {
+        args.extend(SMALLEST.map(String::from)); // replaces the same options from before
     }
-    // The same low-memory settings as the recorder, and an MP4 that starts playing right away.
-    args.extend(
-        [
-            "-rc-lookahead",
-            "0",
-            "-bf",
-            "0",
-            "-delay",
-            "0",
-            "-surfaces",
-            "2",
-            "-movflags",
-            "+faststart",
-        ]
-        .map(String::from),
-    );
+    args.extend(["-movflags", "+faststart"].map(String::from)); // starts playing right away
     // Only the first sound track, which has everything. The ? is for clips without sound.
     args.extend(["-map", "0:v:0", "-map", "0:a:0?", "-c:a", "aac", "-b:a"].map(String::from));
     args.push(format!("{SOUND_BITRATE}k"));
@@ -165,14 +178,18 @@ fn shrink_args(clip: &Path, bitrate: u64, output: &Path) -> Vec<String> {
 }
 
 /// Runs FFmpeg and waits until it is done.
-fn run(args: &[String]) -> Result<(), ShrinkError> {
+fn run(args: &[String], encoder: Encoder) -> Result<(), ShrinkError> {
     let mut ffmpeg = ffmpeg::command()
         .args(args)
         .spawn()
         .map_err(ShrinkError::Start)?;
     // If Hermium closes while this runs, this FFmpeg stops too.
     job::stop_with_hermium(&ffmpeg)?;
-    memory::limit(&ffmpeg, MEMORY_MB); // only after the line above, which would undo it
+    let memory = match encoder {
+        Encoder::Nvidia => MEMORY_MB,
+        Encoder::Processor => PROCESSOR_MEMORY_MB,
+    };
+    memory::limit(&ffmpeg, memory); // only after the line above, which would undo it
     let status = ffmpeg.wait().map_err(ShrinkError::Start)?;
     if status.success() {
         Ok(())
@@ -238,7 +255,10 @@ mod tests {
 
     #[test]
     fn long_clips_get_a_smaller_picture() {
-        let args = |bitrate| shrink_args(Path::new("a.mp4"), bitrate, Path::new("b.mp4")).join(" ");
+        let with = |bitrate, encoder| {
+            shrink_args(Path::new("a.mp4"), bitrate, Path::new("b.mp4"), encoder).join(" ")
+        };
+        let args = |bitrate| with(Some(bitrate), Encoder::Nvidia);
         assert!(!args(5000).contains("scale="));
         assert!(args(2000).contains("scale=-2:min(720\\,ih)"));
         assert!(args(1000).contains("scale=-2:min(480\\,ih)"));
@@ -247,6 +267,17 @@ mod tests {
         assert!(args(2000).contains("-b:v 2000k -maxrate 3000k -bufsize 4000k"));
         assert!(args(2000).contains("-map 0:v:0 -map 0:a:0?"));
         assert!(args(2000).ends_with("b.mp4"));
+        assert!(args(5000).contains("-hwaccel d3d11va"));
+
+        // The processor never makes more than 720p.
+        let slow = with(Some(5000), Encoder::Processor);
+        assert!(slow.contains("-vf scale=-2:min(720\\,ih),format=nv12"));
+        assert!(slow.contains("-c:v h264_mf"));
+        assert!(!slow.contains("hwaccel"));
+        let smallest = with(None, Encoder::Processor);
+        assert!(smallest.contains("min(480\\,ih)"));
+        assert!(smallest.contains("-rate_control quality -quality 10"));
+        assert!(!smallest.contains("-b:v"));
     }
 
     #[test]
