@@ -290,7 +290,11 @@ impl App {
             }
             Err(error) => {
                 eprintln!("Hermium: {error}");
-                popup(&self.settings, &format!("Not saved: {error}"), Ding::Never);
+                popup(
+                    &self.settings,
+                    &format!("Not saved: {error}"),
+                    Ding::ErrorWhenHidden,
+                );
             }
         }
     }
