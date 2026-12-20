@@ -29,8 +29,6 @@ jobs:
   installer:
     name: Build the installer
     runs-on: windows-latest
-    permissions:
-      contents: write # only needed to make the draft release
     steps:
       - uses: actions/checkout@v7
 
@@ -79,13 +77,28 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  draft:
+    name: Make a draft release
+    # Only for tags. This is the only job that may change the repository, and it runs none of
+    # our code: it only uploads the files the build job made.
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: hermium-installer
+          path: release
+
       - name: Make a draft release
-        if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          $source = (Get-ChildItem release\ffmpeg-source-*.zip).Name
+          $source = (Get-ChildItem release/ffmpeg-source-*.zip).Name
           @"
           Hermium includes FFmpeg, licensed under the LGPL (the exact version is in
           ``FFmpeg-NOTICE.txt``). Its source code is attached to this release as
