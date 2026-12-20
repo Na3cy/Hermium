@@ -1,0 +1,258 @@
+//! The settings window, so nobody has to edit settings.json by hand.
+//!
+//! It runs as its own program (`hermium.exe --settings`), opened from the tray menu.
+//! That way, all the memory a window needs is given back as soon as it closes.
+//! It reads settings.json, lets you change it, and writes it back when you press Save.
+
+use crate::settings::{Codec, FrameRateMode, QualityPreset, Resolution, Settings};
+use eframe::egui::{self, ComboBox, DragValue, Grid, ScrollArea, TextEdit, Ui};
+use std::path::PathBuf;
+
+/// The clip lengths with their own button, in seconds.
+const CLIP_LENGTHS: [(u32, &str); 4] = [(15, "15 s"), (30, "30 s"), (60, "1 min"), (120, "2 min")];
+
+/// Opens the window and waits until it is closed.
+pub fn run() -> Result<(), String> {
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/window-icon.png"))
+        .map_err(|e| format!("could not read the window icon: {e}"))?;
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([500.0, 680.0])
+            .with_min_inner_size([420.0, 320.0])
+            .with_icon(icon),
+        ..Default::default()
+    };
+    let mut window = SettingsWindow::load();
+    eframe::run_ui_native("Hermium settings", options, move |ui, _| window.show(ui))
+        .map_err(|e| format!("could not open the settings window: {e}"))
+}
+
+/// Everything the window remembers while it is open.
+struct SettingsWindow {
+    settings: Settings,
+    /// The `extra_games` list as text, one game per line.
+    extra_games: String,
+    /// The `output_folder` as text.
+    output_folder: String,
+    /// What to tell the person, next to the Save button.
+    message: String,
+}
+
+impl SettingsWindow {
+    /// Starts with what is in settings.json, or the defaults if that can't be read.
+    fn load() -> SettingsWindow {
+        match Settings::load() {
+            Ok(settings) => SettingsWindow::new(settings, String::new()),
+            Err(error) => SettingsWindow::new(
+                Settings::default(),
+                format!("These are the default settings, because of a problem: {error}"),
+            ),
+        }
+    }
+
+    fn new(settings: Settings, message: String) -> SettingsWindow {
+        SettingsWindow {
+            extra_games: settings.extra_games.join("\n"),
+            output_folder: settings.output_folder.display().to_string(),
+            settings,
+            message,
+        }
+    }
+
+    /// Draws the window. Runs again every time something changes.
+    fn show(&mut self, ui: &mut Ui) {
+        egui::Panel::bottom("save").show(ui, |ui| self.save_row(ui));
+        egui::CentralPanel::default().show(ui, |ui| {
+            ScrollArea::vertical().show(ui, |ui| {
+                ui.heading("Clips");
+                self.clips(ui);
+                ui.separator();
+                ui.heading("Video");
+                self.video(ui);
+                ui.separator();
+                ui.heading("Games");
+                self.games(ui);
+                ui.separator();
+                ui.heading("App");
+                let settings = &mut self.settings;
+                ui.checkbox(&mut settings.show_popups, "Show small popups");
+                ui.checkbox(&mut settings.start_with_windows, "Start with Windows");
+            });
+        });
+    }
+
+    fn clips(&mut self, ui: &mut Ui) {
+        let settings = &mut self.settings;
+        Grid::new("clips").num_columns(2).show(ui, |ui| {
+            ui.label("Clip length");
+            ui.horizontal(|ui| {
+                for (seconds, text) in CLIP_LENGTHS {
+                    ui.selectable_value(&mut settings.clip_seconds, seconds, text);
+                }
+                let seconds = DragValue::new(&mut settings.clip_seconds);
+                ui.add(seconds.range(1..=3600).suffix(" seconds"));
+            });
+            ui.end_row();
+
+            let name = ui.label("Clip hotkey").id;
+            ui.text_edit_singleline(&mut settings.hotkey)
+                .labelled_by(name)
+                .on_hover_text("For example Alt+F8 or Ctrl+Shift+S");
+            ui.end_row();
+
+            let name = ui.label("Screenshot hotkey").id;
+            ui.text_edit_singleline(&mut settings.screenshot_hotkey)
+                .labelled_by(name)
+                .on_hover_text("Leave empty to turn screenshots off");
+            ui.end_row();
+
+            let name = ui.label("Save clips in").id;
+            ui.text_edit_singleline(&mut self.output_folder)
+                .labelled_by(name);
+            ui.end_row();
+        });
+    }
+
+    fn video(&mut self, ui: &mut Ui) {
+        let settings = &mut self.settings;
+        Grid::new("video").num_columns(2).show(ui, |ui| {
+            choice(
+                ui,
+                "Quality",
+                &mut settings.quality_preset,
+                &[
+                    (QualityPreset::Low, "Low (720p, 30 fps)"),
+                    (QualityPreset::Standard, "Standard (1080p, 60 fps)"),
+                    (QualityPreset::High, "High (your screen's size, 60 fps)"),
+                    (QualityPreset::Custom, "Custom"),
+                ],
+            );
+            // These three only count for "Custom", so only show them then.
+            if settings.quality_preset == QualityPreset::Custom {
+                choice(
+                    ui,
+                    "Picture size",
+                    &mut settings.resolution,
+                    &[
+                        (Resolution::Native, "Your screen's size"),
+                        (Resolution::P720, "720p"),
+                        (Resolution::P1080, "1080p"),
+                        (Resolution::P1440, "1440p"),
+                        (Resolution::P2160, "2160p (4K)"),
+                    ],
+                );
+                ui.label("Frames per second");
+                ui.add(DragValue::new(&mut settings.fps).range(1..=240));
+                ui.end_row();
+                ui.label("Bitrate (more is sharper and bigger)");
+                let bitrate = DragValue::new(&mut settings.bitrate_mbps);
+                ui.add(bitrate.range(1..=200).suffix(" Mbps"));
+                ui.end_row();
+            }
+            choice(
+                ui,
+                "Format",
+                &mut settings.codec,
+                &[
+                    (Codec::H264, "H.264 (plays everywhere)"),
+                    (Codec::H265, "H.265 (often smaller files)"),
+                    (Codec::Av1, "AV1 (newest, needs RTX 40 or newer)"),
+                ],
+            );
+            choice(
+                ui,
+                "Frame rate",
+                &mut settings.frame_rate_mode,
+                &[
+                    (FrameRateMode::Constant, "Constant (best for editing)"),
+                    (FrameRateMode::Variable, "Variable (can be smaller)"),
+                ],
+            );
+            ui.label("Screen (0 is your main one)");
+            ui.add(DragValue::new(&mut settings.monitor).range(0..=15));
+            ui.end_row();
+        });
+        ui.checkbox(&mut settings.show_cursor, "Show the mouse pointer");
+    }
+
+    fn games(&mut self, ui: &mut Ui) {
+        ui.checkbox(
+            &mut self.settings.game_detection,
+            "Record only while a game is open",
+        );
+        // Without game detection the list is not used, so it can't be edited either.
+        ui.add_enabled_ui(self.settings.game_detection, |ui| {
+            let name = ui
+                .label("Your own games, one per line, like MyGame.exe (see Task Manager, Details)")
+                .id;
+            let games = TextEdit::multiline(&mut self.extra_games).desired_rows(3);
+            ui.add(games).labelled_by(name);
+        });
+    }
+
+    fn save_row(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Save").clicked() {
+                self.settings.extra_games = lines(&self.extra_games);
+                self.settings.output_folder = PathBuf::from(self.output_folder.trim());
+                self.message = match self.settings.save(&Settings::file_path()) {
+                    Ok(()) => "Saved. Quit Hermium and start it again to use this.".to_string(),
+                    Err(error) => format!("Not saved: {error}"),
+                };
+            }
+            ui.label(&self.message);
+        });
+    }
+}
+
+/// One row with a name and a list to choose from.
+fn choice<T: Copy + PartialEq>(ui: &mut Ui, name: &str, value: &mut T, options: &[(T, &str)]) {
+    let label = ui.label(name).id;
+    let current = options.iter().find(|(option, _)| option == value);
+    ComboBox::from_id_salt(name)
+        .width(260.0)
+        .selected_text(current.map_or("", |(_, text)| text))
+        .show_ui(ui, |ui| {
+            for (option, text) in options {
+                ui.selectable_value(value, *option, *text);
+            }
+        })
+        .response
+        .labelled_by(label);
+    ui.end_row();
+}
+
+/// The lines of `text`, without empty ones and without spaces around them.
+fn lines(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(ToString::to_string)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn games_are_read_one_per_line() {
+        assert_eq!(lines(" A.exe \n\n B C.exe\n"), ["A.exe", "B C.exe"]);
+        assert_eq!(lines("  \n"), [""; 0]);
+    }
+
+    #[test]
+    fn the_window_draws_with_every_preset_and_changes_nothing_by_itself() {
+        for preset in [QualityPreset::Standard, QualityPreset::Custom] {
+            let settings = Settings {
+                quality_preset: preset,
+                extra_games: vec!["A.exe".to_string()],
+                ..Settings::default()
+            };
+            let mut window = SettingsWindow::new(settings.clone(), String::new());
+            egui::__run_test_ui(|ui| window.show(ui));
+            assert_eq!(window.settings, settings);
+            assert_eq!(window.extra_games, "A.exe");
+        }
+    }
+}
