@@ -100,6 +100,9 @@ const TRIM_ARGUMENT: &str = "--trim";
 /// How often to check whether a game started or stopped, or the settings changed.
 const GAME_CHECK: Duration = Duration::from_secs(2);
 
+/// File Explorer counts this way too.
+const BYTES_PER_GB: u64 = 1024 * 1024 * 1024;
+
 /// How long to wait before reading settings.json again if it looks half-written.
 const HALF_WRITTEN: Duration = Duration::from_millis(300);
 
@@ -236,7 +239,14 @@ impl App {
                 std::process::exit(0);
             }
             TAKE_SCREENSHOT => self.report(self.take_screenshot()),
-            _ => self.report(self.save_clip()),
+            _ => {
+                let result = self.save_clip();
+                let saved = result.is_ok();
+                self.report(result);
+                if saved {
+                    self.make_room();
+                }
+            }
         }
     }
 
@@ -268,6 +278,17 @@ impl App {
             None => "Clip saved".to_string(),
         };
         Ok((output, text))
+    }
+
+    /// Deletes the oldest clips if there are more than the storage limit allows. On its own
+    /// thread, so the next clip never has to wait for it.
+    fn make_room(&self) {
+        let limit = u64::from(self.settings.storage_limit_gb) * BYTES_PER_GB;
+        if limit == 0 {
+            return; // keep everything
+        }
+        let folder = self.settings.output_folder.clone();
+        std::thread::spawn(move || clips::make_room(&folder, limit));
     }
 
     /// Makes a small version of the newest clip. This takes a few seconds, so it runs on its
