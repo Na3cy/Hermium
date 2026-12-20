@@ -37,12 +37,27 @@ The full plan is in [ROADMAP.md](ROADMAP.md).
 
 - Windows 10 (version 2004 or newer) or Windows 11
 - An NVIDIA graphics card (AMD and Intel support is planned)
-- [FFmpeg](https://ffmpeg.org) 8.1 or newer, for example `winget install Gyan.FFmpeg`
+
+## Installing
+
+1. Download `hermium-<version>-setup.exe` from [Releases](https://github.com/Na3cy/Hermium/releases).
+   It includes FFmpeg, so you don't need to install anything else.
+2. Run it. It installs for your user only and doesn't need admin rights.
+3. The installer isn't signed yet, so Windows may show "Windows protected your PC". Click
+   **More info**, check that the file is the one you downloaded, then click **Run anyway**.
+
+To check the download, compare its SHA-256 with `SHA256SUMS.txt` on the release page:
+
+```powershell
+Get-FileHash .\hermium-0.1.0-beta.1-setup.exe
+```
+
+Uninstalling (Windows Settings, Apps) removes Hermium but never your clips.
 
 ## Running it from source
 
 1. Install [Rust](https://rustup.rs). On Windows this also needs the Microsoft C++ Build Tools.
-2. Install FFmpeg (see above).
+2. Install [FFmpeg](https://ffmpeg.org) 8.1 or newer, for example `winget install Gyan.FFmpeg`.
 3. In a terminal, run:
 
    ```
