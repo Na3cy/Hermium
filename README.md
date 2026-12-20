@@ -84,7 +84,7 @@ something about the video, the recording starts again, so the last seconds befor
 | `bitrate_mbps`  | `20`               | Custom only: megabits per second (1 to 200); more is sharper and bigger |
 | `frame_rate_mode` | `constant`       | `constant` (best for editing) or `variable` (smaller files when little moves) |
 | `show_cursor`   | `true`             | Show the mouse pointer in recordings                 |
-| `show_popups`   | `true`             | Show small popups, like "Clip saved", on the recorded screen. Windows' Do Not Disturb doesn't hide them; `false` turns them off. They are left out of recordings |
+| `show_popups`   | `true`             | Show small popups, like "Clip saved", on the recorded screen. Windows' Do Not Disturb doesn't hide them; `false` turns them off. In a game in real (exclusive) fullscreen you only hear a ding when a clip or screenshot is saved, because a popup would minimize the game. They are left out of recordings |
 | `codec`         | `h264`             | Video format: `h264` (plays everywhere), `h265` (often smaller files; some Apple and older devices may not play it), `av1` (newest; needs RTX 40 or newer, and some apps can't play it yet) |
 | `monitor`       | `0`                | Which screen: 0 is your main one, 1 the next, and so on |
 | `output_folder` | `Videos\Hermium`   | Where videos are saved (use `\\` between folders)    |

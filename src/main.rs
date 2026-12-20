@@ -19,6 +19,7 @@ mod tray; // the code in tray.rs
 
 use games::Game;
 use hotkey::{Hotkey, HotkeyError};
+use popup_window::Ding;
 use settings::Settings;
 use shrink::Shrunk;
 use std::path::{Path, PathBuf};
@@ -217,9 +218,7 @@ impl App {
             };
             println!("{text}");
             // With a ding, because you may be doing something else in the meantime.
-            if settings.show_popups {
-                popup_window::show_with_ding(settings.monitor, &text);
-            }
+            popup(&settings, &text, Ding::Always);
         }));
     }
 
@@ -228,11 +227,11 @@ impl App {
         match result {
             Ok(output) => {
                 println!("Saved {}", output.display());
-                popup(&self.settings, saved);
+                popup(&self.settings, saved, Ding::WhenHidden);
             }
             Err(error) => {
                 eprintln!("Hermium: {error}");
-                popup(&self.settings, &format!("Not saved: {error}"));
+                popup(&self.settings, &format!("Not saved: {error}"), Ding::Never);
             }
         }
     }
@@ -297,7 +296,7 @@ impl App {
 
     fn warn(&self, text: &str) {
         eprintln!("Hermium: warning: {text}");
-        popup(&self.settings, text);
+        popup(&self.settings, text, Ding::Never);
     }
 }
 
@@ -328,9 +327,9 @@ fn lock(recorded: &Recorded) -> MutexGuard<'_, Option<Settings>> {
 }
 
 /// Shows `text` as a small popup, if popups are on in the settings.
-fn popup(settings: &Settings, text: &str) {
+fn popup(settings: &Settings, text: &str, ding: Ding) {
     if settings.show_popups {
-        popup_window::show(settings.monitor, text);
+        popup_window::show(settings.monitor, text, ding);
     }
 }
 
@@ -396,7 +395,7 @@ fn record(
                 }
                 *recorded = Some(settings.clone());
                 println!("Recording {target}.");
-                popup(&settings, &format!("Recording {target}"));
+                popup(&settings, &format!("Recording {target}"), Ding::Never);
             }
             Ok(None) if ffmpeg.is_some() => {
                 stop(&mut ffmpeg);
@@ -413,6 +412,7 @@ fn record(
                 popup(
                     &settings,
                     "Can't see which programs are running. Trying again.",
+                    Ding::Never,
                 );
                 warned = true;
             }

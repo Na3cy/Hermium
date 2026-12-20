@@ -6,6 +6,9 @@
 //!
 //! It is a normal window on top of the others. Nothing is put into the game. It never takes
 //! the keyboard away from a game, and it is left out of recordings.
+//!
+//! A game in real ("exclusive") fullscreen has the whole screen for itself. Any window on top of
+//! it makes the game minimize, so then there is no popup, only a sound.
 
 // Talking to Windows directly needs `unsafe` Rust: the compiler cannot check
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
@@ -31,6 +34,7 @@ use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, GetDpiForWindow,
     MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext,
 };
+use windows_sys::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DI_NORMAL, DefWindowProcW, DrawIconEx, GetClientRect, HWND_TOPMOST, KillTimer,
     LoadIconW, PostMessageW, RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetTimer,
@@ -63,6 +67,21 @@ const SHOW_AFTER_MS: u32 = 150;
 const HIDE_TIMER: usize = 2;
 const HIDE_AFTER_MS: u32 = 5000;
 
+/// When a popup plays the Windows notification sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ding {
+    Never,
+    /// Only when the popup can't be shown, because a game is in real fullscreen.
+    WhenHidden,
+    Always,
+}
+
+impl Ding {
+    fn plays(self, hidden: bool) -> bool {
+        self == Ding::Always || (self == Ding::WhenHidden && hidden)
+    }
+}
+
 /// What the popup says.
 struct Popup {
     text: String,
@@ -70,15 +89,14 @@ struct Popup {
     monitor: u32,
     /// Stay until the next popup, instead of going away after a few seconds.
     stays: bool,
-    /// Play a sound when it shows.
-    ding: bool,
+    ding: Ding,
 }
 
 static POPUP: Mutex<Popup> = Mutex::new(Popup {
     text: String::new(),
     monitor: 0,
     stays: false,
-    ding: false,
+    ding: Ding::Never,
 });
 /// Our window as a plain number, so any thread can show a popup (0 = no window).
 static WINDOW: AtomicUsize = AtomicUsize::new(0);
@@ -114,21 +132,16 @@ pub fn start() -> Result<(), PopupError> {
 
 /// Shows `text` for a few seconds on the screen that is recorded. Replaces the popup that is
 /// there now.
-pub fn show(monitor: u32, text: &str) {
-    replace(monitor, text, false, false);
-}
-
-/// The same, with the Windows notification sound.
-pub fn show_with_ding(monitor: u32, text: &str) {
-    replace(monitor, text, false, true);
+pub fn show(monitor: u32, text: &str, ding: Ding) {
+    replace(monitor, text, false, ding);
 }
 
 /// Shows `text` until the next popup. Use it for work that ends with a popup too.
 pub fn show_until_next(monitor: u32, text: &str) {
-    replace(monitor, text, true, false);
+    replace(monitor, text, true, Ding::Never);
 }
 
-fn replace(monitor: u32, text: &str, stays: bool, ding: bool) {
+fn replace(monitor: u32, text: &str, stays: bool, ding: Ding) {
     let window = WINDOW.load(Ordering::Relaxed) as HWND;
     if window.is_null() {
         return;
@@ -224,9 +237,17 @@ unsafe extern "system" fn on_message(
     0
 }
 
-/// Makes the window big enough for the text and shows it in the bottom right corner.
+/// Makes the window big enough for the text and shows it in the bottom right corner. With a
+/// game in real fullscreen it stays hidden.
 fn show_window(window: HWND) {
     let popup = POPUP.lock().unwrap_or_else(PoisonError::into_inner);
+    let hidden = game_in_fullscreen();
+    if popup.ding.plays(hidden) {
+        play_ding();
+    }
+    if hidden {
+        return;
+    }
     let text = wide(&popup.text);
     let (screen, dpi) = screen(popup.monitor);
     // SAFETY: `text` ends with a zero, and the drawing area is given back before the function ends.
@@ -251,18 +272,25 @@ fn show_window(window: HWND) {
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
         InvalidateRect(window, null(), 0); // draw the new text
-        if popup.ding {
-            // Plays in the background. No sound if it is turned off in Windows.
-            PlaySoundW(
-                w!("Notification.Default"),
-                null_mut(),
-                SND_ALIAS | SND_ASYNC | SND_NODEFAULT,
-            );
-        }
         if !popup.stays {
             SetTimer(window, HIDE_TIMER, HIDE_AFTER_MS, None);
         }
     }
+}
+
+/// Whether a game has the whole screen for itself right now. Borderless games don't count.
+fn game_in_fullscreen() -> bool {
+    let mut state = 0;
+    // SAFETY: `state` is a valid place for Windows to write to.
+    unsafe { SHQueryUserNotificationState(&raw mut state) };
+    state == QUNS_RUNNING_D3D_FULL_SCREEN
+}
+
+/// Plays in the background. There is no sound if it is turned off in Windows.
+fn play_ding() {
+    let flags = SND_ALIAS | SND_ASYNC | SND_NODEFAULT;
+    // SAFETY: the name of the sound is a valid text that lives forever.
+    unsafe { PlaySoundW(w!("Notification.Default"), null_mut(), flags) };
 }
 
 /// Draws the popup: the background, the wing, "Hermium" and the text.
@@ -446,6 +474,14 @@ mod tests {
             bottom: 1032,
         };
         assert_eq!(corner(&screen, 320, 80, 16), (-336, 936));
+    }
+
+    #[test]
+    fn ding_replaces_a_hidden_popup() {
+        assert!(Ding::WhenHidden.plays(true));
+        assert!(!Ding::WhenHidden.plays(false));
+        assert!(Ding::Always.plays(false));
+        assert!(!Ding::Never.plays(true));
     }
 
     #[test]
