@@ -42,6 +42,8 @@ pub struct Settings {
     pub show_cursor: bool,
     /// Show small popups, for example when a clip is saved.
     pub show_popups: bool,
+    /// Record the sound of the PC: the game and everything else you hear.
+    pub game_sound: bool,
     /// Video format: "h264", "h265" or "av1".
     pub codec: Codec,
     /// Which screen to record: 0 is your main screen, 1 the next one, and so on.
@@ -172,6 +174,7 @@ impl Default for Settings {
             frame_rate_mode: FrameRateMode::default(),
             show_cursor: true,
             show_popups: true,
+            game_sound: true,
             codec: Codec::default(),
             monitor: 0,
             output_folder: home_folder().join("Videos").join("Hermium"),

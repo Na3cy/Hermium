@@ -12,6 +12,7 @@
 //! with anti-cheat) and makes the video on the NVIDIA chip (NVENC).
 
 use crate::settings::{FrameRateMode, Settings};
+use crate::sound::{self, Moment, Sound};
 use std::path::{Path, PathBuf};
 use std::process::Child;
 
@@ -36,6 +37,8 @@ pub enum ReplayError {
     },
     #[error(transparent)]
     Job(#[from] crate::job::JobError),
+    #[error(transparent)]
+    Sound(#[from] sound::SoundError),
     #[error("nothing is recorded yet. Wait a few seconds and try again")]
     NothingRecorded,
     #[error("saving the clip failed ({0})")]
@@ -193,8 +196,24 @@ pub fn buffer_args(settings: &Settings) -> Vec<String> {
         .collect()
 }
 
-/// Glues the newest pieces into `output`. Takes a fraction of a second.
-pub fn save_clip(folder: &Path, settings: &Settings, output: &Path) -> Result<(), ReplayError> {
+/// When the first picture was recorded, according to the newest finished piece: the moment it
+/// was finished minus where it ends. Being late by some milliseconds is normal, and after a still
+/// moment it can be much more, so the earliest answer during a recording is the best one.
+pub fn recording_start(folder: &Path) -> Option<Moment> {
+    let path = folder.join(SEGMENT_LIST);
+    let newest = parse_piece_list(&std::fs::read_to_string(&path).ok()?).pop()?;
+    let finished = std::fs::metadata(&path).and_then(|f| f.modified()).ok()?;
+    Some(Moment::from_system_time(finished).plus_seconds(-newest.end))
+}
+
+/// Glues the newest pieces into `output`, with the sound that belongs to them if there is any.
+/// `sound` comes with the moment the first picture was recorded. Takes a fraction of a second.
+pub fn save_clip(
+    folder: &Path,
+    settings: &Settings,
+    sound: Option<(&Sound, Moment)>,
+    output: &Path,
+) -> Result<(), ReplayError> {
     let clip_seconds = settings.clip_seconds;
     let io_error = |source| ReplayError::Io {
         path: folder.to_path_buf(),
@@ -208,7 +227,12 @@ pub fn save_clip(folder: &Path, settings: &Settings, output: &Path) -> Result<()
         Err(e) => return Err(io_error(e)),
     };
     let finished = parse_piece_list(&list);
-    let pieces = newest_pieces(&finished, pieces_per_clip(clip_seconds));
+    let mut pieces = newest_pieces(&finished, pieces_per_clip(clip_seconds));
+    let sound = sound.map(|(sound, start)| (sound, start, sound.end()));
+    if let Some((_, start, end)) = sound {
+        let first = end.plus_seconds(-f64::from(clip_seconds));
+        pieces = recent_pieces(pieces, |piece| start.plus_seconds(piece.end) >= first);
+    }
     let Some(newest) = pieces.last() else {
         return Err(ReplayError::NothingRecorded);
     };
@@ -224,8 +248,20 @@ pub fn save_clip(folder: &Path, settings: &Settings, output: &Path) -> Result<()
         // -nostdin: never wait for keyboard input. -n: never overwrite a file; fail instead.
         .args(["-nostdin", "-n", "-hide_banner", "-loglevel", "fatal"])
         .args(["-f", "concat", "-i"])
-        .arg(&concat_path)
-        .args(["-c", "copy"]) // copy the video as it is: no re-encoding
+        .arg(&concat_path);
+    if let (Some((sound, start, end)), Some(first)) = (sound, pieces.first()) {
+        let sound_path = folder.join("clip-sound.pcm");
+        let clip_start = start.plus_seconds(first.start);
+        sound.copy(clip_start, end, &sound_path)?;
+        let (rate, channels) = (sound::RATE.to_string(), sound::CHANNELS.to_string());
+        save.args(["-f", "s16le", "-ar", &rate, "-ac", &channels, "-i"])
+            .arg(sound_path)
+            .args(["-map", "0:v", "-map", "1:a"])
+            .args(["-c:a", "aac", "-b:a", "192k"]) // sound is small, so this is quick
+            // The video goes on while we save. Stop both at the moment the key was pressed.
+            .args(["-t", &format!("{:.3}", end.seconds_since(clip_start))]);
+    }
+    save.args(["-c:v", "copy"]) // copy the video as it is: no re-encoding
         .args(["-movflags", "+faststart"]); // lets players start the MP4 right away
     if let Some(tag) = settings.codec.mp4_tag() {
         save.args(["-tag:v", tag]);
@@ -310,6 +346,13 @@ pub fn unique_path(
 fn newest_pieces(finished: &[Piece], count: u32) -> &[Piece] {
     let count = usize::try_from(count).unwrap_or(usize::MAX);
     &finished[finished.len().saturating_sub(count)..]
+}
+
+/// `pieces` without the old ones at the start, but always with the newest one. After a still
+/// moment a piece can be much longer than normal, and then fewer pieces are enough.
+fn recent_pieces(pieces: &[Piece], is_recent: impl Fn(&Piece) -> bool) -> &[Piece] {
+    let first = pieces.iter().position(is_recent);
+    &pieces[first.unwrap_or(pieces.len().saturating_sub(1))..]
 }
 
 /// The file name FFmpeg uses after `name` (for example `seg0004.mkv` after `seg0003.mkv`),
@@ -502,5 +545,19 @@ mod tests {
             }
             other => panic!("expected FfmpegStartFailed, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn after_a_still_moment_fewer_pieces_are_enough() {
+        // The screen stood still for 18 seconds during the second piece.
+        let pieces = parse_piece_list("seg0000.mkv,0,2\nseg0001.mkv,2,20\nseg0002.mkv,20,22\n");
+        // A clip of 5 seconds, saved at 23: it starts at 18, inside the second piece.
+        assert_eq!(
+            recent_pieces(&pieces, |piece| piece.end >= 18.0),
+            &pieces[1..]
+        );
+        // Everything is too old, but there is always something to save.
+        assert_eq!(recent_pieces(&pieces, |_| false), &pieces[2..]);
+        assert_eq!(recent_pieces(&[], |_| false), []);
     }
 }

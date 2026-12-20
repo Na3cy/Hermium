@@ -33,6 +33,7 @@ The first test version, for beta testers.
   The size is set with `upload_limit_mb` (20 MB, Discord's free limit).
 - Hermium runs without a terminal window, and FFmpeg no longer opens one either. If Hermium can't start
   or has to stop, a message box says why.
+- Clips have sound: everything you hear on your PC. Turn it off with `game_sound`.
 - `hotkey` setting.
 - Screenshot hotkey (`screenshot_hotkey`, default Alt+F7) that saves a PNG of the screen.
 - `codec` setting to record in H.264, H.265 or AV1.
