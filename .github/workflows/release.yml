@@ -1,0 +1,100 @@
+# Builds the installer on GitHub's Windows machines with installer/build.ps1.
+#
+# - Run by hand (Actions tab, "Release", "Run workflow"): builds the installer and keeps it
+#   as a download on the run's page for 7 days. Nothing is released. Use it to test.
+# - Push a tag like v0.1.0 or v0.1.0-beta.1: also makes a draft GitHub release with the
+#   installer, the FFmpeg source code and their SHA-256 attached. Nothing is public until
+#   someone presses Publish on the draft. The tag must match the version in Cargo.toml.
+# - A pull request that changes the installer or this file: builds the installer the same
+#   way, so a broken installer is caught before it is merged. Nothing is released.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "installer/**"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  installer:
+    name: Build the installer
+    runs-on: windows-latest
+    permissions:
+      contents: write # only needed to make the draft release
+    steps:
+      - uses: actions/checkout@v7
+
+      # Installs the Rust version from rust-toolchain.toml.
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Check the tag matches Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) {
+            throw "The tag is $env:GITHUB_REF_NAME, but Cargo.toml says $version. Tag v$version instead, or change the version first."
+          }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Get-Command iscc.exe -ErrorAction SilentlyContinue) -and -not (Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Could not install Inno Setup." }
+          }
+
+      - name: Build the installer
+        shell: pwsh
+        run: .\installer\build.ps1
+
+      - name: Collect the files and their SHA-256
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem installer\Output\hermium-*-setup.exe) + @(Get-ChildItem installer\build\ffmpeg-source-*.zip)
+          if ($files.Count -ne 2) { throw "Expected one installer and one FFmpeg source zip, found $($files.Count) files." }
+          New-Item -ItemType Directory -Force release | Out-Null
+          $files | Copy-Item -Destination release
+          Get-ChildItem release | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Set-Content release\SHA256SUMS.txt -Encoding ascii
+          Get-Content release\SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hermium-installer
+          path: release
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Make a draft release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $source = (Get-ChildItem release\ffmpeg-source-*.zip).Name
+          @"
+          Hermium includes FFmpeg, licensed under the LGPL (the exact version is in
+          ``FFmpeg-NOTICE.txt``). Its source code is attached to this release as
+          ``$source``.
+
+          SHA-256 of each file: ``SHA256SUMS.txt``.
+          "@ | Set-Content notes.md -Encoding utf8
+          # A tag with a "-", like v0.1.0-beta.1, is marked as a pre-release.
+          $extra = @()
+          if ($env:GITHUB_REF_NAME.Contains("-")) { $extra += "--prerelease" }
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem release).FullName --draft --verify-tag --title "Hermium $env:GITHUB_REF_NAME" --notes-file notes.md @extra
+          if ($LASTEXITCODE -ne 0) { throw "Could not make the draft release." }

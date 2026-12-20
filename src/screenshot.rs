@@ -6,7 +6,6 @@
 
 use crate::settings::Settings;
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 /// What can go wrong while taking a screenshot.
 #[derive(Debug, thiserror::Error)]
@@ -23,10 +22,9 @@ pub enum ScreenshotError {
 
 /// Saves a picture of the screen chosen in the settings to `output`.
 pub fn take(settings: &Settings, output: &Path) -> Result<(), ScreenshotError> {
-    let mut ffmpeg = Command::new("ffmpeg")
+    let mut ffmpeg = crate::ffmpeg::command()
         .args(screenshot_args(settings))
         .arg(output)
-        .stdin(Stdio::null())
         .spawn()
         .map_err(ScreenshotError::Start)?;
     // If Hermium closes while this runs, this FFmpeg stops too.

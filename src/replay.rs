@@ -13,7 +13,7 @@
 
 use crate::settings::{FrameRateMode, Settings};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
 
 /// Length of one piece of video, in seconds.
 const SEGMENT_SECONDS: u32 = 2;
@@ -61,10 +61,9 @@ pub fn start(settings: &Settings, folder: &Path) -> Result<Child, ReplayError> {
     }
     std::fs::create_dir_all(folder).map_err(io_error)?;
 
-    let ffmpeg = Command::new("ffmpeg")
+    let ffmpeg = crate::ffmpeg::command()
         .args(buffer_args(settings))
         .current_dir(folder) // FFmpeg writes the pieces here
-        .stdin(Stdio::null())
         .spawn()
         .map_err(start_error)?;
     crate::job::stop_with_hermium(&ffmpeg)?;
@@ -220,7 +219,7 @@ pub fn save_clip(folder: &Path, settings: &Settings, output: &Path) -> Result<()
     let concat_path = folder.join("clip-list.txt");
     std::fs::write(&concat_path, concat_list(pieces, current.as_deref())).map_err(io_error)?;
 
-    let mut save = Command::new("ffmpeg");
+    let mut save = crate::ffmpeg::command();
     save
         // -nostdin: never wait for keyboard input. -n: never overwrite a file; fail instead.
         .args(["-nostdin", "-n", "-hide_banner", "-loglevel", "fatal"])
@@ -231,11 +230,7 @@ pub fn save_clip(folder: &Path, settings: &Settings, output: &Path) -> Result<()
     if let Some(tag) = settings.codec.mp4_tag() {
         save.args(["-tag:v", tag]);
     }
-    let mut ffmpeg = save
-        .arg(output)
-        .stdin(Stdio::null())
-        .spawn()
-        .map_err(start_error)?;
+    let mut ffmpeg = save.arg(output).spawn().map_err(start_error)?;
     // If Hermium closes while saving, this FFmpeg stops too.
     crate::job::stop_with_hermium(&ffmpeg)?;
     let status = ffmpeg.wait().map_err(io_error)?;

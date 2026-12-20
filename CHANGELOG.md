@@ -27,6 +27,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - **Shrink last clip for Discord** in the tray menu makes a small version of the newest clip next to it.
   A popup with a ding tells you when it is ready and where it is.
   The size is set with `upload_limit_mb` (20 MB, Discord's free limit).
+- Hermium runs without a terminal window, and FFmpeg no longer opens one either. If Hermium can't start
+  or has to stop, a message box says why.
 - `hotkey` setting.
 - Screenshot hotkey (`screenshot_hotkey`, default Alt+F7) that saves a PNG of the screen.
 - `codec` setting to record in H.264, H.265 or AV1.
