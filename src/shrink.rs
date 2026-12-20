@@ -15,6 +15,8 @@ use std::time::Duration;
 
 /// Below this many kilobits per second, a video looks too bad to be useful.
 const WORST_BITRATE: u64 = 300;
+/// Kilobits per second for the sound.
+const SOUND_BITRATE: u64 = 128;
 /// How often to try again with a lower bitrate if the file is still too big.
 const TRIES: u32 = 3;
 
@@ -74,14 +76,12 @@ pub fn newest_clip(folder: &Path, limit_mb: u32) -> Result<Shrunk, ShrinkError> 
     Err(ShrinkError::TooLong(limit_mb))
 }
 
-/// The bitrate (in kilobits per second) that fills about 93% of `limit` bytes. The rest is
-/// room for the parts of the file that are not video.
-///
-/// This only counts video. Once clips have sound, the bitrate of the sound has to come off
-/// this number too, or the file can need extra tries or end up just over the limit.
+/// The bitrate of the video (in kilobits per second) that, together with the sound, fills about
+/// 93% of `limit` bytes. The rest is room for the parts of the file that are not video or sound.
 fn fitting_bitrate(limit: u64, length: Duration) -> u64 {
     let milliseconds = u64::try_from(length.as_millis()).unwrap_or(u64::MAX).max(1);
-    limit * 8 * 93 / 100 / milliseconds // bits per millisecond is the same as kilobits per second
+    // Bits per millisecond is the same as kilobits per second.
+    (limit * 8 * 93 / 100 / milliseconds).saturating_sub(SOUND_BITRATE)
 }
 
 /// The instructions for FFmpeg. Kept separate so tests can check them.
@@ -115,12 +115,16 @@ fn shrink_args(clip: &Path, bitrate: u64, output: &Path) -> Vec<String> {
         // FFmpeg's scaler for the graphics card doesn't work here, so the pictures go through
         // normal memory one by one. -2 keeps the shape of the picture, and min() never makes a
         // small picture bigger.
-        let scale = format!("hwdownload,format=nv12,scale=-2:min({height}\\,ih)");
+        // For very long clips, 30 pictures per second are enough. This filter keeps every picture
+        // at its own time. FFmpeg's simpler `-fpsmax` makes them late, so the sound would be early.
+        let fps = if height == 480 {
+            "fps=min(30\\,source_fps),"
+        } else {
+            ""
+        };
+        let scale = format!("hwdownload,format=nv12,{fps}scale=-2:min({height}\\,ih)");
         args.extend(["-filter_threads", "1", "-vf"].map(String::from));
         args.push(scale);
-        if height == 480 {
-            args.extend(["-fpsmax", "30"].map(String::from));
-        }
     }
 
     args.extend(["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr"].map(String::from));
@@ -147,6 +151,8 @@ fn shrink_args(clip: &Path, bitrate: u64, output: &Path) -> Vec<String> {
         ]
         .map(String::from),
     );
+    args.extend(["-c:a", "aac", "-b:a"].map(String::from));
+    args.push(format!("{SOUND_BITRATE}k"));
     args.push(output.display().to_string());
     args
 }
@@ -230,8 +236,9 @@ mod tests {
     #[test]
     fn the_bitrate_fits_the_limit() {
         // 20 MB for 30 seconds: 20,000,000 x 8 bits x 93% / 30 s = 4960 kilobits per second.
+        // The sound needs 128 of those.
         let bitrate = fitting_bitrate(20_000_000, Duration::from_secs(30));
-        assert_eq!(bitrate, 4960);
+        assert_eq!(bitrate, 4960 - 128);
         assert!(bitrate * 1000 / 8 * 30 < 20_000_000);
         // A clip without a length must not divide by zero.
         assert!(fitting_bitrate(20_000_000, Duration::ZERO) > 0);
@@ -243,7 +250,8 @@ mod tests {
         assert!(!args(5000).contains("scale="));
         assert!(args(2000).contains("scale=-2:min(720\\,ih)"));
         assert!(args(1000).contains("scale=-2:min(480\\,ih)"));
-        assert!(args(1000).contains("-fpsmax 30"));
+        assert!(args(1000).contains("fps=min(30\\,source_fps)"));
+        assert!(!args(2000).contains("fps="));
         assert!(args(2000).contains("-b:v 2000k -maxrate 3000k -bufsize 4000k"));
         assert!(args(2000).ends_with("b.mp4"));
     }

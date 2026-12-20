@@ -56,7 +56,8 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 
 ### Phase 5: Basic sound (medium)
 
-- [ ] Record game sound and microphone as separate tracks
+- [x] Record the sound of the PC (the game and everything else you hear)
+- [ ] Record the microphone on its own track
 - [ ] Choose the microphone
 
 ### Phase 6: Game detection (medium)

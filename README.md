@@ -11,8 +11,8 @@
 
 Lightweight, open-source instant replay for Windows. Clip your best gaming moments with low RAM use. No accounts, no social feed, just clips.
 
-> **Status:** early development. Instant replay works (video only, NVIDIA only).
-> Audio is next.
+> **Status:** early development. Instant replay works, with the sound of your PC (NVIDIA only).
+> The microphone is next.
 
 ## Features
 
@@ -26,7 +26,8 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Low memory: about 50 MB in total while recording (hard limit 150 MB)
 - [x] Choose clip length, hotkey, fps, quality and monitor in a settings file
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
-- [ ] Game and microphone audio on separate tracks
+- [x] Sound: clips have the sound of your PC (the game and everything else you hear)
+- [ ] Microphone on its own track
 - [ ] Clip library, trimming and export
 
 No accounts, no social feed, no uploads.
@@ -104,6 +105,7 @@ something about the video, the recording starts again, so the last seconds befor
 | `show_cursor`   | `true`             | Show the mouse pointer in recordings                 |
 | `show_popups`   | `true`             | Show small popups, like "Clip saved", on the recorded screen. Windows' Do Not Disturb doesn't hide them; `false` turns them off. In a game in real (exclusive) fullscreen you only hear a ding when a clip or screenshot is saved, because a popup would minimize the game. They are left out of recordings |
 | `codec`         | `h264`             | Video format: `h264` (plays everywhere), `h265` (often smaller files; some Apple and older devices may not play it), `av1` (newest; needs RTX 40 or newer, and some apps can't play it yet) |
+| `game_sound`    | `true`             | Record the sound of your PC: the game, but also music and voice chat. `false` makes clips without sound |
 | `monitor`       | `0`                | Which screen: 0 is your main one, 1 the next, and so on |
 | `output_folder` | `Videos\Hermium`   | Where videos are saved (use `\\` between folders)    |
 | `start_with_windows` | `false`       | `true` starts Hermium when you sign in to Windows    |

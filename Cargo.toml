@@ -26,11 +26,13 @@ eframe = { version = "=0.38.1", default-features = false, features = ["accesskit
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 thiserror = "=2.0.21"
+# windows does the same for the sound system, which windows-sys can't talk to.
+windows = { version = "=0.62.2", features = ["Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Performance", "Win32_System_Variant"] }
 windows-sys = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # Extra code checks. "warn" shows a hint; CI turns every warning into an error.
 [lints.rust]
-unsafe_code = "deny"           # no "unsafe" Rust, except where a file explicitly allows it (games.rs, hotkey.rs, job.rs, message_box.rs, popup_window.rs, startup.rs, tray.rs)
+unsafe_code = "deny"           # no "unsafe" Rust, except where a file explicitly allows it (games.rs, hotkey.rs, job.rs, message_box.rs, popup_window.rs, sound.rs, startup.rs, tray.rs)
 missing_debug_implementations = "warn"
 
 [lints.clippy]

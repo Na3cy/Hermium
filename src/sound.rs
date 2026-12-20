@@ -1,0 +1,600 @@
+//! Recording what you hear: the sound your PC plays.
+//!
+//! How it works (the simple version):
+//! - FFmpeg can't record the PC's own sound on Windows, so Hermium asks Windows for a copy
+//!   of it ("loopback"). This never touches the game, so it is safe with anti-cheat.
+//! - The sound goes into one file that works like a loop of tape: the newest seconds are
+//!   recorded over the oldest, so it never grows, and almost nothing is kept in RAM.
+//! - Windows says exactly when every bit of sound was played. Each bit is put in the place in
+//!   the file that belongs to that moment, so sound and video stay together, also when nothing
+//!   plays or the screen stands still.
+//! - When you save a clip, the right part is copied out and FFmpeg adds it to the video.
+
+// Talking to Windows directly needs `unsafe` Rust: the compiler cannot check
+// code outside Rust, so we promise it is used correctly. It is kept to this file.
+#![allow(unsafe_code)]
+
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant, SystemTime};
+use windows::Win32::Media::Audio::{
+    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_E_DEVICE_IN_USE,
+    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_LOOPBACK,
+    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient, IAudioClient, IMMDevice,
+    IMMDeviceEnumerator, MMDeviceEnumerator, WAVE_FORMAT_PCM, WAVEFORMATEX, eConsole, eRender,
+};
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CoUninitialize,
+};
+use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+
+/// Samples per second. One sample here means one for the left and one for the right ear.
+pub const RATE: u32 = 48_000;
+/// Left and right.
+pub const CHANNELS: u16 = 2;
+/// Bytes per sample: two ears, 16 bits each.
+const SAMPLE_BYTES: u16 = CHANNELS * 2;
+/// How much longer than a clip the loop of tape is. A clip can start a few seconds earlier
+/// than asked, and after a still moment even more.
+const SPARE_SECONDS: u32 = 30;
+/// How often to pick up new sound from Windows, which keeps up to a second for us.
+const PICK_UP: Duration = Duration::from_millis(50);
+/// How often to check whether you switched to another headset or speaker.
+const DEVICE_CHECK: Duration = Duration::from_secs(1);
+/// Windows sends nothing while nothing plays. Anything older than this is silence for sure.
+const LATEST: i64 = samples(100);
+/// If sound is this much too early or too late, there was a gap. Put it where it belongs.
+const GAP: i64 = samples(50);
+/// The sound card's clock is never exactly as fast as the PC's. From this much difference,
+/// correct it by one sample at a time, which nobody can hear.
+const DRIFT: i64 = samples(5);
+
+/// How many samples fit in this many milliseconds.
+const fn samples(milliseconds: i64) -> i64 {
+    milliseconds * RATE as i64 / 1000
+}
+
+/// What can go wrong while recording sound.
+#[derive(Debug, thiserror::Error)]
+pub enum SoundError {
+    #[error("could not use the sound buffer: {0}")]
+    Io(#[from] std::io::Error),
+    /// Some programs (Voicemeeter, for example) can keep a headset or speaker for themselves.
+    #[error("another program is using this sound output")]
+    OutputTaken,
+    #[error("Windows did not give access to the PC's sound: {0}")]
+    Windows(#[source] windows::core::Error),
+}
+
+impl From<windows::core::Error> for SoundError {
+    fn from(error: windows::core::Error) -> SoundError {
+        if error.code() == AUDCLNT_E_DEVICE_IN_USE {
+            SoundError::OutputTaken
+        } else {
+            SoundError::Windows(error)
+        }
+    }
+}
+
+/// A moment on Windows' precise clock, in units of 100 nanoseconds. Windows uses the same
+/// clock to say when sound was played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Moment(i64);
+
+impl Moment {
+    pub fn now() -> Moment {
+        let (mut count, mut per_second) = (0, 1);
+        // SAFETY: both are valid places for Windows to write a number to. These calls can't
+        // fail on any Windows that Hermium runs on.
+        unsafe {
+            let _ = QueryPerformanceCounter(&raw mut count);
+            let _ = QueryPerformanceFrequency(&raw mut per_second);
+        }
+        let units = i128::from(count) * 10_000_000 / i128::from(per_second.max(1));
+        Moment(i64::try_from(units).unwrap_or(i64::MAX))
+    }
+
+    /// The same moment as `time`, which is how files remember when they were changed.
+    pub fn from_system_time(time: SystemTime) -> Moment {
+        let age = SystemTime::now().duration_since(time).unwrap_or_default();
+        Moment::now().plus_seconds(-age.as_secs_f64())
+    }
+
+    #[allow(clippy::cast_possible_truncation)] // fits for thousands of years
+    pub fn plus_seconds(self, seconds: f64) -> Moment {
+        Moment(self.0 + (seconds * 10_000_000.0) as i64)
+    }
+
+    #[allow(clippy::cast_precision_loss)] // exact for hundreds of years
+    pub fn seconds_since(self, earlier: Moment) -> f64 {
+        (self.0 - earlier.0) as f64 / 10_000_000.0
+    }
+
+    /// How many samples there are from `start` until this moment.
+    fn samples_since(self, start: Moment) -> i64 {
+        (self.0 - start.0) * i64::from(RATE) / 10_000_000
+    }
+}
+
+/// The PC's sound, being recorded in the background. Stops when this goes out of use.
+#[derive(Debug)]
+pub struct Sound {
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+    path: PathBuf,
+    /// How many samples fit in the file.
+    size: i64,
+    /// When it was stopped, if it was.
+    stopped: Option<Moment>,
+}
+
+/// What the recording thread and the rest of Hermium both use.
+#[derive(Debug)]
+struct Shared {
+    /// The moment of sample number 0.
+    start: Moment,
+    /// Every sample before this number is in the file.
+    written: AtomicI64,
+    stop: AtomicBool,
+    /// Why there is no sound right now, if something is wrong.
+    problem: Mutex<Option<String>>,
+}
+
+impl Sound {
+    /// Starts recording into a file in `folder`, which keeps enough for a clip of `clip_seconds`.
+    pub fn start(folder: &Path, clip_seconds: u32) -> Result<Sound, SoundError> {
+        let path = folder.join("sound.pcm");
+        let size = i64::from(clip_seconds + SPARE_SECONDS) * i64::from(RATE);
+        let shared = Arc::new(Shared {
+            start: Moment::now(),
+            written: AtomicI64::new(0),
+            stop: AtomicBool::new(false),
+            problem: Mutex::new(None),
+        });
+        let mut tape = Tape::new(File::create(&path)?, size);
+        let thread = std::thread::spawn({
+            let shared = shared.clone();
+            move || record(&shared, &mut tape)
+        });
+        Ok(Sound {
+            shared,
+            thread: Some(thread),
+            path,
+            size,
+            stopped: None,
+        })
+    }
+
+    /// Stops recording. What was recorded can still be saved.
+    pub fn stop(&mut self) {
+        self.shared.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            self.stopped = Some(Moment::now());
+            let _ = thread.join(); // it only fails if the thread crashed, and then it stopped too
+        }
+    }
+
+    /// Why there is no sound right now, if something is wrong.
+    pub fn problem(&self) -> Option<String> {
+        let problem = self.shared.problem.lock();
+        problem.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The last moment that belongs in a clip: now, or when the recording was stopped.
+    pub fn end(&self) -> Moment {
+        self.stopped.unwrap_or_else(Moment::now)
+    }
+
+    /// Copies the sound between two moments into the file `output`. Anything that was not
+    /// recorded becomes silence, so the result always has the right length.
+    pub fn copy(&self, from: Moment, until: Moment, output: &Path) -> Result<(), SoundError> {
+        let from = from.samples_since(self.shared.start);
+        let until = until.samples_since(self.shared.start);
+        // Sound arrives a moment after it was played. Wait for the last bit, but not forever.
+        let written = || self.shared.written.load(Ordering::Acquire);
+        let started = Instant::now();
+        while self.stopped.is_none()
+            && written() < until
+            && started.elapsed() < Duration::from_millis(500)
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut tape = Tape::new(File::open(&self.path)?, self.size);
+        tape.written = written();
+        let mut output = std::io::BufWriter::new(File::create(output)?);
+        tape.copy(from, until, &mut output)?;
+        output.flush()?;
+        Ok(())
+    }
+}
+
+impl Drop for Sound {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// The file that works like a loop of tape. Sample number `n` is always at place `n % size`.
+struct Tape<F> {
+    file: F,
+    /// How many samples fit.
+    size: i64,
+    /// Every sample before this number was written (or recorded over since).
+    written: i64,
+}
+
+impl<F: Seek> Tape<F> {
+    fn new(file: F, size: i64) -> Tape<F> {
+        Tape {
+            file,
+            size,
+            written: 0,
+        }
+    }
+
+    /// Goes to the place of a sample. Returns how many samples fit until the end of the tape.
+    fn go_to(&mut self, sample: i64) -> std::io::Result<i64> {
+        let place = sample.rem_euclid(self.size);
+        let byte = u64::try_from(place).unwrap_or(0) * u64::from(SAMPLE_BYTES);
+        self.file.seek(SeekFrom::Start(byte))?;
+        Ok(self.size - place)
+    }
+}
+
+impl<F: Write + Seek> Tape<F> {
+    /// Adds `sound` after what is already there.
+    fn add(&mut self, mut sound: &[u8]) -> std::io::Result<()> {
+        while sample_count(sound) > 0 {
+            let room = self.go_to(self.written)?;
+            let count = sample_count(sound).min(room);
+            let (now, later) = sound.split_at(byte_count(count));
+            self.file.write_all(now)?;
+            self.written += count;
+            sound = later;
+        }
+        Ok(())
+    }
+
+    /// Adds silence until sample number `until`.
+    fn add_silence(&mut self, until: i64) -> std::io::Result<()> {
+        const SILENCE: [u8; 4096] = [0; 4096];
+        // After a long sleep of the PC, going around the tape once is enough.
+        self.written = self.written.max(until - self.size);
+        while self.written < until {
+            let count = (until - self.written).min(sample_count(&SILENCE));
+            self.add(&SILENCE[..byte_count(count)])?;
+        }
+        Ok(())
+    }
+
+    /// Adds `sound` that was played from sample number `at` on, in the place where it belongs.
+    fn add_at(&mut self, at: i64, sound: &[u8]) -> std::io::Result<()> {
+        let one = byte_count(1).min(sound.len());
+        let late = at - self.written;
+        if late > GAP {
+            self.add_silence(at)?;
+        } else if late < -GAP {
+            // We already have this moment, so only keep what is new.
+            let known = byte_count((-late).min(sample_count(sound)));
+            return self.add(&sound[known..]);
+        } else if late > DRIFT {
+            self.add(&sound[..one])?; // the first sample twice
+        } else if late < -DRIFT {
+            return self.add(&sound[one..]); // without the first sample
+        }
+        self.add(sound)
+    }
+}
+
+impl<F: Read + Seek> Tape<F> {
+    /// Copies the samples from number `from` until number `until` to `output`.
+    fn copy(&mut self, from: i64, until: i64, output: &mut impl Write) -> std::io::Result<()> {
+        // What is still on the tape.
+        let oldest = (self.written - self.size).max(0);
+        let first = from.max(oldest).min(until);
+        let last = until.min(self.written).max(first);
+
+        silence(first - from, output)?;
+        let mut at = first;
+        while at < last {
+            let count = self.go_to(at)?.min(last - at);
+            let bytes = u64::try_from(byte_count(count)).unwrap_or(0);
+            std::io::copy(&mut (&mut self.file).take(bytes), output)?;
+            at += count;
+        }
+        silence(until - last, output)
+    }
+}
+
+/// Writes this many samples of silence.
+fn silence(count: i64, output: &mut impl Write) -> std::io::Result<()> {
+    let bytes = u64::try_from(byte_count(count)).unwrap_or(0);
+    std::io::copy(&mut std::io::repeat(0).take(bytes), output)?;
+    Ok(())
+}
+
+fn sample_count(sound: &[u8]) -> i64 {
+    i64::try_from(sound.len() / usize::from(SAMPLE_BYTES)).unwrap_or(0)
+}
+
+fn byte_count(samples: i64) -> usize {
+    usize::try_from(samples).unwrap_or(0) * usize::from(SAMPLE_BYTES)
+}
+
+/// Records until it is told to stop. If the sound device is gone (a headset was unplugged),
+/// it keeps trying, and the missing part becomes silence.
+fn record(shared: &Shared, tape: &mut Tape<File>) {
+    // SAFETY: prepares this thread for talking to Windows' sound system. It is undone below,
+    // after everything that uses it is gone.
+    let ready = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    while !shared.stop.load(Ordering::Relaxed) {
+        let result = Device::open().and_then(|device| {
+            shared.set_problem(None);
+            device.record(shared, tape)
+        });
+        if let Err(error) = result {
+            shared.set_problem(Some(error.to_string()));
+            // Wait half a second before trying again, but stay quick to stop.
+            for _ in 0..10 {
+                if !shared.stop.load(Ordering::Relaxed) {
+                    std::thread::sleep(PICK_UP);
+                }
+            }
+            let _ = shared.fill(tape); // if this fails, so does the next try, which says why
+        }
+    }
+    if ready {
+        // SAFETY: undoes the successful call above, on the same thread.
+        unsafe { CoUninitialize() };
+    }
+}
+
+impl Shared {
+    fn set_problem(&self, problem: Option<String>) {
+        let mut current = self.problem.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(problem) = &problem
+            && current.is_none()
+        {
+            eprintln!("Hermium: warning: no sound right now ({problem}). Trying again.");
+        }
+        *current = problem;
+    }
+
+    /// Makes every moment that Windows sent nothing for silent, and says how far we are.
+    fn fill(&self, tape: &mut Tape<File>) -> std::io::Result<()> {
+        tape.add_silence(Moment::now().samples_since(self.start) - LATEST)?;
+        self.written.store(tape.written, Ordering::Release);
+        Ok(())
+    }
+}
+
+/// The headset or speaker whose sound is being recorded.
+struct Device {
+    list: IMMDeviceEnumerator,
+    id: String,
+    client: IAudioClient,
+    sound: IAudioCaptureClient,
+}
+
+impl Device {
+    /// Opens the device Windows plays sound on right now.
+    fn open() -> Result<Device, SoundError> {
+        let format = WAVEFORMATEX {
+            wFormatTag: u16::try_from(WAVE_FORMAT_PCM).unwrap_or(1),
+            nChannels: CHANNELS,
+            nSamplesPerSec: RATE,
+            nAvgBytesPerSec: RATE * u32::from(SAMPLE_BYTES),
+            nBlockAlign: SAMPLE_BYTES,
+            wBitsPerSample: 16,
+            cbSize: 0,
+        };
+        // LOOPBACK: a copy of what is played. The other two: let Windows convert it to `format`.
+        let flags = AUDCLNT_STREAMFLAGS_LOOPBACK
+            | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+            | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        let one_second = 10_000_000; // in units of 100 nanoseconds
+        // SAFETY: this thread was prepared in `record`, and `format` lives until the calls return.
+        unsafe {
+            let list: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let device = list.GetDefaultAudioEndpoint(eRender, eConsole)?;
+            let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+            client.Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                flags,
+                one_second,
+                0,
+                &raw const format,
+                None,
+            )?;
+            let sound = client.GetService()?;
+            client.Start()?;
+            Ok(Device {
+                id: device_id(&device)?,
+                list,
+                client,
+                sound,
+            })
+        }
+    }
+
+    /// Records until told to stop, or until Windows plays sound on another device.
+    fn record(&self, shared: &Shared, tape: &mut Tape<File>) -> Result<(), SoundError> {
+        let mut last_check = Instant::now();
+        while !shared.stop.load(Ordering::Relaxed) {
+            std::thread::sleep(PICK_UP);
+            self.pick_up(shared.start, tape)?;
+            shared.fill(tape)?;
+            if last_check.elapsed() >= DEVICE_CHECK {
+                last_check = Instant::now();
+                // SAFETY: only asks Windows which device is in use now.
+                let now = unsafe { self.list.GetDefaultAudioEndpoint(eRender, eConsole) }?;
+                if device_id(&now)? != self.id {
+                    break; // `record` above opens the new one
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts all the sound Windows has for us on the tape.
+    fn pick_up(&self, start: Moment, tape: &mut Tape<File>) -> Result<(), SoundError> {
+        loop {
+            let (mut data, mut count, mut flags, mut played_at) = (std::ptr::null_mut(), 0, 0, 0);
+            // SAFETY: all four are valid places for Windows to write to.
+            unsafe {
+                self.sound.GetBuffer(
+                    &raw mut data,
+                    &raw mut count,
+                    &raw mut flags,
+                    None,
+                    Some(&raw mut played_at),
+                )?;
+            }
+            if count == 0 {
+                return Ok(()); // nothing left, and then there is nothing to give back either
+            }
+            let bytes = byte_count(i64::from(count));
+            let has_flag = |flag: i32| flags & flag.cast_unsigned() != 0;
+            let at = if has_flag(AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0) {
+                tape.written // Windows doesn't know when, so right after the last bit
+            } else {
+                Moment(i64::try_from(played_at).unwrap_or(0)).samples_since(start)
+            };
+            let added = if has_flag(AUDCLNT_BUFFERFLAGS_SILENT.0) || data.is_null() {
+                tape.add_at(at, &vec![0; bytes])
+            } else {
+                // SAFETY: Windows promises `count` samples at `data` until we give them back below.
+                tape.add_at(at, unsafe { std::slice::from_raw_parts(data, bytes) })
+            };
+            // SAFETY: gives back exactly what we got above. `data` is not used after this.
+            unsafe { self.sound.ReleaseBuffer(count) }?;
+            added?;
+        }
+    }
+}
+
+impl Drop for Device {
+    fn drop(&mut self) {
+        // SAFETY: `client` is valid. If it can't stop because the device is gone, it already did.
+        let _ = unsafe { self.client.Stop() };
+    }
+}
+
+/// The text Windows uses to tell sound devices apart.
+fn device_id(device: &IMMDevice) -> Result<String, SoundError> {
+    // SAFETY: Windows gives us a text that ends with a zero. We copy it, then give it back.
+    unsafe {
+        let text = device.GetId()?;
+        let id = String::from_utf16_lossy(text.as_wide());
+        CoTaskMemFree(Some(text.as_ptr().cast()));
+        Ok(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    /// Sound where every sample is the same number in both ears.
+    fn sound(values: std::ops::Range<i16>) -> Vec<u8> {
+        values
+            .flat_map(|value| [value.to_le_bytes(), value.to_le_bytes()].concat())
+            .collect()
+    }
+
+    fn tape(size: i64) -> Tape<Cursor<Vec<u8>>> {
+        Tape::new(Cursor::new(Vec::new()), size)
+    }
+
+    /// The left ear of the samples from number `from` until number `until`.
+    fn heard(tape: &mut Tape<Cursor<Vec<u8>>>, from: i64, until: i64) -> Vec<i16> {
+        let mut output = Vec::new();
+        tape.copy(from, until, &mut output).unwrap();
+        let left = |sample: &[u8]| i16::from_le_bytes([sample[0], sample[1]]);
+        output.chunks(4).map(left).collect()
+    }
+
+    #[test]
+    fn the_newest_sound_replaces_the_oldest() {
+        let mut tape = tape(10);
+        tape.add(&sound(1..8)).unwrap();
+        tape.add(&sound(8..15)).unwrap();
+        assert_eq!(tape.file.get_ref().len(), 40); // never bigger than its size
+        assert_eq!(heard(&mut tape, 9, 14), [10, 11, 12, 13, 14]);
+        // Samples 2 and 3 were recorded over, and 14 and 15 don't exist yet: all silent.
+        assert_eq!(heard(&mut tape, 2, 6), [0, 0, 5, 6]);
+        assert_eq!(heard(&mut tape, 12, 16), [13, 14, 0, 0]);
+        assert_eq!(heard(&mut tape, -2, 1), [0, 0, 0]);
+        assert_eq!(heard(&mut tape, 20, 22), [0, 0]);
+    }
+
+    #[test]
+    fn a_gap_becomes_silence_of_the_same_length() {
+        let mut tape = tape(samples(1000));
+        tape.add_at(0, &sound(1..4)).unwrap();
+        let later = samples(200);
+        tape.add_at(later, &sound(7..9)).unwrap();
+        assert_eq!(tape.written, later + 2);
+        assert_eq!(heard(&mut tape, 0, 5), [1, 2, 3, 0, 0]);
+        assert_eq!(heard(&mut tape, later - 1, later + 2), [0, 7, 8]);
+    }
+
+    #[test]
+    fn silence_longer_than_the_tape_is_quick_and_complete() {
+        let mut tape = tape(10);
+        tape.add(&sound(1..11)).unwrap();
+        let end = i64::MAX / 2;
+        tape.add_silence(end).unwrap();
+        assert_eq!(tape.written, end);
+        assert_eq!(heard(&mut tape, end - 10, end), [0; 10]);
+    }
+
+    #[test]
+    fn sound_we_already_have_is_not_added_twice() {
+        let mut tape = tape(samples(1000));
+        tape.add_silence(samples(100)).unwrap();
+        // 100 ms of sound that started 80 ms ago: only the last 20 ms are new.
+        let packet = vec![1; byte_count(samples(100))];
+        tape.add_at(samples(20), &packet).unwrap();
+        assert_eq!(tape.written, samples(120));
+    }
+
+    #[test]
+    fn a_slow_or_fast_sound_card_is_corrected_bit_by_bit() {
+        let packet = sound(1..11);
+        for (off_by, added) in [(0, 10), (DRIFT, 10), (DRIFT + 1, 11), (-DRIFT - 1, 9)] {
+            let mut tape = tape(samples(1000));
+            tape.add_silence(samples(500)).unwrap();
+            tape.add_at(samples(500) + off_by, &packet).unwrap();
+            assert_eq!(tape.written - samples(500), added, "off by {off_by}");
+        }
+    }
+
+    #[test]
+    fn an_output_that_is_taken_has_its_own_message() {
+        let message = |code| SoundError::from(windows::core::Error::from_hresult(code)).to_string();
+        assert_eq!(
+            message(AUDCLNT_E_DEVICE_IN_USE),
+            "another program is using this sound output"
+        );
+        let other = message(windows::Win32::Media::Audio::AUDCLNT_E_DEVICE_INVALIDATED);
+        assert!(other.starts_with("Windows did not give access"));
+    }
+
+    #[test]
+    fn moments_count_in_samples() {
+        let start = Moment(5);
+        let later = start.plus_seconds(1.5);
+        assert_eq!(later.samples_since(start), 72_000);
+        assert!((later.seconds_since(start) - 1.5).abs() < 1e-9);
+        let file_time = Moment::from_system_time(SystemTime::now());
+        assert!(Moment::now() >= file_time);
+    }
+}

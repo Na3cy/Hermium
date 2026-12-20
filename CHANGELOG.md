@@ -7,6 +7,10 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Clips have sound: everything you hear on your PC. Turn it off with `game_sound`.
+
 ## [0.1.0-beta.1] - 2026-12-20
 
 The first test version, for beta testers.

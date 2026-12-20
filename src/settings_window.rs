@@ -79,6 +79,13 @@ impl SettingsWindow {
                 ui.heading("Video");
                 self.video(ui);
                 ui.separator();
+                ui.heading("Sound");
+                let sound = &mut self.settings.game_sound;
+                ui.checkbox(
+                    sound,
+                    "Record the PC's sound (the game and all else you hear)",
+                );
+                ui.separator();
                 ui.heading("Games");
                 self.games(ui);
                 ui.separator();

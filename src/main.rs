@@ -20,6 +20,7 @@ mod screenshot; // the code in screenshot.rs
 mod settings; // the code in settings.rs
 mod settings_window; // the code in settings_window.rs
 mod shrink; // the code in shrink.rs
+mod sound; // the code in sound.rs
 mod startup; // the code in startup.rs
 mod tray; // the code in tray.rs
 
@@ -28,6 +29,7 @@ use hotkey::{Hotkey, HotkeyError};
 use popup_window::Ding;
 use settings::Settings;
 use shrink::Shrunk;
+use sound::{Moment, Sound};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode};
 use std::sync::mpsc::{Receiver, Sender};
@@ -155,10 +157,28 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-/// What the buffer was recorded with, or `None` if nothing was recorded yet. It stays after a
+/// What was recorded, or `None` if nothing was recorded yet. It stays after a
 /// game closes, because the last clip is still in the buffer until the next game.
 /// Whoever uses the buffer holds the lock, so a save and a new recording never overlap.
-type Recorded = Mutex<Option<Settings>>;
+type Recorded = Mutex<Option<Recording>>;
+
+/// What is in the buffer.
+struct Recording {
+    /// The settings it was recorded with.
+    settings: Settings,
+    /// The sound that belongs to it, unless that is turned off.
+    sound: Option<Sound>,
+    /// When the first picture was recorded, as far as we know. Needed to add the right sound.
+    start: Option<Moment>,
+}
+
+impl Recording {
+    /// Looks again when the recording started. The earliest answer is the best one.
+    fn update_start(&mut self, buffer: &Path) {
+        let found = replay::recording_start(buffer);
+        self.start = self.start.into_iter().chain(found).min();
+    }
+}
 
 /// Everything the main thread needs to do what the hotkeys and the menu ask for.
 struct App {
@@ -189,28 +209,38 @@ impl App {
                 }
                 std::process::exit(0);
             }
-            TAKE_SCREENSHOT => self.report("Screenshot saved", self.take_screenshot()),
-            _ => self.report("Clip saved", self.save_clip()),
+            TAKE_SCREENSHOT => self.report(self.take_screenshot()),
+            _ => self.report(self.save_clip()),
         }
     }
 
-    fn take_screenshot(&self) -> Result<PathBuf, String> {
+    /// Returns the new file, and what to tell the person about it.
+    fn take_screenshot(&self) -> Result<(PathBuf, String), String> {
         let folder = &self.settings.output_folder;
         let output = replay::unique_path(folder, "screenshot", "png", seconds_since_1970());
         screenshot::take(&self.settings, &output).map_err(|e| e.to_string())?;
-        Ok(output)
+        Ok((output, "Screenshot saved".to_string()))
     }
 
-    fn save_clip(&self) -> Result<PathBuf, String> {
-        let recorded = lock(&self.recorded); // held until the clip is saved
-        // Use the settings the buffer was recorded with. The current ones may be newer.
-        let Some(recorded_with) = recorded.as_ref() else {
+    /// Returns the new file, and what to tell the person about it.
+    fn save_clip(&self) -> Result<(PathBuf, String), String> {
+        let mut recorded = lock(&self.recorded); // held until the clip is saved
+        let Some(recording) = recorded.as_mut() else {
             return Err("no game has been recorded yet, so there is nothing to save".to_string());
         };
         let folder = &self.settings.output_folder;
         let output = replay::unique_path(folder, "clip", "mp4", seconds_since_1970());
-        replay::save_clip(&self.buffer, recorded_with, &output).map_err(|e| e.to_string())?;
-        Ok(output)
+        recording.update_start(&self.buffer);
+        let sound = recording.sound.as_ref().zip(recording.start);
+        // Use the settings the buffer was recorded with. The current ones may be newer.
+        replay::save_clip(&self.buffer, &recording.settings, sound, &output)
+            .map_err(|e| e.to_string())?;
+        // All in one popup, because a second one would replace the first before you see it.
+        let text = match recording.sound.as_ref().and_then(Sound::problem) {
+            Some(problem) => format!("Clip saved, but some sound is missing: {problem}"),
+            None => "Clip saved".to_string(),
+        };
+        Ok((output, text))
     }
 
     /// Makes a small version of the newest clip. This takes a few seconds, so it runs on its
@@ -251,11 +281,11 @@ impl App {
     }
 
     /// Tells the person how saving went.
-    fn report(&self, saved: &str, result: Result<PathBuf, String>) {
+    fn report(&self, result: Result<(PathBuf, String), String>) {
         match result {
-            Ok(output) => {
+            Ok((output, text)) => {
                 println!("Saved {}", output.display());
-                popup(&self.settings, saved, Ding::WhenHidden);
+                popup(&self.settings, &text, Ding::WhenHidden);
             }
             Err(error) => {
                 eprintln!("Hermium: {error}");
@@ -348,7 +378,7 @@ fn create_folder(folder: &Path) -> Result<(), String> {
 
 /// Waits until nobody else holds the lock, then takes it. It is given back by itself when
 /// the result goes out of use.
-fn lock(recorded: &Recorded) -> MutexGuard<'_, Option<Settings>> {
+fn lock(recorded: &Recorded) -> MutexGuard<'_, Option<Recording>> {
     // "Poisoned" means another thread crashed while holding the lock. The value is only ever
     // replaced as a whole, so it is still fine to use.
     recorded.lock().unwrap_or_else(PoisonError::into_inner)
@@ -407,6 +437,7 @@ fn record(
         if let Some(child) = &mut ffmpeg
             && let Ok(Some(status)) = child.try_wait()
         {
+            stop(&mut ffmpeg, recorded);
             return format!(
                 "the recording stopped unexpectedly ({status}).\n\
                  Please report it at https://github.com/Na3cy/Hermium/issues"
@@ -417,16 +448,28 @@ fn record(
             Ok(Some(target)) if ffmpeg.is_none() => {
                 // Starting empties the buffer, so wait here if a clip is being saved right now.
                 let mut recorded = lock(recorded);
+                *recorded = None; // lets go of the old sound file, so it can be removed
                 match replay::start(&settings, buffer) {
                     Ok(child) => ffmpeg = Some(child),
                     Err(error) => return error.to_string(),
                 }
-                *recorded = Some(settings.clone());
+                let mut sound = None;
+                if settings.game_sound {
+                    match Sound::start(buffer, settings.clip_seconds) {
+                        Ok(started) => sound = Some(started),
+                        Err(error) => return error.to_string(),
+                    }
+                }
+                *recorded = Some(Recording {
+                    settings: settings.clone(),
+                    sound,
+                    start: None,
+                });
                 println!("Recording {target}.");
                 popup(&settings, &format!("Recording {target}"), Ding::Never);
             }
             Ok(None) if ffmpeg.is_some() => {
-                stop(&mut ffmpeg);
+                stop(&mut ffmpeg, recorded);
                 println!(
                     "The game closed. You can still press {} to save its last {} seconds, until the next game starts.",
                     settings.hotkey, settings.clip_seconds
@@ -448,6 +491,13 @@ fn record(
             Ok(_) | Err(_) => {}
         }
 
+        // Skip this while a clip is being saved. There is always a next time.
+        if let Ok(mut recorded) = recorded.try_lock()
+            && let Some(recording) = recorded.as_mut()
+        {
+            recording.update_start(buffer);
+        }
+
         // The main thread reads the new settings, because the hotkeys belong to it.
         let now = settings_changed_at();
         if now != last_change {
@@ -460,9 +510,11 @@ fn record(
                 Ok(games) => games,
                 Err(error) => return error,
             };
-            // Only start over if FFmpeg has to do something different now.
-            if replay::buffer_args(&settings) != replay::buffer_args(&new) {
-                stop(&mut ffmpeg);
+            // Only start over if something has to be recorded differently now.
+            if replay::buffer_args(&settings) != replay::buffer_args(&new)
+                || settings.game_sound != new.game_sound
+            {
+                stop(&mut ffmpeg, recorded);
             }
             settings = new;
         }
@@ -488,11 +540,16 @@ fn target(games: Option<&[Game]>) -> std::io::Result<Option<&str>> {
     Ok(games::find_running(games, &running).map(|game| game.name.as_str()))
 }
 
-/// Stops the recording, if there is one.
-fn stop(ffmpeg: &mut Option<Child>) {
+/// Stops the recording, if there is one. What was recorded can still be saved.
+fn stop(ffmpeg: &mut Option<Child>, recorded: &Recorded) {
     if let Some(mut child) = ffmpeg.take() {
         let _ = child.kill(); // it may have just stopped by itself, which is fine
         let _ = child.wait();
+    }
+    if let Some(recording) = lock(recorded).as_mut()
+        && let Some(sound) = &mut recording.sound
+    {
+        sound.stop();
     }
 }
 
