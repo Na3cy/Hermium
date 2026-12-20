@@ -16,12 +16,13 @@ mod startup; // the code in startup.rs
 mod tray; // the code in tray.rs
 
 use games::Game;
-use hotkey::Hotkey;
+use hotkey::{Hotkey, HotkeyError};
 use settings::Settings;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode};
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tray::Tray;
 
 fn main() -> ExitCode {
@@ -46,11 +47,13 @@ const TAKE_SCREENSHOT: i32 = 2;
 const OPEN_CLIPS: i32 = 3;
 const OPEN_SETTINGS: i32 = 4;
 const QUIT: i32 = 5;
+/// Not in the menu: settings.json changed.
+const RELOAD: i32 = 6;
 
 /// Starts Hermium as just the settings window.
 const SETTINGS_ARGUMENT: &str = "--settings";
 
-/// How often to check whether a game started or stopped.
+/// How often to check whether a game started or stopped, or the settings changed.
 const GAME_CHECK: Duration = Duration::from_secs(2);
 
 /// Does the real work. Any error is returned as a message for `main` to print.
@@ -65,11 +68,8 @@ fn run() -> Result<(), String> {
     }
     // Claim the hotkeys first. If another Hermium is already running, this fails
     // before we touch its recording.
-    Hotkey::parse(&settings.hotkey)
-        .and_then(|hotkey| hotkey.register(SAVE_CLIP, &settings.hotkey))
-        .map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&settings.output_folder)
-        .map_err(|e| format!("could not create {}: {e}", settings.output_folder.display()))?;
+    claim(SAVE_CLIP, &settings.hotkey).map_err(|e| e.to_string())?;
+    create_folder(&settings.output_folder)?;
 
     // The tray icon is a bonus: without it, the hotkeys still work. It comes early, so it
     // can show the problems below.
@@ -77,111 +77,183 @@ fn run() -> Result<(), String> {
         .inspect_err(|error| eprintln!("Hermium: warning: {error}."))
         .ok();
 
-    // The screenshot key is a bonus too: if another program already uses it, warn and
-    // keep going, so clips still work.
-    let screenshots_on = !settings.screenshot_hotkey.is_empty()
-        && match Hotkey::parse(&settings.screenshot_hotkey)
-            .and_then(|hotkey| hotkey.register(TAKE_SCREENSHOT, &settings.screenshot_hotkey))
-        {
-            Ok(()) => true,
-            Err(error) => {
-                eprintln!("Hermium: warning: {error}. Screenshots are off; clips still work.");
-                popup(&settings, &format!("Screenshots are off: {error}"));
-                false
-            }
-        };
-
-    // 2. Record in the background: while a game runs, or all the time if game detection is off.
+    // 2. Record in the background.
     let buffer = replay::buffer_folder();
-    let games = if settings.game_detection {
-        Some(games::list(&settings.extra_games).map_err(|e| format!("games.json: {e}"))?)
-    } else {
-        None
-    };
-    // Shared with the recording thread: true once there is something to save. It stays true
-    // after a game closes, because the last clip is still in the buffer until the next game.
-    // Whoever uses the buffer holds the lock, so a save and a new recording never overlap.
-    let can_save = Arc::new(Mutex::new(false));
+    let recorded = Arc::new(Mutex::new(None));
+    let (updates, new_settings) = std::sync::mpsc::channel();
     std::thread::spawn({
-        let (settings, buffer, can_save) = (settings.clone(), buffer.clone(), can_save.clone());
+        let (settings, buffer, recorded) = (settings.clone(), buffer.clone(), recorded.clone());
         move || {
             // Without the recording there is nothing to save, so if it fails, stop Hermium too.
-            let error = record(&settings, games.as_deref(), &buffer, &can_save);
+            let error = record(settings, &new_settings, &buffer, &recorded);
             eprintln!("Hermium: {error}");
             std::process::exit(1);
         }
     });
 
+    let mut app = App {
+        settings,
+        tray,
+        buffer,
+        recorded,
+        updates,
+        settings_window: None,
+    };
+    app.claim_screenshot_key();
     println!(
         "Press {} to save the last {} seconds. Press Ctrl+C to quit.",
-        settings.hotkey, settings.clip_seconds
+        app.settings.hotkey, app.settings.clip_seconds
     );
-    if screenshots_on {
-        println!("Press {} to save a screenshot.", settings.screenshot_hotkey);
-    }
     println!(
         "(A clip can only hold what was recorded since the recording started, so the full {} seconds are ready after {} seconds.)",
-        settings.clip_seconds, settings.clip_seconds
+        app.settings.clip_seconds, app.settings.clip_seconds
     );
 
-    // The settings window, while it is open.
-    let mut settings_window: Option<Child> = None;
-
     // 3. Wait for a hotkey or a choice from the tray menu, and do what it asks.
-    hotkey::wait_for_presses(|action| {
-        let folder = &settings.output_folder;
+    hotkey::wait_for_presses(|action| app.handle(action));
+    Ok(())
+}
+
+/// What the buffer was recorded with, or `None` if nothing was recorded yet. It stays after a
+/// game closes, because the last clip is still in the buffer until the next game.
+/// Whoever uses the buffer holds the lock, so a save and a new recording never overlap.
+type Recorded = Mutex<Option<Settings>>;
+
+/// Everything the main thread needs to do what the hotkeys and the menu ask for.
+struct App {
+    settings: Settings,
+    tray: Option<Tray>,
+    /// The folder with the recorded pieces.
+    buffer: PathBuf,
+    recorded: Arc<Recorded>,
+    /// Sends new settings to the recording thread.
+    updates: Sender<Settings>,
+    /// The settings window, while it is open.
+    settings_window: Option<Child>,
+}
+
+impl App {
+    /// Does what a hotkey or a menu choice asks for.
+    fn handle(&mut self, action: i32) {
         match action {
-            OPEN_CLIPS => return open_with("explorer", folder),
-            OPEN_SETTINGS => return open_settings_window(&mut settings_window),
+            OPEN_CLIPS => open_with("explorer", &self.settings.output_folder),
+            OPEN_SETTINGS => open_settings_window(&mut self.settings_window),
+            RELOAD => self.reload(),
             QUIT => {
-                if let Some(tray) = &tray {
+                if let Some(tray) = &self.tray {
                     tray.remove();
                 }
                 std::process::exit(0);
             }
-            _ => {} // saving a clip or a screenshot, below
+            TAKE_SCREENSHOT => self.report("Screenshot saved", self.take_screenshot()),
+            _ => self.report("Clip saved", self.save_clip()),
         }
-        let result = if action == TAKE_SCREENSHOT {
-            let output = replay::unique_path(folder, "screenshot", "png", seconds_since_1970());
-            screenshot::take(&settings, &output)
-                .map(|()| output)
-                .map_err(|e| e.to_string())
-        } else {
-            let can_save = lock(&can_save); // held until the clip is saved
-            if *can_save {
-                let output = replay::unique_path(folder, "clip", "mp4", seconds_since_1970());
-                replay::save_clip(&buffer, &settings, &output)
-                    .map(|()| output)
-                    .map_err(|e| e.to_string())
-            } else {
-                Err("no game has been recorded yet, so there is nothing to save".to_string())
-            }
+    }
+
+    fn take_screenshot(&self) -> Result<PathBuf, String> {
+        let folder = &self.settings.output_folder;
+        let output = replay::unique_path(folder, "screenshot", "png", seconds_since_1970());
+        screenshot::take(&self.settings, &output).map_err(|e| e.to_string())?;
+        Ok(output)
+    }
+
+    fn save_clip(&self) -> Result<PathBuf, String> {
+        let recorded = lock(&self.recorded); // held until the clip is saved
+        // Use the settings the buffer was recorded with. The current ones may be newer.
+        let Some(recorded_with) = recorded.as_ref() else {
+            return Err("no game has been recorded yet, so there is nothing to save".to_string());
         };
+        let folder = &self.settings.output_folder;
+        let output = replay::unique_path(folder, "clip", "mp4", seconds_since_1970());
+        replay::save_clip(&self.buffer, recorded_with, &output).map_err(|e| e.to_string())?;
+        Ok(output)
+    }
+
+    /// Tells the person how saving went.
+    fn report(&self, saved: &str, result: Result<PathBuf, String>) {
         match result {
             Ok(output) => {
                 println!("Saved {}", output.display());
-                let text = if action == TAKE_SCREENSHOT {
-                    "Screenshot saved"
-                } else {
-                    "Clip saved"
-                };
-                popup(&settings, text);
+                popup(&self.settings, saved);
             }
             Err(error) => {
                 eprintln!("Hermium: {error}");
-                popup(&settings, &format!("Not saved: {error}"));
+                popup(&self.settings, &format!("Not saved: {error}"));
             }
         }
-    });
-    Ok(())
+    }
+
+    /// Reads settings.json again and starts using what changed.
+    fn reload(&mut self) {
+        let mut new = match Settings::load() {
+            Ok(new) => new,
+            Err(error) => return self.warn(&format!("The new settings are not used: {error}")),
+        };
+        if new.start_with_windows != self.settings.start_with_windows
+            && let Err(error) = startup::sync(new.start_with_windows)
+        {
+            self.warn(&error.to_string());
+        }
+        if let Err(error) = create_folder(&new.output_folder) {
+            self.warn(&format!("Kept the old clips folder: {error}"));
+            new.output_folder.clone_from(&self.settings.output_folder);
+        }
+        let old_keys = (&self.settings.hotkey, &self.settings.screenshot_hotkey);
+        let keys_changed = old_keys != (&new.hotkey, &new.screenshot_hotkey);
+        if keys_changed {
+            // Give both back first, so the two can also swap places.
+            hotkey::release(SAVE_CLIP);
+            hotkey::release(TAKE_SCREENSHOT);
+            if let Err(error) = claim(SAVE_CLIP, &new.hotkey) {
+                self.warn(&format!("Kept {}: {error}", self.settings.hotkey));
+                new.hotkey.clone_from(&self.settings.hotkey);
+                let _ = claim(SAVE_CLIP, &new.hotkey);
+            }
+        }
+        self.settings = new;
+        if keys_changed {
+            self.claim_screenshot_key();
+        }
+        // This only fails if the recording thread is gone, and then Hermium stops anyway.
+        let _ = self.updates.send(self.settings.clone());
+        println!("Using the new settings.");
+    }
+
+    /// The screenshot key is a bonus: if another program already uses it, warn and keep
+    /// going, so clips still work.
+    fn claim_screenshot_key(&self) {
+        let key = &self.settings.screenshot_hotkey;
+        if key.is_empty() {
+            return; // screenshots are turned off
+        }
+        match claim(TAKE_SCREENSHOT, key) {
+            Ok(()) => println!("Press {key} to save a screenshot."),
+            Err(error) => self.warn(&format!("Screenshots are off: {error}")),
+        }
+    }
+
+    fn warn(&self, text: &str) {
+        eprintln!("Hermium: warning: {text}");
+        popup(&self.settings, text);
+    }
+}
+
+/// Asks Windows for the hotkey written as `name`. `action` is what it should do.
+fn claim(action: i32, name: &str) -> Result<(), HotkeyError> {
+    Hotkey::parse(name)?.register(action, name)
+}
+
+fn create_folder(folder: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(folder)
+        .map_err(|e| format!("could not create {}: {e}", folder.display()))
 }
 
 /// Waits until nobody else holds the lock, then takes it. It is given back by itself when
 /// the result goes out of use.
-fn lock(can_save: &Mutex<bool>) -> MutexGuard<'_, bool> {
-    // "Poisoned" means another thread crashed while holding the lock. The value is only a
-    // yes or no, so it is still fine to use.
-    can_save.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock(recorded: &Recorded) -> MutexGuard<'_, Option<Settings>> {
+    // "Poisoned" means another thread crashed while holding the lock. The value is only ever
+    // replaced as a whole, so it is still fine to use.
+    recorded.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Shows `text` as a small popup, if popups are on in the settings.
@@ -213,16 +285,22 @@ fn open_with(program: &str, path: &Path) {
     }
 }
 
-/// Keeps the replay buffer recording while one of `games` runs, or all the time if
-/// `games` is `None`. Only returns if something goes wrong, with the reason.
+/// Keeps the replay buffer recording while a game runs, or all the time if game detection is
+/// off. Switches to newer settings as they come in through `new_settings`.
+/// Only returns if something goes wrong, with the reason.
 fn record(
-    settings: &Settings,
-    games: Option<&[Game]>,
+    mut settings: Settings,
+    new_settings: &Receiver<Settings>,
     buffer: &Path,
-    can_save: &Mutex<bool>,
+    recorded: &Recorded,
 ) -> String {
+    let mut games = match game_list(&settings) {
+        Ok(games) => games,
+        Err(error) => return error,
+    };
     let mut ffmpeg: Option<Child> = None;
     let mut warned = false; // so a problem is reported once, not every 2 seconds
+    let mut last_change = settings_changed_at();
     if games.is_some() {
         println!("Waiting for a game to start...");
     }
@@ -237,63 +315,98 @@ fn record(
             );
         }
 
-        // What we should be recording right now, or `None` for nothing.
-        let target = if let Some(games) = games {
-            let running = match games::running_programs() {
-                Ok(running) => running,
-                Err(error) => {
-                    // Change nothing and ask again later, but say so the first time.
-                    if !warned {
-                        eprintln!(
-                            "Hermium: warning: could not see which programs are running ({error}). Trying again."
-                        );
-                        popup(
-                            settings,
-                            "Can't see which programs are running. Trying again.",
-                        );
-                        warned = true;
-                    }
-                    std::thread::sleep(GAME_CHECK);
-                    continue;
-                }
-            };
-            games::find_running(games, &running).map(|game| game.name.as_str())
-        } else {
-            Some("your screen")
-        };
-
-        ffmpeg = match (target, ffmpeg) {
-            (Some(target), None) => {
+        match target(games.as_deref()) {
+            Ok(Some(target)) if ffmpeg.is_none() => {
                 // Starting empties the buffer, so wait here if a clip is being saved right now.
-                let mut can_save = lock(can_save);
-                match replay::start(settings, buffer) {
-                    Ok(child) => {
-                        *can_save = true;
-                        println!("Recording {target}.");
-                        popup(settings, &format!("Recording {target}"));
-                        Some(child)
-                    }
+                let mut recorded = lock(recorded);
+                match replay::start(&settings, buffer) {
+                    Ok(child) => ffmpeg = Some(child),
                     Err(error) => return error.to_string(),
                 }
+                *recorded = Some(settings.clone());
+                println!("Recording {target}.");
+                popup(&settings, &format!("Recording {target}"));
             }
-            (None, Some(mut child)) => {
-                let _ = child.kill(); // it may have just stopped by itself, which is fine
-                let _ = child.wait();
+            Ok(None) if ffmpeg.is_some() => {
+                stop(&mut ffmpeg);
                 println!(
                     "The game closed. You can still press {} to save its last {} seconds, until the next game starts.",
                     settings.hotkey, settings.clip_seconds
                 );
-                None
             }
-            (_, unchanged) => unchanged,
-        };
-        std::thread::sleep(GAME_CHECK);
+            // Change nothing and ask again later, but say so the first time.
+            Err(error) if !warned => {
+                eprintln!(
+                    "Hermium: warning: could not see which programs are running ({error}). Trying again."
+                );
+                popup(
+                    &settings,
+                    "Can't see which programs are running. Trying again.",
+                );
+                warned = true;
+            }
+            // Already doing the right thing, or already told about the problem.
+            Ok(_) | Err(_) => {}
+        }
+
+        // The main thread reads the new settings, because the hotkeys belong to it.
+        let now = settings_changed_at();
+        if now != last_change {
+            last_change = now;
+            tray::send_to_main(RELOAD);
+        }
+        // Wait until the next check, or until new settings come in.
+        if let Ok(new) = new_settings.recv_timeout(GAME_CHECK) {
+            games = match game_list(&new) {
+                Ok(games) => games,
+                Err(error) => return error,
+            };
+            // Only start over if FFmpeg has to do something different now.
+            if replay::buffer_args(&settings) != replay::buffer_args(&new) {
+                stop(&mut ffmpeg);
+            }
+            settings = new;
+        }
     }
+}
+
+/// The games to look for, or `None` if game detection is off.
+fn game_list(settings: &Settings) -> Result<Option<Vec<Game>>, String> {
+    if !settings.game_detection {
+        return Ok(None);
+    }
+    games::list(&settings.extra_games)
+        .map(Some)
+        .map_err(|e| format!("games.json: {e}"))
+}
+
+/// What should be recorded right now, or `None` for nothing.
+fn target(games: Option<&[Game]>) -> std::io::Result<Option<&str>> {
+    let Some(games) = games else {
+        return Ok(Some("your screen"));
+    };
+    let running = games::running_programs()?;
+    Ok(games::find_running(games, &running).map(|game| game.name.as_str()))
+}
+
+/// Stops the recording, if there is one.
+fn stop(ffmpeg: &mut Option<Child>) {
+    if let Some(mut child) = ffmpeg.take() {
+        let _ = child.kill(); // it may have just stopped by itself, which is fine
+        let _ = child.wait();
+    }
+}
+
+/// When settings.json was last changed, or `None` if it can't be read right now.
+fn settings_changed_at() -> Option<SystemTime> {
+    std::fs::metadata(Settings::file_path())
+        .and_then(|file| file.modified())
+        .ok()
 }
 
 /// The current time as seconds since 1 January 1970, the usual way computers count time.
 fn seconds_since_1970() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }

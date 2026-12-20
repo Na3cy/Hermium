@@ -98,6 +98,19 @@ impl Tray {
     }
 }
 
+/// Asks the main thread to do something, as if it was chosen in the menu. Any thread can use this.
+pub fn send_to_main(action: i32) {
+    // SAFETY: only sends plain numbers. If the thread doesn't exist, nothing happens.
+    unsafe {
+        PostThreadMessageW(
+            MAIN_THREAD.load(Ordering::Relaxed),
+            MENU_CHOSEN,
+            usize::try_from(action).unwrap_or(0),
+            0,
+        )
+    };
+}
+
 /// Shows a small popup from the tray icon, without a sound. Does nothing without an icon.
 pub fn popup(text: &str) {
     let window = WINDOW.load(Ordering::Relaxed) as HWND;
@@ -252,12 +265,7 @@ fn open_menu(window: HWND) {
         // menu can close by itself the next time it opens.
         PostMessageW(window, WM_NULL, 0, 0);
         if chosen != 0 {
-            PostThreadMessageW(
-                MAIN_THREAD.load(Ordering::Relaxed),
-                MENU_CHOSEN,
-                usize::try_from(chosen).unwrap_or(0),
-                0,
-            );
+            send_to_main(chosen);
         }
         DestroyMenu(menu);
     }

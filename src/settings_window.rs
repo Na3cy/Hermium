@@ -207,7 +207,7 @@ impl SettingsWindow {
                 self.message = match save(&self.settings, &Settings::file_path(), self.broken) {
                     Ok(()) => {
                         self.broken = false;
-                        "Saved. Quit Hermium and start it again to use this.".to_string()
+                        "Saved. Hermium uses this in a few seconds.".to_string()
                     }
                     Err(error) => format!("Not saved: {error}"),
                 };
