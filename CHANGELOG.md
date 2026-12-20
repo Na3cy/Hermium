@@ -12,6 +12,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Clips have sound: everything you hear on your PC. Turn it off with `game_sound`.
 - **Choose...** button in the settings window to pick the folder for your clips.
 - In a game in exclusive fullscreen you hear an error sound if a clip or screenshot could not be saved.
+- **Trim last clip...** in the tray menu cuts the start and end off the newest clip. The part you keep
+  is copied without re-encoding, into a new file next to the original.
 
 ### Changed
 

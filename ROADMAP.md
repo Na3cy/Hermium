@@ -51,7 +51,7 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 ### Phase 4: Trim and share (medium)
 
 - [ ] Open a clip right after saving it
-- [ ] Trim the start and end of a clip
+- [x] Trim the start and end of a clip
 - [x] Compress to fit an upload limit (for example 20 MB for Discord)
 
 ### Phase 5: Basic sound (medium)

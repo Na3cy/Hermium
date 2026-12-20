@@ -25,6 +25,9 @@ mod shrink; // the code in shrink.rs
 mod sound; // the code in sound.rs
 mod startup; // the code in startup.rs
 mod tray; // the code in tray.rs
+mod trim; // the code in trim.rs
+mod trim_window; // the code in trim_window.rs
+mod window; // the code in window.rs
 
 use games::Game;
 use hotkey::{Hotkey, HotkeyError};
@@ -42,11 +45,11 @@ use tray::Tray;
 
 fn main() -> ExitCode {
     show_crashes();
-    // The tray menu starts Hermium a second time with this, just to show the window.
-    let result = if std::env::args().any(|arg| arg == SETTINGS_ARGUMENT) {
-        settings_window::run()
-    } else {
-        run()
+    // The tray menu starts Hermium a second time with this, just to show a window.
+    let result = match std::env::args().nth(1).as_deref() {
+        Some(SETTINGS_ARGUMENT) => settings_window::run(),
+        Some(TRIM_ARGUMENT) => trim_window::run(),
+        _ => run(),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -77,11 +80,14 @@ const OPEN_CLIPS: i32 = 3;
 const OPEN_SETTINGS: i32 = 4;
 const QUIT: i32 = 5;
 const SHRINK_CLIP: i32 = 7;
+const TRIM_CLIP: i32 = 8;
 /// Not in the menu: settings.json changed.
 const RELOAD: i32 = 6;
 
 /// Starts Hermium as just the settings window.
 const SETTINGS_ARGUMENT: &str = "--settings";
+/// Starts Hermium as just the window for trimming the last clip.
+const TRIM_ARGUMENT: &str = "--trim";
 
 /// How often to check whether a game started or stopped, or the settings changed.
 const GAME_CHECK: Duration = Duration::from_secs(2);
@@ -142,6 +148,7 @@ fn run() -> Result<(), String> {
         recorded,
         updates,
         settings_window: None,
+        trim_window: None,
         shrinking: None,
     };
     app.claim_screenshot_key();
@@ -193,6 +200,8 @@ struct App {
     updates: Sender<Settings>,
     /// The settings window, while it is open.
     settings_window: Option<Child>,
+    /// The window for trimming, while it is open.
+    trim_window: Option<Child>,
     /// The thread that shrinks a clip, if one was started.
     shrinking: Option<JoinHandle<()>>,
 }
@@ -202,7 +211,8 @@ impl App {
     fn handle(&mut self, action: i32) {
         match action {
             OPEN_CLIPS => open_with("explorer", &self.settings.output_folder),
-            OPEN_SETTINGS => open_settings_window(&mut self.settings_window),
+            OPEN_SETTINGS => open_window(&mut self.settings_window, SETTINGS_ARGUMENT),
+            TRIM_CLIP => open_window(&mut self.trim_window, TRIM_ARGUMENT),
             SHRINK_CLIP => self.shrink_clip(),
             RELOAD => self.reload(),
             QUIT => {
@@ -397,18 +407,17 @@ fn popup(settings: &Settings, text: &str, ding: Ding) {
     }
 }
 
-/// Opens the settings window, unless it is already open.
-fn open_settings_window(window: &mut Option<Child>) {
+/// Opens one of our windows, unless it is already open.
+fn open_window(window: &mut Option<Child>, argument: &str) {
     if let Some(window) = window
         && matches!(window.try_wait(), Ok(None))
     {
         return;
     }
-    let started =
-        std::env::current_exe().and_then(|exe| Command::new(exe).arg(SETTINGS_ARGUMENT).spawn());
+    let started = std::env::current_exe().and_then(|exe| Command::new(exe).arg(argument).spawn());
     match started {
         Ok(child) => *window = Some(child),
-        Err(error) => eprintln!("Hermium: could not open the settings window: {error}"),
+        Err(error) => eprintln!("Hermium: could not open the window: {error}"),
     }
 }
 

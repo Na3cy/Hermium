@@ -175,7 +175,7 @@ fn run(args: &[String]) -> Result<(), ShrinkError> {
 
 /// How long a clip is. FFmpeg prints it when it opens a file, and then stops with an error
 /// because we don't tell it what to make. That error is expected.
-fn length(clip: &Path) -> Result<Duration, ShrinkError> {
+pub fn length(clip: &Path) -> Result<Duration, ShrinkError> {
     let output = ffmpeg::command()
         .args(["-nostdin", "-hide_banner", "-i"])
         .arg(clip)
@@ -196,7 +196,7 @@ fn parse_length(text: &str) -> Option<Duration> {
 }
 
 /// The clip in `folder` that was saved last. Small versions don't count.
-fn find_newest(folder: &Path) -> Option<PathBuf> {
+pub fn find_newest(folder: &Path) -> Option<PathBuf> {
     std::fs::read_dir(folder)
         .ok()?
         .filter_map(Result::ok)
