@@ -46,7 +46,7 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 - [ ] Start with Windows, as a clear on/off switch (in review)
 - [x] Small "clip saved" and "recording started" popups (no game overlay)
 - [ ] Installer, with a normal uninstall (in review)
-- [ ] Reset settings, and a logging mode for bug reports
+- [x] Reset settings, and a log file for bug reports
 
 ### Phase 4: Trim and share (medium)
 

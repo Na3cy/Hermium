@@ -1,5 +1,6 @@
 //! The clips on your PC: finding them in the clips folder, and giving them another name.
 
+use crate::log;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -71,9 +72,9 @@ pub fn make_room(folder: &Path, limit: u64) {
     for clip in over_limit(&list(folder), limit) {
         let name = name(&clip.path);
         match std::fs::remove_file(&clip.path) {
-            Ok(()) => println!("Over the storage limit, so {name} is deleted."),
+            Ok(()) => log::say(&format!("Over the storage limit, so {name} is deleted.")),
             // Probably open in another program. The next saved clip tries it again.
-            Err(error) => eprintln!("Hermium: warning: could not delete {name}: {error}"),
+            Err(error) => log::problem(&format!("warning: could not delete {name}: {error}")),
         }
     }
 }

@@ -46,8 +46,8 @@ All team members must use multi-factor authentication for GitHub and SignPath.
 ## Privacy
 
 Hermium does not send any information to other networked systems. It has no accounts, no
-telemetry and no automatic updates. Clips, screenshots and settings stay on your PC, in the
-folders shown in the [README](README.md#settings). The installer doesn't download anything
+telemetry and no automatic updates. Clips, screenshots, settings and the log file stay on your
+PC, in the folders shown in the [README](README.md#settings). The installer doesn't download anything
 either: FFmpeg is already inside it.
 
 The bundled FFmpeg only reads your screen and sound and writes files on your PC. Hermium never

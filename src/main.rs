@@ -16,6 +16,7 @@ mod folder_picker; // the code in folder_picker.rs
 mod games; // the code in games.rs
 mod hotkey; // the code in hotkey.rs
 mod job; // the code in job.rs
+mod log; // the code in log.rs
 mod memory; // the code in memory.rs
 mod message_box; // the code in message_box.rs
 mod popup_window; // the code in popup_window.rs
@@ -59,7 +60,7 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("Hermium: {message}");
+            log::problem(&message);
             message_box::show_error(&message);
             ExitCode::FAILURE
         }
@@ -71,6 +72,7 @@ fn show_crashes() {
     let print = std::panic::take_hook(); // what Rust normally does: print the crash
     std::panic::set_hook(Box::new(move |crash| {
         print(crash);
+        log::problem(&format!("crash: {crash}"));
         message_box::show_error(&format!(
             "Something went wrong inside Hermium. Please start it again, and report this at \
              https://github.com/Na3cy/Hermium/issues\n\n{crash}"
@@ -109,13 +111,20 @@ const HALF_WRITTEN: Duration = Duration::from_millis(300);
 /// Does the real work. Any error is returned as a message for `main` to print.
 fn run() -> Result<(), String> {
     // 1. Read the settings (or create settings.json the first time).
-    println!("Settings file: {}", Settings::file_path().display());
+    log::say(&format!(
+        "Settings file: {}",
+        Settings::file_path().display()
+    ));
     let settings_file = format!("The settings are in {}", Settings::file_path().display());
     let settings = Settings::load().map_err(|error| format!("{error}.\n\n{settings_file}"))?;
+    log::say(&format!(
+        "Hermium {} started with {settings:?}",
+        env!("CARGO_PKG_VERSION")
+    ));
     // Add Hermium to the programs that start with Windows, or take it out, to match
     // the `start_with_windows` setting. A problem here should not stop the recording.
     if let Err(error) = startup::sync(settings.start_with_windows) {
-        eprintln!("Hermium: {error}");
+        log::problem(&error.to_string());
     }
     // Claim the hotkeys first. If another Hermium is already running, this fails
     // before we touch its recording.
@@ -130,10 +139,10 @@ fn run() -> Result<(), String> {
     // The popups and the tray icon are a bonus: without them, the hotkeys still work. The
     // popups come early, so they can show the problems below.
     if let Err(error) = popup_window::start() {
-        eprintln!("Hermium: warning: {error}.");
+        log::problem(&format!("warning: {error}."));
     }
     let tray = Tray::show()
-        .inspect_err(|error| eprintln!("Hermium: warning: {error}."))
+        .inspect_err(|error| log::problem(&format!("warning: {error}.")))
         .ok();
 
     // 2. Record in the background.
@@ -145,7 +154,7 @@ fn run() -> Result<(), String> {
         move || {
             // Without the recording there is nothing to save, so if it fails, stop Hermium too.
             let error = record(settings.clone(), &new_settings, &buffer, &recorded);
-            eprintln!("Hermium: {error}");
+            log::problem(&error);
             popup(&settings, "Hermium stopped recording", Ding::Never); // easier to notice during a game
             message_box::show_error(&error);
             tray::send_to_main(QUIT); // also takes the tray icon away
@@ -164,14 +173,14 @@ fn run() -> Result<(), String> {
         shrinking: None,
     };
     app.claim_screenshot_key();
-    println!(
+    log::say(&format!(
         "Press {} to save the last {} seconds. Press Ctrl+C to quit.",
         app.settings.hotkey, app.settings.clip_seconds
-    );
-    println!(
+    ));
+    log::say(&format!(
         "(A clip can only hold what was recorded since the recording started, so the full {} seconds are ready after {} seconds.)",
         app.settings.clip_seconds, app.settings.clip_seconds
-    );
+    ));
 
     // 3. Wait for a hotkey or a choice from the tray menu, and do what it asks.
     hotkey::wait_for_presses(|action| app.handle(action));
@@ -236,6 +245,7 @@ impl App {
                 if let Some(tray) = &self.tray {
                     tray.remove();
                 }
+                log::say("Hermium quit.");
                 std::process::exit(0);
             }
             TAKE_SCREENSHOT => self.report(self.take_screenshot()),
@@ -299,11 +309,11 @@ impl App {
             .as_ref()
             .is_some_and(|work| !work.is_finished())
         {
-            println!("Still shrinking the last clip.");
+            log::say("Still shrinking the last clip.");
             return;
         }
         let settings = self.settings.clone();
-        println!("Shrinking the last clip...");
+        log::say("Shrinking the last clip...");
         if settings.show_popups {
             popup_window::show_until_next(settings.monitor, "Shrinking the last clip...");
         }
@@ -319,7 +329,7 @@ impl App {
                 }
                 Err(error) => format!("Not shrunk: {error}"),
             };
-            println!("{text}");
+            log::say(&text);
             // With a ding, because you may be doing something else in the meantime.
             popup(&settings, &text, Ding::Always);
         }));
@@ -329,11 +339,11 @@ impl App {
     fn report(&self, result: Result<(PathBuf, String), String>) {
         match result {
             Ok((output, text)) => {
-                println!("Saved {}", output.display());
+                log::say(&format!("Saved {}", output.display()));
                 popup(&self.settings, &text, Ding::WhenHidden);
             }
             Err(error) => {
-                eprintln!("Hermium: {error}");
+                log::problem(&error);
                 popup(
                     &self.settings,
                     &format!("Not saved: {error}"),
@@ -385,7 +395,7 @@ impl App {
         }
         // This only fails if the recording thread is gone, and then Hermium stops anyway.
         let _ = self.updates.send(self.settings.clone());
-        println!("Using the new settings.");
+        log::say(&format!("Using the new settings: {:?}", self.settings));
     }
 
     /// The screenshot key is a bonus: if another program already uses it, warn and keep
@@ -396,13 +406,13 @@ impl App {
             return; // screenshots are turned off
         }
         match claim(TAKE_SCREENSHOT, key) {
-            Ok(()) => println!("Press {key} to save a screenshot."),
+            Ok(()) => log::say(&format!("Press {key} to save a screenshot.")),
             Err(error) => self.warn(&format!("Screenshots are off: {error}")),
         }
     }
 
     fn warn(&self, text: &str) {
-        eprintln!("Hermium: warning: {text}");
+        log::problem(&format!("warning: {text}"));
         popup(&self.settings, text, Ding::Never);
     }
 }
@@ -456,14 +466,14 @@ fn open_window(window: &mut Option<Child>, argument: &str) {
     let started = std::env::current_exe().and_then(|exe| Command::new(exe).arg(argument).spawn());
     match started {
         Ok(child) => *window = Some(child),
-        Err(error) => eprintln!("Hermium: could not open the window: {error}"),
+        Err(error) => log::problem(&format!("could not open the window: {error}")),
     }
 }
 
 /// Opens `path` with a Windows program, for example a folder with File Explorer.
 fn open_with(program: &str, path: &Path) {
     if let Err(error) = Command::new(program).arg(path).spawn() {
-        eprintln!("Hermium: could not open {}: {error}", path.display());
+        log::problem(&format!("could not open {}: {error}", path.display()));
     }
 }
 
@@ -484,7 +494,7 @@ fn record(
     let mut warned = false; // so a problem is reported once, not every 2 seconds
     let mut last_change = settings_changed_at();
     if games.is_some() {
-        println!("Waiting for a game to start...");
+        log::say("Waiting for a game to start...");
     }
     loop {
         // FFmpeg should only stop when we stop it.
@@ -525,21 +535,21 @@ fn record(
                     sound,
                     start: None,
                 });
-                println!("Recording {target}.");
+                log::say(&format!("Recording {target}."));
                 popup(&settings, &format!("Recording {target}"), Ding::Never);
             }
             Ok(None) if ffmpeg.is_some() => {
                 stop(&mut ffmpeg, recorded);
-                println!(
+                log::say(&format!(
                     "The game closed. You can still press {} to save its last {} seconds, until the next game starts.",
                     settings.hotkey, settings.clip_seconds
-                );
+                ));
             }
             // Change nothing and ask again later, but say so the first time.
             Err(error) if !warned => {
-                eprintln!(
-                    "Hermium: warning: could not see which programs are running ({error}). Trying again."
-                );
+                log::problem(&format!(
+                    "warning: could not see which programs are running ({error}). Trying again."
+                ));
                 popup(
                     &settings,
                     "Can't see which programs are running. Trying again.",

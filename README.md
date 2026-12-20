@@ -113,6 +113,15 @@ something about the video, the recording starts again, so the last seconds befor
 | `upload_limit_mb` | `20`             | **Shrink last clip for Discord** in the tray menu makes a file of at most this size (1 to 1000). [Discord allows](https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ) 20 MB for free, 50 MB with Nitro Basic and up to 1 GB with Nitro |
 | `storage_limit_gb` | `0`           | When you save a clip and all clips together are over this many gigabytes, the oldest ones are **deleted for good**, not moved to the Recycle Bin (up to 10000; `0` means no limit). Clips you renamed don't count and always stay, and so do screenshots |
 
+## If something goes wrong
+
+Hermium keeps a log of what it does in `%LOCALAPPDATA%\Hermium\hermium.log`. Right-click the tray icon,
+choose **Open settings**, and press **Open log folder** to find it. Then
+[open a bug report](https://github.com/Na3cy/Hermium/issues/new/choose) and add the file.
+
+Hermium never sends the log anywhere. Bug reports are public, so your Windows user folder is written as
+`%USERPROFILE%`. The log does have the names of your games and clips in it, so read it before you share it.
+
 ## Contributing
 
 Contributions are welcome, including from beginners. See [CONTRIBUTING.md](CONTRIBUTING.md)

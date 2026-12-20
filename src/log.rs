@@ -1,0 +1,140 @@
+//! The log file: a diary of what Hermium does, to add to a bug report.
+//!
+//! It lives at `%LOCALAPPDATA%\Hermium\hermium.log` and never leaves your PC by itself. Bug
+//! reports are public, so the folder with your Windows user name is written as `%USERPROFILE%`.
+
+// Talking to Windows directly needs `unsafe` Rust: the compiler cannot check
+// code outside Rust, so we promise it is used correctly. It is kept to this file.
+#![allow(unsafe_code)]
+
+use std::fs::{File, OpenOptions};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use windows_sys::Win32::Foundation::SYSTEMTIME;
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+
+/// When the log is bigger than this, a new one starts. The one before it is kept too.
+const MAX_BYTES: u64 = 1024 * 1024;
+
+/// The folder the log is in.
+pub fn folder() -> PathBuf {
+    std::env::var("LOCALAPPDATA")
+        .map_or_else(|_| std::env::temp_dir(), PathBuf::from)
+        .join("Hermium")
+}
+
+/// Prints `text` and adds it to the log.
+pub fn say(text: &str) {
+    println!("{text}");
+    write(text);
+}
+
+/// Like `say`, for something that went wrong.
+pub fn problem(text: &str) {
+    eprintln!("Hermium: {text}");
+    write(&format!("PROBLEM: {text}"));
+}
+
+/// Adds everything another program says to the log, line by line, until that program stops.
+pub fn follow(name: &'static str, output: impl Read + Send + 'static) {
+    std::thread::spawn(move || {
+        for line in BufReader::new(output).split(b'\n') {
+            let Ok(line) = line else { return };
+            problem(&format!(
+                "{name}: {}",
+                String::from_utf8_lossy(&line).trim()
+            ));
+        }
+    });
+}
+
+fn write(text: &str) {
+    if cfg!(test) {
+        return; // tests should not end up in the log of the Hermium you really use
+    }
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    // If the log can't be written, there is no better place to say so. Hermium works without it.
+    let _ = add_line(&folder(), &format!("{} {}", now(), hide(text, &home)));
+}
+
+/// Adds one line to the log in `folder`. Starts a new log if this one is too big.
+fn add_line(folder: &Path, line: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)?;
+    let path = folder.join("hermium.log");
+    if std::fs::metadata(&path).is_ok_and(|file| file.len() > MAX_BYTES) {
+        std::fs::rename(&path, folder.join("hermium.old.log"))?;
+    }
+    let mut file: File = OpenOptions::new().create(true).append(true).open(path)?;
+    // All in one go, so lines from two windows of Hermium never get mixed.
+    file.write_all(format!("{line}\r\n").as_bytes())
+}
+
+/// Replaces the user folder `home` with `%USERPROFILE%`, however the path is written:
+/// `C:\Users\you`, `C:\\Users\\you` or `C:/Users/you`, in capitals or not.
+fn hide(text: &str, home: &str) -> String {
+    let mut text = text.to_string();
+    if home.is_empty() {
+        return text;
+    }
+    for home in [
+        home.replace('\\', "\\\\"),
+        home.to_string(),
+        home.replace('\\', "/"),
+    ] {
+        // This only changes A to Z, so every letter stays in the same place.
+        let home = home.to_ascii_lowercase();
+        while let Some(start) = text.to_ascii_lowercase().find(&home) {
+            text.replace_range(start..start + home.len(), "%USERPROFILE%");
+        }
+    }
+    text
+}
+
+/// The time on your clock, like `2026-12-20 17:05:09`.
+fn now() -> String {
+    let mut time = SYSTEMTIME::default();
+    // SAFETY: Windows only fills in `time`, which lives until the call returns.
+    unsafe { GetLocalTime(&raw mut time) };
+    format!(
+        "{}-{:02}-{:02} {:02}:{:02}:{:02}",
+        time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn your_user_name_is_not_in_the_log() {
+        let home = r"C:\Users\Zoë B";
+        let text = r#"C:\Users\Zoë B\Videos, "c:\\users\\Zoë b\\Videos" and C:/Users/Zoë B/x"#;
+        let hidden = r#"%USERPROFILE%\Videos, "%USERPROFILE%\\Videos" and %USERPROFILE%/x"#;
+        assert_eq!(hide(text, home), hidden);
+        assert_eq!(hide(r"D:\Clips", home), r"D:\Clips");
+        assert_eq!(hide("nothing to hide", ""), "nothing to hide");
+    }
+
+    #[test]
+    fn a_full_log_is_kept_and_a_new_one_starts() {
+        let folder = std::env::temp_dir().join(format!("hermium-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
+        add_line(&folder, "one").unwrap();
+        add_line(&folder, "two").unwrap();
+        assert_eq!(read("hermium.log"), "one\r\ntwo\r\n");
+        assert!(!folder.join("hermium.old.log").exists());
+
+        let full = "x".repeat(1024 * 1024 + 1);
+        std::fs::write(folder.join("hermium.log"), &full).unwrap();
+        add_line(&folder, "three").unwrap();
+        assert_eq!(read("hermium.log"), "three\r\n");
+        assert_eq!(read("hermium.old.log"), full);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_time_has_a_fixed_length() {
+        assert_eq!(now().len(), "2026-12-20 17:05:09".len());
+    }
+}

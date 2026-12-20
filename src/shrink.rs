@@ -9,7 +9,7 @@
 
 use crate::{clips, ffmpeg, job, memory};
 use std::path::{Path, PathBuf};
-use std::process::ExitStatus;
+use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
 /// Below this many kilobits per second, a video looks too bad to be useful.
@@ -186,6 +186,7 @@ pub fn length(clip: &Path) -> Result<Duration, ShrinkError> {
     let output = ffmpeg::command()
         .args(["-nostdin", "-hide_banner", "-i"])
         .arg(clip)
+        .stderr(Stdio::piped()) // we read it here, so it doesn't go to the log
         .output()
         .map_err(ShrinkError::Start)?;
     parse_length(&String::from_utf8_lossy(&output.stderr)).ok_or(ShrinkError::Length)

@@ -4,17 +4,22 @@
 //! program that starts it has none. Every part of Hermium starts FFmpeg through `command`,
 //! which turns that window off.
 
+use crate::log;
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
-/// FFmpeg without a window and without keyboard input. The caller adds what it should do.
+/// FFmpeg without a window and without keyboard input. What it says goes to the log. The caller
+/// adds what it should do.
 pub fn command() -> Command {
     let mut ffmpeg = Command::new("ffmpeg");
     ffmpeg.stdin(Stdio::null());
-    // With `cargo run` there is a terminal. FFmpeg uses it too, so you can read its errors.
-    if cfg!(not(debug_assertions)) {
-        ffmpeg.creation_flags(CREATE_NO_WINDOW);
+    ffmpeg.creation_flags(CREATE_NO_WINDOW);
+    // A pipe works like a straw: FFmpeg talks into one end, and the log listens at the other.
+    // Without one, FFmpeg works just as well, only its errors are lost.
+    if let Ok((listen, talk)) = std::io::pipe() {
+        ffmpeg.stderr(talk);
+        log::follow("FFmpeg", listen);
     }
     ffmpeg
 }
