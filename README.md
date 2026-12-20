@@ -56,6 +56,12 @@ to `Videos\Hermium`. Press **Ctrl+C** in the terminal to quit.
 While it runs, Hermium keeps only the last few seconds of video in small pieces in
 `%LOCALAPPDATA%\Hermium\buffer`, so it never fills up your disk.
 
+### Building the installer
+
+`.\installer\build.ps1` builds a Windows installer that bundles FFmpeg, installs for the
+current user without admin rights, and never deletes your clips when uninstalled.
+It needs [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or newer. See [docs/installer.md](docs/installer.md).
+
 ## Settings
 
 The first time you run Hermium it creates `%APPDATA%\Hermium\settings.json`.
@@ -92,3 +98,5 @@ Hermium is released under the [MIT License](LICENSE).
 
 Hermium runs FFmpeg as a separate program and does not include its code.
 FFmpeg is licensed under the LGPL/GPL; see [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html).
+The installer bundles an LGPL build of FFmpeg, with its licence and a link to its source
+code (see [docs/installer.md](docs/installer.md)).

@@ -1,0 +1,85 @@
+# The Windows installer
+
+Hermium's installer is made with [Inno Setup](https://jrsoftware.org/isinfo.php)
+(version 6.3 or newer; 7 is recommended).
+It puts `hermium.exe` and a bundled FFmpeg in one folder, so people don't have to
+install FFmpeg or Rust themselves.
+
+## What the installer does
+
+- Installs for the **current user only**, in `%LOCALAPPDATA%\Programs\Hermium`.
+  It needs no admin rights.
+- Adds Hermium to the Start menu, and optionally to the desktop.
+- Bundles an **LGPL build of FFmpeg** (`ffmpeg.exe`) from BtbN/FFmpeg-Builds, checked
+  against a fixed SHA-256, next to `hermium.exe`, with its
+  licence (`FFmpeg-LICENSE.txt`) and a notice with a link to its source code
+  (`FFmpeg-NOTICE.txt`). Windows looks next to `hermium.exe` first, so the bundled
+  FFmpeg is used even if another FFmpeg is installed.
+
+Uninstalling removes the program files, the replay buffer
+(`%LOCALAPPDATA%\Hermium\buffer`, short pieces of video that are recorded over all the
+time) and Hermium's startup entry if it points to this copy. It **never deletes saved
+clips** (`Videos\Hermium`, or wherever `output_folder` points) and keeps `settings.json`,
+so reinstalling keeps your settings.
+
+## Building it
+
+You need Rust and Inno Setup 6.3 or newer:
+
+```
+winget install JRSoftware.InnoSetup
+```
+
+Then, from the repository folder:
+
+```
+.\installer\build.ps1
+```
+
+If Windows says running scripts is disabled on this system, run it like this instead:
+`powershell -ExecutionPolicy Bypass -File .\installer\build.ps1`
+
+The script builds `hermium.exe`, downloads the LGPL FFmpeg build and checks that it has
+no GPL or non-free parts and supports screen capture (`gfxcapture`) and NVIDIA encoding
+(`h264_nvenc`). It then downloads the matching FFmpeg source code and compiles the
+installer. The result is in `installer\Output\hermium-<version>-setup.exe`.
+
+Downloads are kept in `installer\build`, so a second build is fast. The FFmpeg zip's
+SHA-256 is checked on every run, so a damaged or different file is never used.
+
+## Updating the bundled FFmpeg
+
+`build.ps1` always bundles one exact FFmpeg build from
+[BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases), set by three lines
+at the top of the script. BtbN removes old daily builds after a while, so when the
+download fails, or to get a newer FFmpeg:
+
+1. Open the [releases page](https://github.com/BtbN/FFmpeg-Builds/releases) and pick a
+   dated release (`autobuild-...`, not `latest`).
+2. In its `checksums.sha256` file, find the line for the `win64-lgpl` zip of the FFmpeg
+   version you want (not `shared`, not `gpl`). Hermium needs FFmpeg 8.1 or newer.
+3. Copy the release tag into `$ffmpegRelease`, the file name without `.zip` into
+   `$ffmpegName`, and the checksum into `$ffmpegSha256`.
+4. Delete `installer\build`, run `build.ps1`, and test the installer again.
+
+## Publishing a release
+
+FFmpeg's [licence checklist](https://ffmpeg.org/legal.html) asks for the FFmpeg source
+code to be offered in the same place as the program. So for every GitHub release:
+
+1. Attach the installer, `installer\Output\hermium-<version>-setup.exe`.
+2. Attach the FFmpeg source code, `installer\build\ffmpeg-source-<commit>.zip`.
+3. Add this to the release notes:
+
+   > Hermium includes FFmpeg, licensed under the LGPL (the exact version is in
+   > `FFmpeg-NOTICE.txt`). Its source code is attached to this release as
+   > `ffmpeg-source-<commit>.zip`.
+
+## Not done yet
+
+- **Windows warning for unsigned apps:** Windows SmartScreen may warn people because
+  the installer isn't signed. Whether to sign it is still to be decided (#13).
+- **"Start with Windows" in the installer:** for now, people turn on the
+  `start_with_windows` setting. If the installer gets a checkbox later, it should change
+  that setting rather than write to the registry itself.
+- **Building the installer in CI:** for now it is built by hand with `build.ps1`.

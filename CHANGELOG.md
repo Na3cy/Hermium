@@ -9,6 +9,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Windows installer (`installer\build.ps1`, Inno Setup): installs for the current user without
+  admin rights, bundles an LGPL build of FFmpeg, and never deletes clips when uninstalled.
 - Hermium logo: shown in the README and built into `hermium.exe` as its icon.
 - Instant replay: Hermium records nonstop and saves the last `clip_seconds` when you press
   the hotkey (default Alt+F8). Saving joins recorded pieces without re-encoding, in well under a second.

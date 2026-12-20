@@ -43,7 +43,7 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 - [ ] Settings window (instead of editing settings.json by hand), including a folder picker
 - [ ] Start with Windows, as a clear on/off switch (in review)
 - [x] Small "clip saved" and "recording started" popups (no game overlay)
-- [ ] Installer, with a normal uninstall
+- [ ] Installer, with a normal uninstall (in review)
 - [ ] Reset settings, and a logging mode for bug reports
 
 ### Phase 4: Trim and share (medium)
