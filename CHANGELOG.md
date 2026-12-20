@@ -18,6 +18,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - The settings window gives memory back to Windows as soon as it is open.
+- Shrinking a clip needs less memory, above all for trimmed clips.
 
 ## [0.1.0-beta.1] - 2026-12-20
 
