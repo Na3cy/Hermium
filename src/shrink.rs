@@ -8,9 +8,9 @@
 //! FFmpeg at about 65 MB of memory, so shrinking while a game is being recorded stays under
 //! Hermium's limit.
 
-use crate::job;
+use crate::{ffmpeg, job};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::ExitStatus;
 use std::time::Duration;
 
 /// Below this many kilobits per second, a video looks too bad to be useful.
@@ -153,9 +153,8 @@ fn shrink_args(clip: &Path, bitrate: u64, output: &Path) -> Vec<String> {
 
 /// Runs FFmpeg and waits until it is done.
 fn run(args: &[String]) -> Result<(), ShrinkError> {
-    let mut ffmpeg = Command::new("ffmpeg")
+    let mut ffmpeg = ffmpeg::command()
         .args(args)
-        .stdin(Stdio::null())
         .spawn()
         .map_err(ShrinkError::Start)?;
     // If Hermium closes while this runs, this FFmpeg stops too.
@@ -171,10 +170,9 @@ fn run(args: &[String]) -> Result<(), ShrinkError> {
 /// How long a clip is. FFmpeg prints it when it opens a file, and then stops with an error
 /// because we don't tell it what to make. That error is expected.
 fn length(clip: &Path) -> Result<Duration, ShrinkError> {
-    let output = Command::new("ffmpeg")
+    let output = ffmpeg::command()
         .args(["-nostdin", "-hide_banner", "-i"])
         .arg(clip)
-        .stdin(Stdio::null())
         .output()
         .map_err(ShrinkError::Start)?;
     parse_length(&String::from_utf8_lossy(&output.stderr)).ok_or(ShrinkError::Length)
