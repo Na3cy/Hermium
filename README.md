@@ -51,7 +51,7 @@ The full plan is in [ROADMAP.md](ROADMAP.md).
 To check the download, compare its SHA-256 with `SHA256SUMS.txt` on the release page:
 
 ```powershell
-Get-FileHash .\hermium-0.1.0-beta.1-setup.exe
+Get-FileHash .\hermium-0.1.0-beta.2-setup.exe
 ```
 
 Uninstalling (Windows Settings, Apps) removes Hermium but never your clips.
@@ -118,6 +118,11 @@ something about the video, the recording starts again, so the last seconds befor
 Contributions are welcome, including from beginners. See [CONTRIBUTING.md](CONTRIBUTING.md)
 to get started, and please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 To report a security problem, see [SECURITY.md](SECURITY.md).
+
+## Code signing policy
+
+Windows releases are going to be signed through the SignPath Foundation open source program.
+How, by whom, and what Hermium does with your data: [Code signing policy](CODE_SIGNING.md).
 
 ## License
 

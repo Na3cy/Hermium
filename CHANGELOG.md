@@ -7,6 +7,10 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0-beta.2] - 2026-12-20
+
+The second test version: sound, a clip list, trimming and a folder per game.
+
 ### Added
 
 - Storage limit (`storage_limit_gb`, off by default): when you save a clip and all clips together are over
