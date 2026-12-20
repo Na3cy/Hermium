@@ -26,6 +26,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Starting a recording or shrinking a clip no longer goes over the memory limit for a moment.
 - Clips have the right color label. Before, some players and video editors could show them with wrong colors.
 
 ## [0.1.0-beta.2] - 2026-12-20

@@ -4,13 +4,16 @@
 //! one, the processor does it, with the encoder that comes with Windows. That is much more work,
 //! so those videos are smaller: 720p with 60 pictures per second, or 1080p with 30.
 
-use crate::ffmpeg;
 use crate::settings::{Codec, FrameRateMode, QualityPreset, Resolution, Settings};
+use crate::{ffmpeg, job, memory};
 use std::process::Stdio;
 use std::time::Duration;
 
 /// FFmpeg's name for the encoder that comes with Windows.
 const WINDOWS_ENCODER: &str = "h264_mf";
+/// The most memory the test of an encoder gets, in megabytes. Without a limit, NVIDIA's takes up
+/// to 180 MB for a moment, even for a single picture.
+const TEST_MEMORY_MB: usize = 40;
 /// The most megabits per second the processor has to make. More hardly helps at 720p.
 const PROCESSOR_BITRATE: u32 = 12;
 /// For the encoder of Windows: the smallest videos that still look fine. At a low bitrate it makes
@@ -145,13 +148,16 @@ fn choose(
 /// Lets FFmpeg make one black picture with this encoder, to see if it works on this PC.
 fn works(encoder: &str) -> std::io::Result<bool> {
     let picture = ["-f", "lavfi", "-i", "color=black:size=640x360"];
-    let status = ffmpeg::command()
+    let mut test = ffmpeg::command()
         .args(["-nostdin", "-v", "quiet"])
         .args(picture)
         .args(["-frames:v", "1", "-c:v", encoder, "-f", "null", "-"])
         .stderr(Stdio::null()) // not working is a normal answer, so it doesn't go to the log
-        .status()?;
-    Ok(status.success())
+        .spawn()?;
+    // If that fails, the test still works, it may just stay open after Hermium closes.
+    let _ = job::stop_with_hermium(&test);
+    memory::limit(&test, TEST_MEMORY_MB); // only after the line above, which would undo it
+    Ok(test.wait()?.success())
 }
 
 #[cfg(test)]
