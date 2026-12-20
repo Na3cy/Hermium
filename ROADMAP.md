@@ -41,7 +41,7 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 
 - [ ] Tray icon: runs quietly in the background
 - [x] Settings window (instead of editing settings.json by hand)
-- [ ] Use new settings right away, without a restart
+- [x] Use new settings right away, without a restart
 - [ ] Folder picker in the settings window
 - [ ] Start with Windows, as a clear on/off switch (in review)
 - [x] Small "clip saved" and "recording started" popups (no game overlay)

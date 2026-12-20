@@ -61,7 +61,8 @@ While it runs, Hermium keeps only the last few seconds of video in small pieces 
 
 The first time you run Hermium it creates `%APPDATA%\Hermium\settings.json`.
 Right-click the tray icon and choose **Open settings** to change them in a window. You can also edit the
-file with Notepad. Either way, quit Hermium and start it again to use the new settings.
+file with Notepad. Hermium uses new settings within a few seconds. If you change the clip length or
+something about the video, the recording starts again, so the last seconds before that can't be saved.
 
 | Setting         | Default            | What it does                                         |
 | --------------- | ------------------ | ---------------------------------------------------- |

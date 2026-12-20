@@ -196,7 +196,7 @@ impl SettingsWindow {
                 self.settings.extra_games = lines(&self.extra_games);
                 self.settings.output_folder = PathBuf::from(self.output_folder.trim());
                 self.message = match self.settings.save(&Settings::file_path()) {
-                    Ok(()) => "Saved. Quit Hermium and start it again to use this.".to_string(),
+                    Ok(()) => "Saved. Hermium uses this in a few seconds.".to_string(),
                     Err(error) => format!("Not saved: {error}"),
                 };
             }

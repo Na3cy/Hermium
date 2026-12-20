@@ -9,7 +9,7 @@
 #![allow(unsafe_code)]
 
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
+    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
 
@@ -68,6 +68,13 @@ impl Hotkey {
         }
         Ok(())
     }
+}
+
+/// Gives a hotkey back to Windows, so it can be used for something else. Does nothing if `id`
+/// has no hotkey. Must run on the same thread that called `Hotkey::register`.
+pub fn release(id: i32) {
+    // SAFETY: a null window handle means "a hotkey of this thread". `id` is a plain number.
+    unsafe { UnregisterHotKey(std::ptr::null_mut(), id) };
 }
 
 /// Calls `on_press` with the id every time one of our hotkeys is pressed, or with the

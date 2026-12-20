@@ -18,7 +18,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Tray icon next to the clock, with a menu to save a clip, open the clips folder, open the settings or quit.
 - Small popups when a game starts recording, a clip or screenshot is saved, or something goes wrong.
   Turn them off with `show_popups`.
-- Settings window with everything from `settings.json`, opened from the tray icon.
+- Settings window with everything from `settings.json`, opened from the tray icon. New settings are used
+  within a few seconds, without a restart.
 - `hotkey` setting.
 - Screenshot hotkey (`screenshot_hotkey`, default Alt+F7) that saves a PNG of the screen.
 - `codec` setting to record in H.264, H.265 or AV1.
