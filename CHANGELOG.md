@@ -7,6 +7,10 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0-beta.1] - 2026-12-20
+
+The first test version, for beta testers.
+
 ### Added
 
 - Windows installer (`installer\build.ps1`, Inno Setup): installs for the current user without

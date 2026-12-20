@@ -2,7 +2,7 @@
 # Cargo (Rust's helper tool) reads this to know the app's name, version and libraries.
 [package]
 name = "hermium"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 edition = "2024"
 rust-version = "1.100"         # matches the Rust version pinned in rust-toolchain.toml
 license = "MIT"
