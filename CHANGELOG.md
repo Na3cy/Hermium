@@ -20,6 +20,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - `codec` setting to record in H.264, H.265 or AV1.
 - Quality presets (`quality_preset`: low, standard, high, custom) with `resolution` and `bitrate_mbps` for custom.
 - `show_cursor` setting to hide the mouse pointer, and `frame_rate_mode` for constant or variable frame rate.
+- `start_with_windows` setting (off by default) that starts Hermium when you sign in to Windows.
 - FFmpeg now stops automatically whenever Hermium stops.
 - `scripts/check-ram.ps1` checks that Hermium stays under 150 MB of RAM (it uses about 50 MB).
 
