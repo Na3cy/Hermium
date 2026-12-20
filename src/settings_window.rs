@@ -158,6 +158,22 @@ impl SettingsWindow {
             ui.add(limit.range(1..=1000).suffix(" MB"))
                 .on_hover_text("Discord allows 20 MB for free, 50 MB with Nitro Basic");
             ui.end_row();
+
+            ui.label("Storage limit");
+            ui.horizontal(|ui| {
+                let limit = DragValue::new(&mut settings.storage_limit_gb);
+                ui.add(limit.range(0..=10_000).suffix(" GB"));
+                ui.label(if settings.storage_limit_gb == 0 {
+                    "0 keeps every clip"
+                } else {
+                    "Oldest go to the Recycle Bin"
+                });
+            })
+            .response
+            .on_hover_text(
+                "Checked when you save a clip. Clips you renamed don't count and always stay.",
+            );
+            ui.end_row();
         });
     }
 

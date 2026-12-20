@@ -65,6 +65,36 @@ pub fn newest(folder: &Path) -> Option<PathBuf> {
     clips.find(|clip| !name(clip).ends_with("-small"))
 }
 
+/// The oldest clips that have to go, so the others are at most `limit` bytes together. `clips` has
+/// the newest first, like `list` returns them.
+///
+/// Only clips with a name from Hermium count and can go. One you renamed is always kept, and so is
+/// the newest one, even if it is bigger than the limit.
+pub fn over_limit(clips: &[Clip], limit: u64) -> Vec<&Clip> {
+    let mut total = 0;
+    clips
+        .iter()
+        .filter(|clip| has_our_name(&clip.path))
+        .enumerate()
+        .filter_map(|(place, clip)| {
+            total += clip.size;
+            (place > 0 && total > limit).then_some(clip)
+        })
+        .collect()
+}
+
+/// Whether Hermium made up this name, like `clip-123`, `clip-123-2` or `clip-123-trimmed-small`.
+fn has_our_name(clip: &Path) -> bool {
+    let name = name(clip);
+    let Some(rest) = name.strip_prefix("clip-") else {
+        return false;
+    };
+    let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let mut parts = rest.split('-');
+    parts.next().is_some_and(number)
+        && parts.all(|part| number(part) || part == "trimmed" || part == "small")
+}
+
 /// The name of a clip, without its folder and without `.mp4`.
 pub fn name(clip: &Path) -> String {
     let name = clip.file_stem().unwrap_or_default();
@@ -130,6 +160,54 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(list(&folder), []);
         assert_eq!(newest(&folder), None);
+    }
+
+    /// A clip of 10 bytes with this name.
+    fn clip(name: &str) -> Clip {
+        Clip {
+            path: PathBuf::from(format!("C:\\Clips\\{name}.mp4")),
+            size: 10,
+            saved: SystemTime::UNIX_EPOCH,
+            game: None,
+        }
+    }
+
+    #[test]
+    fn only_the_oldest_clips_over_the_limit_have_to_go() {
+        let clips = [
+            "clip-5",
+            "clip-4-small",
+            "my ace",
+            "clip-4-trimmed-2",
+            "clip-3",
+        ]
+        .map(clip);
+        let names = |limit| -> Vec<String> {
+            let clips = over_limit(&clips, limit);
+            clips.iter().map(|clip| name(&clip.path)).collect()
+        };
+        assert_eq!(names(40), [""; 0]); // exactly full is fine, and "my ace" doesn't count
+        assert_eq!(names(39), ["clip-3"]);
+        assert_eq!(names(20), ["clip-4-trimmed-2", "clip-3"]);
+        assert_eq!(names(1), ["clip-4-small", "clip-4-trimmed-2", "clip-3"]); // keeps the newest
+    }
+
+    #[test]
+    fn knows_which_names_hermium_made() {
+        for ours in ["clip-12", "clip-12-2", "clip-12-trimmed-3-small"] {
+            assert!(has_our_name(&clip(ours).path), "{ours}");
+        }
+        for other in [
+            "clip",
+            "clip-",
+            "clip-ace",
+            "clip-12-ace",
+            "clip-12 ",
+            "clip--1",
+            "Movie",
+        ] {
+            assert!(!has_our_name(&clip(other).path), "{other}");
+        }
     }
 
     #[test]

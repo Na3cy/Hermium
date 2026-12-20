@@ -111,6 +111,7 @@ something about the video, the recording starts again, so the last seconds befor
 | `output_folder` | `Videos\Hermium`   | Where videos are saved (use `\\` between folders). Every game gets its own folder in it, like `Videos\Hermium\VALORANT` |
 | `start_with_windows` | `false`       | `true` starts Hermium when you sign in to Windows    |
 | `upload_limit_mb` | `20`             | **Shrink last clip for Discord** in the tray menu makes a file of at most this size (1 to 1000). [Discord allows](https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ) 20 MB for free, 50 MB with Nitro Basic and up to 1 GB with Nitro |
+| `storage_limit_gb` | `0`           | When you save a clip and all clips together are over this many gigabytes, the oldest ones go to the Recycle Bin (up to 10000; `0` means no limit). Clips you renamed don't count and always stay, and so do screenshots. On a drive without a Recycle Bin they are deleted for good |
 
 ## Contributing
 

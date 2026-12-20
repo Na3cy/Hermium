@@ -53,6 +53,9 @@ pub struct Settings {
     /// "Shrink last clip" makes a file of at most this many megabytes. Discord allows 20 for
     /// free, 50 with Nitro Basic and up to 1000 with Nitro (checked in December 2026).
     pub upload_limit_mb: u32,
+    /// When a clip is saved and all clips together are over this many gigabytes, the oldest ones
+    /// go to the Recycle Bin. 0 means no limit. Clips you renamed don't count and always stay.
+    pub storage_limit_gb: u32,
     /// Start Hermium automatically when you sign in to Windows.
     pub start_with_windows: bool,
 }
@@ -179,6 +182,7 @@ impl Default for Settings {
             monitor: 0,
             output_folder: home_folder().join("Videos").join("Hermium"),
             upload_limit_mb: 20,
+            storage_limit_gb: 0,
             start_with_windows: false,
         }
     }
@@ -282,6 +286,7 @@ impl Settings {
             ("fps", self.fps, 1, 240),
             ("bitrate_mbps", self.bitrate_mbps, 1, 200),
             ("upload_limit_mb", self.upload_limit_mb, 1, 1000),
+            ("storage_limit_gb", self.storage_limit_gb, 0, 10_000),
         ];
         for (name, value, min, max) in ranges {
             if !(min..=max).contains(&value) {
@@ -411,6 +416,14 @@ mod tests {
         assert!(!Settings::default().start_with_windows);
         let settings = Settings::from_json(r#"{"start_with_windows": true}"#).unwrap();
         assert!(settings.start_with_windows);
+    }
+
+    #[test]
+    fn no_clips_are_deleted_unless_you_set_a_limit() {
+        assert_eq!(Settings::default().storage_limit_gb, 0);
+        let settings = Settings::from_json(r#"{"storage_limit_gb": 50}"#).unwrap();
+        assert_eq!(settings.storage_limit_gb, 50);
+        assert!(Settings::from_json(r#"{"storage_limit_gb": 10001}"#).is_err());
     }
 
     #[test]

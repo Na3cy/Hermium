@@ -100,7 +100,7 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 - [ ] Also show screenshots there, filter by game, search
 - [ ] Clip title and game name saved with each clip
 - [ ] Favorites and a trash folder
-- [ ] Storage limit with auto-delete of the oldest files (optionally only long recordings)
+- [x] Storage limit that deletes the oldest clips (to the Recycle Bin; renamed clips always stay)
 - [ ] Import existing videos
 
 ### Phase 11: Editor extras (medium to hard)
