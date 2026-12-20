@@ -14,6 +14,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - In a game in exclusive fullscreen you hear an error sound if a clip or screenshot could not be saved.
 - **Trim last clip...** in the tray menu cuts the start and end off the newest clip. The part you keep
   is copied without re-encoding, into a new file next to the original.
+- **My clips...** in the tray menu shows all your clips with a picture. Play, trim, shrink, rename or
+  delete them there. Deleted clips go to the Recycle Bin.
 
 ### Changed
 

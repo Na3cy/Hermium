@@ -4,7 +4,9 @@
 //! menu. That way, all the memory a window needs is given back as soon as it closes.
 
 use crate::memory;
-use eframe::egui::{Ui, ViewportBuilder};
+use eframe::egui::{Context, Ui, ViewportBuilder};
+use std::fmt::Display;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 /// Opens a window and waits until it is closed. `draw` runs again every time something changes.
 pub fn run(
@@ -32,4 +34,56 @@ pub fn run(
         }
     })
     .map_err(|e| format!("could not open the window: {e}"))
+}
+
+/// Work that runs on its own thread, so the window stays quick.
+pub struct Work<T>(Receiver<Result<T, String>>);
+
+impl<T: Send + 'static> Work<T> {
+    /// Starts `work`. The window is drawn again when it is done.
+    pub fn start<E: Display>(
+        window: &Context,
+        work: impl FnOnce() -> Result<T, E> + Send + 'static,
+    ) -> Work<T> {
+        let (sender, result) = std::sync::mpsc::channel();
+        let window = window.clone();
+        std::thread::spawn(move || {
+            // This only fails if the window is gone, and then nobody needs the result.
+            let _ = sender.send(work().map_err(|error| error.to_string()));
+            window.request_repaint();
+        });
+        Work(result)
+    }
+
+    /// What came out of it, or `None` while it is still going on.
+    pub fn finished(&self) -> Option<Result<T, String>> {
+        match self.0.try_recv() {
+            Ok(result) => Some(result),
+            Err(TryRecvError::Disconnected) => {
+                Some(Err("something went wrong inside Hermium".to_string()))
+            }
+            Err(TryRecvError::Empty) => None,
+        }
+    }
+
+    /// Waits until it is done.
+    pub fn wait(&self) {
+        let _ = self.0.recv(); // nobody is left to read the result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_brings_its_result_once() {
+        let (sender, result) = std::sync::mpsc::channel();
+        let work: Work<i32> = Work(result);
+        assert!(work.finished().is_none()); // still going on
+        sender.send(Ok(5)).unwrap();
+        assert_eq!(work.finished(), Some(Ok(5)));
+        drop(sender); // the thread is gone, as if it crashed
+        assert!(matches!(work.finished(), Some(Err(_))));
+    }
 }

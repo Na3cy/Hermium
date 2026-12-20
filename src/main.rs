@@ -9,6 +9,8 @@
 // can read what Hermium prints while you work on it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clips; // the code in clips.rs
+mod clips_window; // the code in clips_window.rs
 mod ffmpeg; // the code in ffmpeg.rs
 mod folder_picker; // the code in folder_picker.rs
 mod games; // the code in games.rs
@@ -22,6 +24,7 @@ mod screens; // the code in screens.rs
 mod screenshot; // the code in screenshot.rs
 mod settings; // the code in settings.rs
 mod settings_window; // the code in settings_window.rs
+mod shell; // the code in shell.rs
 mod shrink; // the code in shrink.rs
 mod sound; // the code in sound.rs
 mod startup; // the code in startup.rs
@@ -49,6 +52,7 @@ fn main() -> ExitCode {
     // The tray menu starts Hermium a second time with this, just to show a window.
     let result = match std::env::args().nth(1).as_deref() {
         Some(SETTINGS_ARGUMENT) => settings_window::run(),
+        Some(CLIPS_ARGUMENT) => clips_window::run(),
         Some(TRIM_ARGUMENT) => trim_window::run(),
         _ => run(),
     };
@@ -82,11 +86,14 @@ const OPEN_SETTINGS: i32 = 4;
 const QUIT: i32 = 5;
 const SHRINK_CLIP: i32 = 7;
 const TRIM_CLIP: i32 = 8;
+const SHOW_CLIPS: i32 = 9;
 /// Not in the menu: settings.json changed.
 const RELOAD: i32 = 6;
 
 /// Starts Hermium as just the settings window.
 const SETTINGS_ARGUMENT: &str = "--settings";
+/// Starts Hermium as just the window with all clips.
+const CLIPS_ARGUMENT: &str = "--clips";
 /// Starts Hermium as just the window for trimming the last clip.
 const TRIM_ARGUMENT: &str = "--trim";
 
@@ -148,6 +155,7 @@ fn run() -> Result<(), String> {
         buffer,
         recorded,
         updates,
+        clips_window: None,
         settings_window: None,
         trim_window: None,
         shrinking: None,
@@ -199,6 +207,8 @@ struct App {
     recorded: Arc<Recorded>,
     /// Sends new settings to the recording thread.
     updates: Sender<Settings>,
+    /// The window with all clips, while it is open.
+    clips_window: Option<Child>,
     /// The settings window, while it is open.
     settings_window: Option<Child>,
     /// The window for trimming, while it is open.
@@ -213,6 +223,7 @@ impl App {
         match action {
             OPEN_CLIPS => open_with("explorer", &self.settings.output_folder),
             OPEN_SETTINGS => open_window(&mut self.settings_window, SETTINGS_ARGUMENT),
+            SHOW_CLIPS => open_window(&mut self.clips_window, CLIPS_ARGUMENT),
             TRIM_CLIP => open_window(&mut self.trim_window, TRIM_ARGUMENT),
             SHRINK_CLIP => self.shrink_clip(),
             RELOAD => self.reload(),

@@ -96,7 +96,8 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 
 ### Phase 10: Clip library and storage (medium)
 
-- [ ] Library window: clips and screenshots with thumbnails, filter by game, search
+- [x] Window with all clips and their pictures: play, trim, shrink, rename and delete (to the Recycle Bin)
+- [ ] Also show screenshots there, filter by game, search
 - [ ] Clip title and game name saved with each clip
 - [ ] Favorites and a trash folder
 - [ ] Storage limit with auto-delete of the oldest files (optionally only long recordings)

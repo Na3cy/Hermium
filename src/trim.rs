@@ -6,6 +6,7 @@
 //! from just before your start, with a note that tells players to skip them.
 
 use crate::ffmpeg;
+use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 
@@ -24,8 +25,6 @@ pub enum TrimError {
     NoPicture,
     #[error("FFmpeg stopped with an error ({0})")]
     Failed(ExitStatus),
-    #[error("something went wrong inside Hermium")]
-    Crashed,
 }
 
 /// A small picture from a clip: three bytes (red, green, blue) for every dot.
@@ -34,6 +33,14 @@ pub struct Picture {
     pub width: usize,
     pub height: usize,
     pub dots: Vec<u8>,
+}
+
+impl Picture {
+    /// Gives the picture to the graphics card, so `window` can draw it.
+    pub fn load(&self, window: &Context) -> TextureHandle {
+        let image = ColorImage::from_rgb([self.width, self.height], &self.dots);
+        window.load_texture("picture", image, TextureOptions::default())
+    }
 }
 
 /// The picture that the clip shows `at` this many seconds.
