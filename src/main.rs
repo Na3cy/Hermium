@@ -14,6 +14,7 @@ mod games; // the code in games.rs
 mod hotkey; // the code in hotkey.rs
 mod job; // the code in job.rs
 mod message_box; // the code in message_box.rs
+mod popup_window; // the code in popup_window.rs
 mod replay; // the code in replay.rs
 mod screenshot; // the code in screenshot.rs
 mod settings; // the code in settings.rs
@@ -24,6 +25,7 @@ mod tray; // the code in tray.rs
 
 use games::Game;
 use hotkey::{Hotkey, HotkeyError};
+use popup_window::Ding;
 use settings::Settings;
 use shrink::Shrunk;
 use std::path::{Path, PathBuf};
@@ -104,8 +106,11 @@ fn run() -> Result<(), String> {
     })?;
     create_folder(&settings.output_folder)?;
 
-    // The tray icon is a bonus: without it, the hotkeys still work. It comes early, so it
-    // can show the problems below.
+    // The popups and the tray icon are a bonus: without them, the hotkeys still work. The
+    // popups come early, so they can show the problems below.
+    if let Err(error) = popup_window::start() {
+        eprintln!("Hermium: warning: {error}.");
+    }
     let tray = Tray::show()
         .inspect_err(|error| eprintln!("Hermium: warning: {error}."))
         .ok();
@@ -118,9 +123,9 @@ fn run() -> Result<(), String> {
         let (settings, buffer, recorded) = (settings.clone(), buffer.clone(), recorded.clone());
         move || {
             // Without the recording there is nothing to save, so if it fails, stop Hermium too.
-            let error = record(settings, &new_settings, &buffer, &recorded);
+            let error = record(settings.clone(), &new_settings, &buffer, &recorded);
             eprintln!("Hermium: {error}");
-            tray::popup("Hermium stopped recording"); // easier to notice during a game
+            popup(&settings, "Hermium stopped recording", Ding::Never); // easier to notice during a game
             message_box::show_error(&error);
             tray::send_to_main(QUIT); // also takes the tray icon away
         }
@@ -220,9 +225,10 @@ impl App {
             return;
         }
         let settings = self.settings.clone();
-        // Only a popup when it is done. Windows shows popups one after another, so one that says
-        // "shrinking" would hold up the one that matters.
         println!("Shrinking the last clip...");
+        if settings.show_popups {
+            popup_window::show_until_next(settings.monitor, "Shrinking the last clip...");
+        }
         self.shrinking = Some(std::thread::spawn(move || {
             let limit = settings.upload_limit_mb;
             let folder = settings.output_folder.display();
@@ -240,9 +246,7 @@ impl App {
             };
             println!("{text}");
             // With a ding, because you may be doing something else in the meantime.
-            if settings.show_popups {
-                tray::popup_with_ding(&text);
-            }
+            popup(&settings, &text, Ding::Always);
         }));
     }
 
@@ -251,11 +255,11 @@ impl App {
         match result {
             Ok(output) => {
                 println!("Saved {}", output.display());
-                popup(&self.settings, saved);
+                popup(&self.settings, saved, Ding::WhenHidden);
             }
             Err(error) => {
                 eprintln!("Hermium: {error}");
-                popup(&self.settings, &format!("Not saved: {error}"));
+                popup(&self.settings, &format!("Not saved: {error}"), Ding::Never);
             }
         }
     }
@@ -320,7 +324,7 @@ impl App {
 
     fn warn(&self, text: &str) {
         eprintln!("Hermium: warning: {text}");
-        popup(&self.settings, text);
+        popup(&self.settings, text, Ding::Never);
     }
 }
 
@@ -351,9 +355,9 @@ fn lock(recorded: &Recorded) -> MutexGuard<'_, Option<Settings>> {
 }
 
 /// Shows `text` as a small popup, if popups are on in the settings.
-fn popup(settings: &Settings, text: &str) {
+fn popup(settings: &Settings, text: &str, ding: Ding) {
     if settings.show_popups {
-        tray::popup(text);
+        popup_window::show(settings.monitor, text, ding);
     }
 }
 
@@ -419,7 +423,7 @@ fn record(
                 }
                 *recorded = Some(settings.clone());
                 println!("Recording {target}.");
-                popup(&settings, &format!("Recording {target}"));
+                popup(&settings, &format!("Recording {target}"), Ding::Never);
             }
             Ok(None) if ffmpeg.is_some() => {
                 stop(&mut ffmpeg);
@@ -436,6 +440,7 @@ fn record(
                 popup(
                     &settings,
                     "Can't see which programs are running. Trying again.",
+                    Ding::Never,
                 );
                 warned = true;
             }

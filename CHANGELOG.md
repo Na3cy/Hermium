@@ -23,6 +23,8 @@ The first test version, for beta testers.
   hotkey still saves its last seconds until the next game starts.
 - Tray icon next to the clock, with a menu to save a clip, open the clips folder, open the settings or quit.
 - Small popups when a game starts recording, a clip or screenshot is saved, or something goes wrong.
+  Hermium draws them itself, so a new one replaces the old one at once, and they are left out of recordings.
+  In a game in exclusive fullscreen you hear a ding instead, because a popup would minimize the game.
   Turn them off with `show_popups`.
 - Settings window with everything from `settings.json`, opened from the tray icon. New settings are used
   within a few seconds, without a restart.

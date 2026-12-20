@@ -1,4 +1,4 @@
-//! The Hermium icon in the tray (next to the clock), its menu and its popups.
+//! The Hermium icon in the tray (next to the clock) and its menu.
 //!
 //! Windows sends mouse clicks on a tray icon to a window, so Hermium makes one that
 //! is never shown. Clicking the icon opens a small menu, and the choice goes to the
@@ -12,13 +12,12 @@
 #![allow(unsafe_code)]
 
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NONE, NIIF_NOSOUND, NIM_ADD, NIM_DELETE,
-    NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
@@ -43,8 +42,6 @@ const ICON_CLICKED: u32 = WM_APP + 1;
 pub const MENU_CHOSEN: u32 = WM_APP + 2;
 /// The number of the main thread, which waits for hotkeys and menu choices.
 static MAIN_THREAD: AtomicU32 = AtomicU32::new(0);
-/// Our window as a plain number, so any thread can show a popup (0 = no icon).
-static WINDOW: AtomicUsize = AtomicUsize::new(0);
 /// The number of the message Windows sends when the taskbar restarts (0 = not known yet).
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
@@ -80,12 +77,9 @@ impl Tray {
             }
         });
         match result.recv() {
-            Ok(Ok(window)) => {
-                WINDOW.store(window, Ordering::Relaxed);
-                Ok(Tray {
-                    window: window as HWND,
-                })
-            }
+            Ok(Ok(window)) => Ok(Tray {
+                window: window as HWND,
+            }),
             Ok(Err(error)) => Err(TrayError(error)),
             Err(error) => Err(TrayError(std::io::Error::other(error))),
         }
@@ -110,30 +104,6 @@ pub fn send_to_main(action: i32) {
             0,
         )
     };
-}
-
-/// Shows a small popup from the tray icon, without a sound. Does nothing without an icon.
-pub fn popup(text: &str) {
-    notify(text, NIIF_NOSOUND);
-}
-
-/// The same, with the normal Windows notification sound.
-pub fn popup_with_ding(text: &str) {
-    notify(text, NIIF_NONE);
-}
-
-fn notify(text: &str, sound: u32) {
-    let window = WINDOW.load(Ordering::Relaxed) as HWND;
-    if window.is_null() {
-        return;
-    }
-    let mut data = icon_data(window);
-    data.uFlags = NIF_INFO;
-    data.dwInfoFlags = sound;
-    copy_text(&mut data.szInfoTitle, "Hermium");
-    copy_text(&mut data.szInfo, text);
-    // SAFETY: `data` is filled in and lives until the call returns.
-    unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const data) };
 }
 
 /// Copies `text` into one of the form's fixed-size boxes. Text that is too long is cut off
@@ -187,8 +157,9 @@ fn create_window() -> HWND {
     }
 }
 
-/// Passes every message for our window to `on_message`. Runs until the program stops.
-fn handle_messages() {
+/// Passes every message for the windows of this thread to their `on_message`. Runs until the
+/// program stops.
+pub fn handle_messages() {
     let mut message = MSG::default();
     // SAFETY: `message` is a valid place for Windows to write to, and is filled in
     // before it is passed on.
