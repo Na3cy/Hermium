@@ -11,7 +11,7 @@
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, MSG, WM_HOTKEY};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
 
 /// A shortcut such as `Alt+F8`: modifier keys plus one normal key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,14 +81,10 @@ pub fn wait_for_presses(mut on_press: impl FnMut(i32)) {
     while unsafe { GetMessageW(&raw mut message, std::ptr::null_mut(), 0, 0) } > 0 {
         // For a hotkey message, `wParam` holds the id we gave to `register`.
         // For a menu choice, it holds the action's number.
-        if matches!(message.message, WM_HOTKEY | crate::tray::MENU_CHOSEN) {
-            if let Ok(id) = i32::try_from(message.wParam) {
-                on_press(id);
-            }
-        } else {
-            // Anything else is for the tray icon's hidden window.
-            // SAFETY: `message` was just filled in by Windows.
-            unsafe { DispatchMessageW(&raw const message) };
+        if matches!(message.message, WM_HOTKEY | crate::tray::MENU_CHOSEN)
+            && let Ok(id) = i32::try_from(message.wParam)
+        {
+            on_press(id);
         }
     }
 }

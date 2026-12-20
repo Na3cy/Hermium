@@ -77,6 +77,7 @@ Open it with Notepad, change a value, save, and run Hermium again.
 | `codec`         | `h264`             | Video format: `h264` (plays everywhere), `h265` (often smaller files; some Apple and older devices may not play it), `av1` (newest; needs RTX 40 or newer, and some apps can't play it yet) |
 | `monitor`       | `0`                | Which screen: 0 is your main one, 1 the next, and so on |
 | `output_folder` | `Videos\Hermium`   | Where videos are saved (use `\\` between folders)    |
+| `start_with_windows` | `false`       | `true` starts Hermium when you sign in to Windows    |
 
 ## Contributing
 

@@ -3,6 +3,9 @@
 //! Windows sends mouse clicks on a tray icon to a window, so Hermium makes one that
 //! is never shown. Clicking the icon opens a small menu, and the choice goes to the
 //! same place as the hotkeys (`hotkey::wait_for_presses`), as a number.
+//!
+//! All of this runs on its own thread. An open menu keeps its thread busy, and the
+//! hotkeys have to keep working in the meantime.
 
 // Talking to Windows directly needs `unsafe` Rust: the compiler cannot check
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
@@ -12,14 +15,15 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicU32, Ordering};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, GetCursorPos,
-    IDI_APPLICATION, LoadIconW, MF_STRING, PostMessageW, RegisterClassW, RegisterWindowMessageW,
-    SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TrackPopupMenu, WM_APP, WM_LBUTTONUP,
-    WM_RBUTTONUP, WNDCLASSW,
+    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
+    GetCursorPos, GetMessageW, IDI_APPLICATION, LoadIconW, MF_STRING, MSG, PostThreadMessageW,
+    RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD,
+    TrackPopupMenu, WM_APP, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
 };
 use windows_sys::core::{PCWSTR, w};
 
@@ -33,8 +37,10 @@ const MENU: [(i32, PCWSTR); 4] = [
 
 /// Windows sends our hidden window this message when the mouse does something on the icon.
 const ICON_CLICKED: u32 = WM_APP + 1;
-/// We send this message to ourselves when a menu item is chosen. `wParam` is the action's number.
+/// We send this message to the main thread when a menu item is chosen. `wParam` is the action's number.
 pub const MENU_CHOSEN: u32 = WM_APP + 2;
+/// The number of the main thread, which waits for hotkeys and menu choices.
+static MAIN_THREAD: AtomicU32 = AtomicU32::new(0);
 /// The number of the message Windows sends when the taskbar restarts (0 = not known yet).
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
@@ -50,44 +56,32 @@ pub struct Tray {
 }
 
 impl Tray {
-    /// Shows the icon. Must run on the same thread as `hotkey::wait_for_presses`.
+    /// Shows the icon. Must be called on the thread that runs `hotkey::wait_for_presses`.
     pub fn show() -> Result<Tray, TrayError> {
-        let class = w!("HermiumTray");
-        // SAFETY: `class` and the message name are valid texts that live forever, null means
-        // "this program" or "none", and `on_message` has the shape Windows expects.
-        let window = unsafe {
-            let program = GetModuleHandleW(null());
-            let kind = WNDCLASSW {
-                lpfnWndProc: Some(on_message),
-                hInstance: program,
-                lpszClassName: class,
-                ..Default::default()
-            };
-            RegisterClassW(&raw const kind);
-            TASKBAR_CREATED.store(
-                RegisterWindowMessageW(w!("TaskbarCreated")),
-                Ordering::Relaxed,
-            );
-            // Never made visible, so the size and position don't matter.
-            CreateWindowExW(
-                0,
-                class,
-                class,
-                0,
-                0,
-                0,
-                0,
-                0,
-                null_mut(),
-                null_mut(),
-                program,
-                null(),
-            )
-        };
-        if window.is_null() || !add_icon(window) {
-            return Err(TrayError(std::io::Error::last_os_error()));
+        // SAFETY: only asks for the number of the current thread.
+        MAIN_THREAD.store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed);
+
+        // The new thread reports back once, with the window or the reason it failed.
+        let (report, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let window = create_window();
+            let failed = window.is_null() || !add_icon(window);
+            let _ = report.send(if failed {
+                Err(std::io::Error::last_os_error())
+            } else {
+                Ok(window as usize) // a plain number, because a pointer can't change threads
+            });
+            if !failed {
+                handle_messages();
+            }
+        });
+        match result.recv() {
+            Ok(Ok(window)) => Ok(Tray {
+                window: window as HWND,
+            }),
+            Ok(Err(error)) => Err(TrayError(error)),
+            Err(error) => Err(TrayError(std::io::Error::other(error))),
         }
-        Ok(Tray { window })
     }
 
     /// Takes the icon away. Without this it stays until the mouse moves over it.
@@ -95,6 +89,54 @@ impl Tray {
         let data = icon_data(self.window);
         // SAFETY: `data` is filled in and lives until the call returns.
         unsafe { Shell_NotifyIconW(NIM_DELETE, &raw const data) };
+    }
+}
+
+/// Makes the window that is never shown. Returns null if Windows refused.
+fn create_window() -> HWND {
+    let class = w!("HermiumTray");
+    // SAFETY: `class` and the message name are valid texts that live forever, null means
+    // "this program" or "none", and `on_message` has the shape Windows expects.
+    unsafe {
+        let program = GetModuleHandleW(null());
+        let kind = WNDCLASSW {
+            lpfnWndProc: Some(on_message),
+            hInstance: program,
+            lpszClassName: class,
+            ..Default::default()
+        };
+        RegisterClassW(&raw const kind);
+        TASKBAR_CREATED.store(
+            RegisterWindowMessageW(w!("TaskbarCreated")),
+            Ordering::Relaxed,
+        );
+        // Never made visible, so the size and position (the zeros) don't matter.
+        CreateWindowExW(
+            0,
+            class,
+            class,
+            0,
+            0,
+            0,
+            0,
+            0,
+            null_mut(),
+            null_mut(),
+            program,
+            null(),
+        )
+    }
+}
+
+/// Passes every message for our window to `on_message`. Runs until the program stops.
+fn handle_messages() {
+    let mut message = MSG::default();
+    // SAFETY: `message` is a valid place for Windows to write to, and is filled in
+    // before it is passed on.
+    unsafe {
+        while GetMessageW(&raw mut message, null_mut(), 0, 0) > 0 {
+            DispatchMessageW(&raw const message);
+        }
     }
 }
 
@@ -173,7 +215,12 @@ fn open_menu(window: HWND) {
             null(),
         );
         if chosen != 0 {
-            PostMessageW(window, MENU_CHOSEN, usize::try_from(chosen).unwrap_or(0), 0);
+            PostThreadMessageW(
+                MAIN_THREAD.load(Ordering::Relaxed),
+                MENU_CHOSEN,
+                usize::try_from(chosen).unwrap_or(0),
+                0,
+            );
         }
         DestroyMenu(menu);
     }

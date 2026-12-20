@@ -45,6 +45,8 @@ pub struct Settings {
     pub monitor: u32,
     /// Folder where videos are saved.
     pub output_folder: PathBuf,
+    /// Start Hermium automatically when you sign in to Windows.
+    pub start_with_windows: bool,
 }
 
 /// The video formats Hermium can record in. Newer formats can look better for the same
@@ -166,6 +168,7 @@ impl Default for Settings {
             codec: Codec::default(),
             monitor: 0,
             output_folder: home_folder().join("Videos").join("Hermium"),
+            start_with_windows: false,
         }
     }
 }
@@ -388,6 +391,13 @@ mod tests {
     fn typos_give_a_friendly_error() {
         let error = Settings::from_json("{ fps: 60 ").unwrap_err();
         assert!(error.to_string().contains("typo"));
+    }
+
+    #[test]
+    fn start_with_windows_is_off_unless_turned_on() {
+        assert!(!Settings::default().start_with_windows);
+        let settings = Settings::from_json(r#"{"start_with_windows": true}"#).unwrap();
+        assert!(settings.start_with_windows);
     }
 
     #[test]
