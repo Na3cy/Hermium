@@ -22,8 +22,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 use windows::Win32::Media::Audio::{
-    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_SHAREMODE_SHARED,
-    AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_LOOPBACK,
+    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_E_DEVICE_IN_USE,
+    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_LOOPBACK,
     AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient, IAudioClient, IMMDevice,
     IMMDeviceEnumerator, MMDeviceEnumerator, WAVE_FORMAT_PCM, WAVEFORMATEX, eConsole, eRender,
 };
@@ -64,8 +64,21 @@ const fn samples(milliseconds: i64) -> i64 {
 pub enum SoundError {
     #[error("could not use the sound buffer: {0}")]
     Io(#[from] std::io::Error),
+    /// Some programs (Voicemeeter, for example) can keep a headset or speaker for themselves.
+    #[error("another program is using this sound output")]
+    OutputTaken,
     #[error("Windows did not give access to the PC's sound: {0}")]
-    Windows(#[from] windows::core::Error),
+    Windows(#[source] windows::core::Error),
+}
+
+impl From<windows::core::Error> for SoundError {
+    fn from(error: windows::core::Error) -> SoundError {
+        if error.code() == AUDCLNT_E_DEVICE_IN_USE {
+            SoundError::OutputTaken
+        } else {
+            SoundError::Windows(error)
+        }
+    }
 }
 
 /// A moment on Windows' precise clock, in units of 100 nanoseconds. Windows uses the same
@@ -562,6 +575,17 @@ mod tests {
             tape.add_at(samples(500) + off_by, &packet).unwrap();
             assert_eq!(tape.written - samples(500), added, "off by {off_by}");
         }
+    }
+
+    #[test]
+    fn an_output_that_is_taken_has_its_own_message() {
+        let message = |code| SoundError::from(windows::core::Error::from_hresult(code)).to_string();
+        assert_eq!(
+            message(AUDCLNT_E_DEVICE_IN_USE),
+            "another program is using this sound output"
+        );
+        let other = message(windows::Win32::Media::Audio::AUDCLNT_E_DEVICE_INVALIDATED);
+        assert!(other.starts_with("Windows did not give access"));
     }
 
     #[test]
