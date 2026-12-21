@@ -97,6 +97,10 @@ impl SettingsWindow {
                 ui.heading("App");
                 let settings = &mut self.settings;
                 ui.checkbox(&mut settings.show_popups, "Show small popups");
+                ui.checkbox(
+                    &mut settings.clip_sound,
+                    "Ding in fullscreen games when a clip or screenshot is saved",
+                );
                 ui.checkbox(&mut settings.start_with_windows, "Start with Windows");
                 ui.horizontal(|ui| self.help(ui));
             });
