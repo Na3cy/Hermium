@@ -9,7 +9,9 @@ use crate::settings::{
     AspectRatio, Codec, FrameRateMode, MAX_VOLUME, QualityPreset, Resolution, Settings,
 };
 use crate::{log, screens, shell, sound, window};
-use eframe::egui::{self, Button, ComboBox, DragValue, Grid, ScrollArea, Slider, TextEdit, Ui};
+use eframe::egui::{
+    self, Button, Checkbox, ComboBox, DragValue, Grid, ScrollArea, Slider, TextEdit, Ui,
+};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -21,7 +23,7 @@ pub fn run() -> Result<(), String> {
     let mut window = SettingsWindow::load();
     window.microphones = sound::microphones();
     window.screens = screens::labels();
-    window::run("Hermium settings", [500.0, 710.0], move |ui| {
+    window::run("Hermium settings", [500.0, 735.0], move |ui| {
         window.show(ui);
     })
 }
@@ -97,10 +99,13 @@ impl SettingsWindow {
                 ui.heading("App");
                 let settings = &mut self.settings;
                 ui.checkbox(&mut settings.show_popups, "Show small popups");
-                ui.checkbox(
+                // The ding comes with the popup, so it can't play when popups are off.
+                let ding = Checkbox::new(
                     &mut settings.clip_sound,
                     "Ding in fullscreen games when a clip or screenshot is saved",
                 );
+                ui.add_enabled(settings.show_popups, ding)
+                    .on_disabled_hover_text("Turn on popups to use this");
                 ui.checkbox(&mut settings.start_with_windows, "Start with Windows");
                 ui.horizontal(|ui| self.help(ui));
             });
