@@ -39,8 +39,8 @@ Version 1 is done when:
 - [x] Show or hide the mouse cursor in recordings
 - [x] Constant or variable frame rate
 - [x] Quality presets (Low, Standard, High) plus custom resolution, fps and bitrate
-- [ ] Aspect ratio: match the game, or force one (for example 16:9)
-- [ ] Choose which monitor to record (already a setting; a friendly picker comes with the app window)
+- [x] Aspect ratio: match the screen, or force one (16:9 or 4:3)
+- [x] Choose which monitor to record, by name and size in the settings window
 
 ### Phase 2: Fallback for PCs without a supported encoder (medium)
 

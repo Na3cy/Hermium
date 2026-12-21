@@ -21,7 +21,7 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Hardware encoding on NVIDIA graphics cards (NVENC)
 - [x] No NVIDIA card? Then your processor makes the video, up to 720p at 60 fps or 1080p at 30 fps
 - [x] Instant replay: press a hotkey to save the last 30 seconds, instantly (no re-encoding)
-- [x] Tray icon with a menu: save a clip, open the clips folder, open the settings, quit
+- [x] Tray icon with a menu: save a clip, open the last clip, your clips, trim or shrink the last clip, open the clips folder or the settings, quit
 - [x] Settings window, opened from the tray icon
 - [x] Trim the start and end off the last clip, without losing quality
 - [x] Shrink the last clip to fit Discord's free limit of 20 MB, with one click in the tray menu
@@ -31,6 +31,9 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Sound: clips have the sound of your PC (the game and everything else you hear)
 - [x] Microphone on its own track (off until you choose one)
 - [x] Clip list: see all your clips with a picture, and play, trim, shrink, rename or delete them
+- [x] Clips in your screen's shape (no black bars on ultrawide), or a shape you choose (16:9 or 4:3)
+- [x] Choose the screen to record by its name and size in the settings window
+- [x] Screenshot hotkey that saves a PNG of the screen
 
 No accounts, no social feed, no uploads.
 
@@ -48,15 +51,18 @@ Do you have an NVIDIA card, and does Hermium still say "No NVIDIA encoder found"
 
 ### What has been tested
 
-Hermium is tested on Windows 11 with RTX 50 series cards, on 1080p and 1440p screens. The game we
-tested the most is VALORANT, with sound and also in exclusive fullscreen. We also checked that recording
+Hermium is tested on Windows 11 with RTX 50 series cards, on 1080p and 1440p screens, also with two
+screens (one of them turned on its side) and with Windows scaling at 125%. The processor fallback was also
+tested on a gaming laptop with an i7-10750H. The game we tested the most is VALORANT, with sound, the
+microphone and also in exclusive fullscreen. We also checked that recording
 starts by itself in Attack on Titan 3, BOMBANANA, Call of Duty: Modern Warfare, Counter-Strike 2 and
 HITMAN World of Assassination.
 
 Not tested yet:
 
 - Windows 10, and older NVIDIA cards
-- A PC without an NVIDIA card. We only tested that on a PC where we hid the card from Hermium
+- A PC without an NVIDIA card at all. We only tested PCs where the card was turned off or hidden from Hermium
+- A real ultrawide or 16:10 screen. We only tried such a size by changing the resolution in Windows
 - The other games in [games.json](games.json)
 - Playing for an hour or more, and saving clips longer than a minute
 - More than 120 frames per second
@@ -134,7 +140,7 @@ something about the video, the recording starts again, so the last seconds befor
 | `game_sound`    | `true`             | Record the sound of your PC: the game, but also music and voice chat. `false` makes clips without sound |
 | `microphone`    | `""`               | Record your voice: `"default"` for the microphone Windows uses, `"calls"` for the one Windows uses for calls (it can be a different one), or its name. `""` means off. The first track of a clip then has everything together, and the PC and your microphone also get their own track |
 | `microphone_volume` | `100`         | How loud your microphone is in clips, in percent (0 to 1000). `200` is twice as strong. Counts from the next clip you save |
-| `monitor`       | `0`                | Which screen: 0 is your main one, 1 the next, and so on. If there is no screen with that number, the main one |
+| `monitor`       | `0`                | Which screen: 0 is your main one, 1 the next, and so on. If there is no screen with that number, the main one. The settings window shows each screen's name and size |
 | `output_folder` | `Videos\Hermium`   | Where videos are saved (use `\\` between folders). Every game gets its own folder in it, like `Videos\Hermium\VALORANT` |
 | `start_with_windows` | `false`       | `true` starts Hermium when you sign in to Windows    |
 | `upload_limit_mb` | `20`             | **Shrink last clip for Discord** in the tray menu makes a file of at most this size (1 to 1000). [Discord allows](https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ) 20 MB for free, 50 MB with Nitro Basic and up to 1 GB with Nitro |
