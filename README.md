@@ -25,7 +25,7 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Settings window, opened from the tray icon
 - [x] Trim the start and end off the last clip, without losing quality
 - [x] Shrink the last clip to fit Discord's free limit of 20 MB, with one click in the tray menu
-- [x] Low memory: about 50 MB in total while recording at 1080p, and about 65 MB at 1440p (hard limit 150 MB)
+- [x] Low memory: about 50 MB in total while recording at 1080p, and about 65 MB at 1440p (hard limit 150 MB). Medal used about 960 MB on the same PC: see [How much RAM Hermium uses](docs/ram.md)
 - [x] Choose clip length, hotkey, fps, quality and monitor
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
 - [x] Sound: clips have the sound of your PC (the game and everything else you hear)
