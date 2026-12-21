@@ -180,7 +180,7 @@ impl SettingsWindow {
                 ui.horizontal(|ui| {
                     ui.text_edit_singleline(&mut extra.hotkey)
                         .labelled_by(name)
-                        .on_hover_text("For example Alt+F9");
+                        .on_hover_text("For example Alt+F6. NVIDIA's overlay uses Alt+F9 and Alt+F10");
                     let seconds = DragValue::new(&mut extra.seconds);
                     ui.add(seconds.range(1..=3600).suffix(" seconds"));
                     if ui.button("Remove").clicked() {

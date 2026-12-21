@@ -9,7 +9,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Extra clip hotkeys, each with its own length, for example Alt+F9 for the last 15 seconds: **Add a clip hotkey**
+- Extra clip hotkeys, each with its own length, for example Alt+F6 for the last 15 seconds: **Add a clip hotkey**
   in the settings window, or `extra_hotkeys`.
 - Choose a connected screen by name and resolution in Settings.
 - Record your microphone, on its own track. It is off until you choose one, in the settings window or with
