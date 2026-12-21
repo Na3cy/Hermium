@@ -30,6 +30,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - Clips have the shape of your screen. Before, a screen that isn't 16:9, like an ultrawide one, gave clips
   with a black bar at the bottom or the right.
+- H.264 clips are at most 4096 pixels wide, with the same shape, because NVIDIA can't make wider ones. Before,
+  a very wide screen, like a 5120 x 1440 one, could not record in H.264 at its own size.
 - Starting a recording or shrinking a clip no longer goes over the memory limit for a moment.
 - Clips have the right color label. Before, some players and video editors could show them with wrong colors.
 

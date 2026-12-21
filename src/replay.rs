@@ -14,8 +14,8 @@
 
 use crate::encoder::{Encoder, NO_ENCODER};
 use crate::memory;
-use crate::picture::picture;
-use crate::settings::{FrameRateMode, Settings};
+use crate::picture::{Limits, picture};
+use crate::settings::{Codec, FrameRateMode, Settings};
 use crate::sound::{self, Moment, Sound};
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -25,6 +25,8 @@ use std::time::Duration;
 const SEGMENT_SECONDS: u32 = 2;
 /// File FFmpeg keeps up to date with the names of the finished pieces, oldest first.
 const SEGMENT_LIST: &str = "segments.txt";
+/// The widest picture NVIDIA's H.264 encoder takes. H.265 and AV1 go up to 8192.
+const H264_MAX_WIDTH: u64 = 4096;
 /// The most memory FFmpeg gets when the processor makes the video, in megabytes. The encoder of
 /// Windows fills up to 450 MB, but hardly uses most of it.
 const PROCESSOR_MEMORY_MB: usize = 75;
@@ -128,11 +130,14 @@ pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) ->
     let pieces = pieces_per_clip(settings.clip_seconds);
     let video = settings.video();
     let height = video.resolution.height();
-    // The processor gets no more pixels than a 16:9 picture of the same height.
-    let max_pixels = height
-        .filter(|_| encoder == Encoder::Processor)
-        .map(|height| u64::from(height) * u64::from(height) * 16 / 9);
-    let picture = picture(screen, height, settings.aspect_ratio, max_pixels);
+    let limits = Limits {
+        // The processor gets no more pixels than a 16:9 picture of the same height.
+        pixels: height
+            .filter(|_| encoder == Encoder::Processor)
+            .map(|height| u64::from(height) * u64::from(height) * 16 / 9),
+        width: (settings.codec == Codec::H264).then_some(H264_MAX_WIDTH),
+    };
+    let picture = picture(screen, height, settings.aspect_ratio, limits);
     // Cutting and shrinking the picture happen on the graphics card, inside Windows Graphics
     // Capture. The size already has the right shape, so "scale" fills it without black bars.
     let sides = ["crop_left", "crop_top", "crop_right", "crop_bottom"];
@@ -686,6 +691,25 @@ mod tests {
         let native = source(&native, Encoder::Nvidia);
         assert!(native.contains(":crop_left=760:crop_right=760,"));
         assert!(!native.contains("width="));
+    }
+
+    #[test]
+    fn h264_gets_a_picture_it_can_make() {
+        let wide = (5120, 1440); // 32:9
+        let settings = Settings {
+            quality_preset: QualityPreset::Custom,
+            resolution: Resolution::P1440,
+            ..Settings::default()
+        };
+        let args = buffer_args(&settings, Encoder::Nvidia, wide).join(" ");
+        assert!(args.contains(":width=4096:height=1152:resize_mode=scale,"));
+        // H.265 can make the whole width.
+        let h265 = Settings {
+            codec: Codec::H265,
+            ..settings
+        };
+        let args = buffer_args(&h265, Encoder::Nvidia, wide).join(" ");
+        assert!(args.contains(":width=5120:height=1440:resize_mode=scale,"));
     }
 
     #[test]
