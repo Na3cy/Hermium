@@ -136,15 +136,20 @@ pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) ->
     // Cutting and shrinking the picture happen on the graphics card, inside Windows Graphics
     // Capture. The size already has the right shape, so "scale" fills it without black bars.
     let sides = ["crop_left", "crop_top", "crop_right", "crop_bottom"];
-    let mut size: String = sides
+    let mut options: Vec<String> = sides
         .iter()
         .zip(picture.crop)
         .filter(|&(_, pixels)| pixels > 0)
-        .map(|(side, pixels)| format!(":{side}={pixels}"))
+        .map(|(side, pixels)| format!("{side}={pixels}"))
         .collect();
     if let Some((width, height)) = picture.size {
-        size += &format!(":width={width}:height={height}:resize_mode=scale");
+        options.push(format!("width={width}:height={height}:resize_mode=scale"));
     }
+    let size = if options.is_empty() {
+        String::new()
+    } else {
+        format!(":{}", options.join(":"))
+    };
     // Video stores colors in another way than a screen, and there are several ways to do it. The
     // labels (setparams) say which one was used, because a player that guesses wrong shows slightly
     // wrong colors. The NVIDIA chip changes the colors by itself, always in the way called BT.601.
