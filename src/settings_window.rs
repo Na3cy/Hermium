@@ -8,7 +8,7 @@ use crate::folder_picker::{self, Choice};
 use crate::settings::{
     AspectRatio, Codec, FrameRateMode, MAX_VOLUME, QualityPreset, Resolution, Settings,
 };
-use crate::{log, shell, sound, window};
+use crate::{log, screens, shell, sound, window};
 use eframe::egui::{self, Button, ComboBox, DragValue, Grid, ScrollArea, Slider, TextEdit, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -20,6 +20,7 @@ const CLIP_LENGTHS: [(u32, &str); 4] = [(15, "15 s"), (30, "30 s"), (60, "1 min"
 pub fn run() -> Result<(), String> {
     let mut window = SettingsWindow::load();
     window.microphones = sound::microphones();
+    window.screens = screens::labels();
     window::run("Hermium settings", [500.0, 710.0], move |ui| {
         window.show(ui);
     })
@@ -36,6 +37,8 @@ struct SettingsWindow {
     choosing: Option<Receiver<Choice>>,
     /// The names of the connected microphones.
     microphones: Vec<String>,
+    /// Connected screens when the window was opened.
+    screens: Vec<String>,
     /// True if settings.json could not be read, so saving would lose what is in it.
     broken: bool,
     /// What to tell the person, next to the Save button.
@@ -67,6 +70,7 @@ impl SettingsWindow {
             choosing: None,
             settings,
             microphones: Vec::new(),
+            screens: Vec::new(),
             broken: false,
             message,
         }
@@ -273,8 +277,29 @@ impl SettingsWindow {
                     (FrameRateMode::Variable, "Variable (can be smaller)"),
                 ],
             );
-            ui.label("Screen (0 is your main one)");
-            ui.add(DragValue::new(&mut settings.monitor).range(0..=15));
+            let label = ui.label("Screen").id;
+            let selected = usize::try_from(settings.monitor)
+                .ok()
+                .and_then(|index| self.screens.get(index))
+                .map_or_else(
+                    || {
+                        format!(
+                            "Screen {} disconnected (using main screen)",
+                            settings.monitor
+                        )
+                    },
+                    String::clone,
+                );
+            ComboBox::from_id_salt("screen")
+                .width(260.0)
+                .selected_text(selected)
+                .show_ui(ui, |ui| {
+                    for (index, name) in (0u32..).zip(&self.screens) {
+                        ui.selectable_value(&mut settings.monitor, index, name);
+                    }
+                })
+                .response
+                .labelled_by(label);
             ui.end_row();
         });
         ui.checkbox(&mut settings.show_cursor, "Show the mouse pointer");

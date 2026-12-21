@@ -40,7 +40,39 @@ pub fn monitor(number: u32) -> HMONITOR {
 /// Width and height in pixels of Hermium's screen `number`, as Windows Graphics Capture records
 /// it, also when Windows scales text and apps up.
 pub fn size(number: u32) -> (u32, u32) {
-    let monitor = monitor(number);
+    pixel_size(monitor(number)).unwrap_or_else(|| {
+        crate::log::say(&format!(
+            "Windows didn't say how big screen {number} is, so it is recorded as 1920 x 1080."
+        ));
+        USUAL_SIZE
+    })
+}
+
+/// Labels for connected screens in the same order used for recording.
+pub fn labels() -> Vec<String> {
+    let (all, main) = screens();
+    let count = u32::try_from(all.len()).unwrap_or(0).max(1);
+    (0..count)
+        .map(|number| {
+            let name = if number == 0 {
+                "Main screen".to_string()
+            } else {
+                format!("Screen {number}")
+            };
+            let size = all
+                .get(windows_index(number, all.len(), main))
+                .and_then(|&screen| pixel_size(screen));
+            if let Some((width, height)) = size {
+                format!("{name} ({width} × {height})")
+            } else {
+                name
+            }
+        })
+        .collect()
+}
+
+/// Reads physical pixels even if Windows is scaling the interface.
+fn pixel_size(monitor: HMONITOR) -> Option<(u32, u32)> {
     let mut info = MONITORINFO {
         cbSize: u32::try_from(size_of::<MONITORINFO>()).unwrap_or(0),
         ..Default::default()
@@ -57,14 +89,7 @@ pub fn size(number: u32) -> (u32, u32) {
     let screen = info.rcMonitor;
     let width = u32::try_from(screen.right - screen.left).unwrap_or(0);
     let height = u32::try_from(screen.bottom - screen.top).unwrap_or(0);
-    if found && width > 0 && height > 0 {
-        (width, height)
-    } else {
-        crate::log::say(&format!(
-            "Windows didn't say how big screen {number} is, so it is recorded as 1920 x 1080."
-        ));
-        USUAL_SIZE
-    }
+    (found && width > 0 && height > 0).then_some((width, height))
 }
 
 /// Where in Windows' list of `count` screens Hermium's screen `number` is, when the main screen

@@ -9,6 +9,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Choose a connected screen by name and resolution in Settings.
 - Record your microphone, on its own track. It is off until you choose one, in the settings window or with
   `microphone`. The first track has everything together, because Discord and most players only play that one.
   Make your voice louder or softer with the slider in the settings window, or with `microphone_volume`.
