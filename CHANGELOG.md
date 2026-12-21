@@ -31,6 +31,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Without an NVIDIA card, the "recording started" popup says the size the clips really have, like 1480 x 620 on
+  an ultrawide screen. Before, it always said 720p or 1080p.
 - Clips have the shape of your screen. Before, a screen that isn't 16:9, like an ultrawide one, gave clips
   with a black bar at the bottom or the right.
 - H.264 clips are at most 4096 pixels wide, with the same shape, because NVIDIA can't make wider ones. Before,

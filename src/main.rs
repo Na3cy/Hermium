@@ -613,7 +613,9 @@ fn start(
     recorded: &Recorded,
 ) -> Result<Child, String> {
     let (encoder, fitting) = replay::find_encoder(settings).map_err(|e| e.to_string())?;
-    let note = encoder.note(settings.codec, &fitting);
+    // The size the clips really have, which can be smaller than the chosen quality on a wide screen.
+    let size = replay::clip_size(&fitting, encoder, screens::size(fitting.monitor));
+    let note = encoder.note(settings.codec, &fitting, size);
     let ffmpeg = {
         // Starting empties the buffer, so wait here if a clip is being saved right now.
         let mut recorded = lock(recorded);
