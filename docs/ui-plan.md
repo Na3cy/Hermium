@@ -31,6 +31,9 @@ These come first, before anything that looks nice:
   changes. An animation draws again only while it runs, and an endless effect (like a shimmer)
   runs only while something is actually loading. So an open window costs no processor time while
   you play.
+- **Every effect is measured.** The pull request that adds one says what `check-ram.ps1` gave before
+  and after, and that the window stops drawing when the effect is over (Task Manager shows 0%
+  processor use again). An effect that costs RAM or keeps redrawing is dropped, however nice it looks.
 - **Respect "Animation effects" in Windows** (Settings, Accessibility, Visual effects). When it is
   off, every change shows at once, without motion.
 - **No game overlay and nothing injected into games.** The popups stay small windows in the corner.
@@ -55,8 +58,9 @@ What works well in Medal's app, and how we use it:
 | Trash in red on the far left, the main button on the right | Delete always apart from Play, Trim and Shrink |
 
 What we don't copy: ads, accounts, promotions, a busy top bar, and its colors (black with lime
-green). Medal is a web page inside an app, which is part of why it used about 960 MB in our test
-([docs/ram.md](ram.md)). We draw our windows with egui instead.
+green). Medal used about 960 MB in our test ([docs/ram.md](ram.md)). Most of that was its encoder
+(594 MB). Its window, a web page inside an app, and its helpers were the smaller part (363 MB). We
+draw our windows with egui instead, so that part stays small too.
 
 ## The windows
 
@@ -77,7 +81,7 @@ see [Open decisions](#open-decisions).
   and how many hours fit in the storage limit. Custom shows its own fields only when it is chosen.
 - A small **?** next to settings that need more words (like H.265 vs H.264). Hovering shows the
   explanation.
-- **Reset settings** apart from the rest, at the bottom, with hold to confirm.
+- **Reset settings** apart from the rest, at the bottom. It only fills in the defaults until you Save.
 
 ### My clips
 
@@ -97,7 +101,11 @@ see [Open decisions](#open-decisions).
 ### Popups
 
 - The popups are the moments people remember most ("Clip saved", "Ready to share"), so they get
-  the most polish: a short slide in, a checkmark that pops a moment later, and they fade out.
+  the most polish: clear text, a checkmark and the same look as the windows. Sliding in and
+  fading out are [maybe later](#maybe-later).
+- They aren't drawn with egui: `popup_window.rs` draws them with plain Windows calls. So they need the
+  style's colors and sizes there too, and any motion needs its own short timer.
+- In exclusive fullscreen there is no popup, only the ding.
 
 ## The look
 
@@ -154,24 +162,31 @@ Every motion starts fast and ends slow (ease out), and takes 120 to 300 millisec
 | Normal | 200 ms | Choosing an option, icons changing, opening a menu |
 | Slow | 300 ms | Changing pages, cards appearing, popups |
 
-The effects we use, and where:
+We start with only these three, because they tell people something they need to know:
+
+| Effect | Where |
+| --- | --- |
+| Show progress | Everything that takes longer than about a second: shrinking, trimming, loading pictures. **Shrink for Discord** shows a progress bar in place of its button (the missing progress bar from #11) |
+| Selected states | The chosen choice gets the accent border and a checkmark |
+| Hold to confirm | Things that delete for good, like turning on the storage limit. Not **Reset settings**: it only fills in the defaults, and nothing changes until you press Save. It must also work with the keyboard and a screen reader, like holding Enter or pressing a second time |
+
+### Maybe later
+
+Nice to have, not promised. Each one is added on its own, after the window works without it, and
+only stays if it passes the measuring rule in [Rules from Hermium itself](#rules-from-hermium-itself).
 
 | Effect | Where |
 | --- | --- |
 | Toggle squash | On/off switches squish a little when pressed |
 | Tap pill glide | Clip length (15 s, 30 s, 1 min, 2 min) and other short choices: a pill slides to the new choice |
-| Button to progress | **Shrink for Discord** turns into its own progress bar while it works (also the missing progress bar from #11) |
-| Show progress | Everything that takes longer than about a second: shrinking, trimming, loading pictures |
 | Skeleton handoff | In My clips, gray cards stand in for the pictures while they load, then fade into them |
 | Shimmer text | Only while something works ("Shrinking..."). Stops when it is done |
-| Hold to confirm | Things you can't undo, like **Reset settings** and turning on a storage limit that deletes for good |
 | Icon swap | Play turns into Pause, Copy into a checkmark |
 | Number counter | "75 MB → 18 MB" after shrinking, the storage bar's number |
-| Secondary action | The checkmark that pops a moment after "Clip saved" |
-| Selected states | The chosen choice gets the accent border and a checkmark |
-| Smooth tab transition | Later, between Clips and Settings in the main window |
-| Origin-aware menu | Later: menus grow out of the button that opened them |
-| Liquid heart / star | Later, for Favorites in the phase 10 library |
+| Popup motion | "Clip saved" slides in, its checkmark pops a moment later (a secondary action), and it fades out |
+| Smooth tab transition | Between Clips and Settings, if they become tabs in one main window |
+| Origin-aware menu | Menus grow out of the button that opened them |
+| Liquid heart / star | For Favorites in the phase 10 library |
 
 Not planned: the gooey plus reveal (egui can't draw it, and we have no "+" menu), the dropdown
 menu morph (a lot of work for little gain) and rubber banding (Windows apps scrolled with a mouse
@@ -219,14 +234,15 @@ Small pull requests, one at a time, each checked with `check-ram.ps1`:
 1. **The style file:** colors by role (with stand-in colors until we pick ours), spacing, corners,
    text sizes, motion times, and reading Windows' "Animation effects" setting. Used by every window,
    without changing the layouts yet.
-2. **Settings:** section headers, cards and rows, switches with squash, the sliding pill for clip
-   length, the **?** hints, Reset settings with hold to confirm.
+2. **Settings:** section headers, cards and rows, switches, one row of buttons for clip length, the
+   **?** hints, and hold to confirm for the storage limit.
 3. **Quality choices** that show the size of a 30-second clip and how many hours fit.
-4. **My clips:** the card grid grouped by day, the skeleton while pictures load, the progress
-   button for shrinking, the storage bar, and keeping the scroll position.
-5. **Popups:** slide in, the checkmark, fade out.
+4. **My clips:** the card grid grouped by day, the progress bar for shrinking, the storage bar,
+   and keeping the scroll position.
+5. **Popups:** the new look and the checkmark, without motion.
 6. **Trim:** the sound wave on the timeline.
 7. After version 1: the main window with Clips and Settings, then the phase 10 library.
+8. Any time after that, one by one: effects from [Maybe later](#maybe-later), each measured.
 
 ## Open decisions
 
