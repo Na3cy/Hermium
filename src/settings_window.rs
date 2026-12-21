@@ -5,7 +5,9 @@
 //! It reads settings.json, lets you change it, and writes it back when you press Save.
 
 use crate::folder_picker::{self, Choice};
-use crate::settings::{Codec, FrameRateMode, MAX_VOLUME, QualityPreset, Resolution, Settings};
+use crate::settings::{
+    AspectRatio, Codec, FrameRateMode, MAX_VOLUME, QualityPreset, Resolution, Settings,
+};
 use crate::{log, shell, sound, window};
 use eframe::egui::{self, Button, ComboBox, DragValue, Grid, ScrollArea, Slider, TextEdit, Ui};
 use std::path::{Path, PathBuf};
@@ -242,6 +244,16 @@ impl SettingsWindow {
                 ui.add(bitrate.range(1..=200).suffix(" Mbps"));
                 ui.end_row();
             }
+            choice(
+                ui,
+                "Shape",
+                &mut settings.aspect_ratio,
+                &[
+                    (AspectRatio::Match, "Your screen's shape (no black bars)"),
+                    (AspectRatio::Wide, "16:9 (cuts the sides of a wider screen)"),
+                    (AspectRatio::Classic, "4:3 (cuts the sides)"),
+                ],
+            );
             choice(
                 ui,
                 "Format",

@@ -14,6 +14,7 @@
 
 use crate::encoder::{Encoder, NO_ENCODER};
 use crate::memory;
+use crate::picture::picture;
 use crate::settings::{FrameRateMode, Settings};
 use crate::sound::{self, Moment, Sound};
 use std::path::{Path, PathBuf};
@@ -81,13 +82,14 @@ pub fn start(settings: &Settings, encoder: Encoder, folder: &Path) -> Result<Chi
     }
     std::fs::create_dir_all(folder).map_err(io_error)?;
 
+    let size = crate::screens::size(settings.monitor);
     // FFmpeg counts the screens in Windows' order, Hermium with the main screen first.
     let screen = Settings {
         monitor: crate::screens::capture_index(settings.monitor),
         ..settings.clone()
     };
     let ffmpeg = crate::ffmpeg::command()
-        .args(buffer_args(&screen, encoder))
+        .args(buffer_args(&screen, encoder, size))
         .current_dir(folder) // FFmpeg writes the pieces here
         .spawn()
         .map_err(start_error)?;
@@ -121,16 +123,28 @@ fn loop_size(clip_seconds: u32) -> u32 {
 
 /// The instructions for FFmpeg's nonstop recording. Kept separate so tests can check it.
 /// `settings.monitor` goes to FFmpeg as it is, so `start` changes it to FFmpeg's number first.
-pub fn buffer_args(settings: &Settings, encoder: Encoder) -> Vec<String> {
+/// `screen` is the width and height of that screen in pixels.
+pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) -> Vec<String> {
     let pieces = pieces_per_clip(settings.clip_seconds);
     let video = settings.video();
-    // Shrinking the picture happens on the graphics card, inside Windows Graphics Capture.
-    let size = video
-        .resolution
-        .size()
-        .map_or_else(String::new, |(width, height)| {
-            format!(":width={width}:height={height}:resize_mode=scale_aspect")
-        });
+    let height = video.resolution.height();
+    // The processor gets no more pixels than a 16:9 picture of the same height.
+    let max_pixels = height
+        .filter(|_| encoder == Encoder::Processor)
+        .map(|height| u64::from(height) * u64::from(height) * 16 / 9);
+    let picture = picture(screen, height, settings.aspect_ratio, max_pixels);
+    // Cutting and shrinking the picture happen on the graphics card, inside Windows Graphics
+    // Capture. The size already has the right shape, so "scale" fills it without black bars.
+    let sides = ["crop_left", "crop_top", "crop_right", "crop_bottom"];
+    let mut size: String = sides
+        .iter()
+        .zip(picture.crop)
+        .filter(|&(_, pixels)| pixels > 0)
+        .map(|(side, pixels)| format!(":{side}={pixels}"))
+        .collect();
+    if let Some((width, height)) = picture.size {
+        size += &format!(":width={width}:height={height}:resize_mode=scale");
+    }
     // Video stores colors in another way than a screen, and there are several ways to do it. The
     // labels (setparams) say which one was used, because a player that guesses wrong shows slightly
     // wrong colors. The NVIDIA chip changes the colors by itself, always in the way called BT.601.
@@ -468,7 +482,10 @@ fn piece_after(name: &str, wrap: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{QualityPreset, Resolution};
+    use crate::settings::{AspectRatio, QualityPreset, Resolution};
+
+    /// A 16:9 screen.
+    const WIDE: (u32, u32) = (2560, 1440);
 
     #[test]
     fn thirty_seconds_needs_fifteen_pieces() {
@@ -558,7 +575,7 @@ mod tests {
 
     #[test]
     fn recorder_writes_frames_right_away() {
-        let args = buffer_args(&Settings::default(), Encoder::Nvidia);
+        let args = buffer_args(&Settings::default(), Encoder::Nvidia, WIDE);
         assert!(args.windows(2).any(
             |pair| pair[0] == "-segment_format_options" && pair[1].contains("flush_packets=1")
         ));
@@ -572,19 +589,19 @@ mod tests {
             frame_rate_mode: FrameRateMode::Variable,
             ..Settings::default()
         };
-        let args = buffer_args(&settings, Encoder::Nvidia);
+        let args = buffer_args(&settings, Encoder::Nvidia, WIDE);
         assert!(args.iter().any(|a| a.contains("capture_cursor=false")));
         assert!(args.windows(2).any(|pair| pair == ["-fps_mode", "vfr"]));
         assert!(!args.iter().any(|a| a == "-r"));
 
-        let args = buffer_args(&Settings::default(), Encoder::Nvidia);
+        let args = buffer_args(&Settings::default(), Encoder::Nvidia, WIDE);
         assert!(args.windows(2).any(|pair| pair == ["-fps_mode", "cfr"]));
         assert!(args.windows(2).any(|pair| pair == ["-r", "60"]));
     }
 
     #[test]
     fn presets_set_size_and_bitrate() {
-        let args = buffer_args(&Settings::default(), Encoder::Nvidia); // the "standard" preset
+        let args = buffer_args(&Settings::default(), Encoder::Nvidia, WIDE); // the "standard" preset
         let has = |a: &str, b: &str| args.windows(2).any(|pair| pair == [a, b]);
         assert!(args.iter().any(|a| a.contains(":width=1920:height=1080:")));
         assert!(has("-b:v", "12M"));
@@ -594,7 +611,7 @@ mod tests {
             quality_preset: QualityPreset::High,
             ..Settings::default()
         };
-        let args = buffer_args(&high, Encoder::Nvidia);
+        let args = buffer_args(&high, Encoder::Nvidia, WIDE);
         assert!(!args.iter().any(|a| a.contains(":width="))); // native size
         assert!(args.windows(2).any(|pair| pair == ["-b:v", "30M"]));
     }
@@ -610,7 +627,7 @@ mod tests {
             monitor: 1,
             ..Settings::default()
         };
-        let args = buffer_args(&settings, Encoder::Nvidia);
+        let args = buffer_args(&settings, Encoder::Nvidia, WIDE);
         let has = |a: &str, b: &str| args.windows(2).any(|pair| pair == [a, b]);
 
         assert!(has(
@@ -628,6 +645,42 @@ mod tests {
         assert!(has("-surfaces", "2"));
         assert!(has("-segment_wrap", "18"));
         assert!(has("-segment_list_size", "16"));
+    }
+
+    #[test]
+    fn clips_have_the_shape_of_the_screen() {
+        let ultrawide = (3440, 1440);
+        let source = |settings: &Settings, encoder| {
+            let args = buffer_args(settings, encoder, ultrawide);
+            let at = args.iter().position(|a| a == "-filter_complex").unwrap();
+            args[at + 1].clone()
+        };
+        let settings = Settings::default(); // 1080p
+        assert!(
+            source(&settings, Encoder::Nvidia)
+                .contains("capture_cursor=true:width=2580:height=1080:resize_mode=scale,")
+        );
+        // The processor makes 720p, with as many pixels as a 16:9 picture of that height.
+        let processor = Encoder::Processor.fit(settings.codec, &settings);
+        assert!(source(&processor, Encoder::Processor).contains(":width=1480:height=620:"));
+
+        let forced = Settings {
+            aspect_ratio: AspectRatio::Wide,
+            ..Settings::default()
+        };
+        assert!(
+            source(&forced, Encoder::Nvidia).contains(
+                ":crop_left=440:crop_right=440:width=1920:height=1080:resize_mode=scale,"
+            )
+        );
+        let native = Settings {
+            quality_preset: QualityPreset::High,
+            aspect_ratio: AspectRatio::Classic,
+            ..Settings::default()
+        };
+        let native = source(&native, Encoder::Nvidia);
+        assert!(native.contains(":crop_left=760:crop_right=760,"));
+        assert!(!native.contains("width="));
     }
 
     #[test]

@@ -23,9 +23,13 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Hermium works without an NVIDIA graphics card. Your processor then makes the video, in H.264 and at most
   720p at 60 fps or 1080p at 30 fps. The popup at the start of a recording says so. Shrinking clips works
   too. An NVIDIA card that can't make the chosen `codec` now records in H.264 instead of stopping.
+- Choose the shape of clips with `aspect_ratio`, or **Shape** in the settings window: `16:9` or `4:3` cut the
+  same amount off both sides of the screen.
 
 ### Fixed
 
+- Clips have the shape of your screen. Before, a screen that isn't 16:9, like an ultrawide one, gave clips
+  with a black bar at the bottom or the right.
 - Starting a recording or shrinking a clip no longer goes over the memory limit for a moment.
 - Clips have the right color label. Before, some players and video editors could show them with wrong colors.
 

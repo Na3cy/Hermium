@@ -35,6 +35,9 @@ pub struct Settings {
     pub quality_preset: QualityPreset,
     /// Custom only: "native" (your screen's size), "720p", "1080p", "1440p" or "2160p".
     pub resolution: Resolution,
+    /// The shape of clips: "match" (the shape of your screen), "16:9" or "4:3". A shape that is not
+    /// the screen's cuts the same amount off both sides, or off the top and the bottom.
+    pub aspect_ratio: AspectRatio,
     /// Custom only: frames per second. 30 is smooth, 60 is very smooth, 120+ for fast games.
     pub fps: u32,
     /// Custom only: how much data per second, in megabits. More means sharper and bigger files.
@@ -131,7 +134,7 @@ pub enum QualityPreset {
     Custom,
 }
 
-/// The picture size of a recording. All sizes except "native" are 16:9.
+/// How many pixels high a recording is. The width comes from `AspectRatio`.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Resolution {
     /// The size of your screen, unchanged.
@@ -149,14 +152,40 @@ pub enum Resolution {
 }
 
 impl Resolution {
-    /// Width and height in pixels, or `None` for "keep the screen's size".
-    pub fn size(self) -> Option<(u32, u32)> {
+    /// Height in pixels, or `None` for "keep the screen's size".
+    pub fn height(self) -> Option<u32> {
         match self {
             Resolution::Native => None,
-            Resolution::P720 => Some((1280, 720)),
-            Resolution::P1080 => Some((1920, 1080)),
-            Resolution::P1440 => Some((2560, 1440)),
-            Resolution::P2160 => Some((3840, 2160)),
+            Resolution::P720 => Some(720),
+            Resolution::P1080 => Some(1080),
+            Resolution::P1440 => Some(1440),
+            Resolution::P2160 => Some(2160),
+        }
+    }
+}
+
+/// The shape of a recording.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AspectRatio {
+    /// The shape of the screen, so there are never black bars.
+    #[default]
+    #[serde(rename = "match")]
+    Match,
+    /// 16:9, the shape of most screens.
+    #[serde(rename = "16:9")]
+    Wide,
+    /// 4:3, the shape of old TVs.
+    #[serde(rename = "4:3")]
+    Classic,
+}
+
+impl AspectRatio {
+    /// Width and height of the shape, or `None` for the shape of the screen.
+    pub fn ratio(self) -> Option<(u64, u64)> {
+        match self {
+            AspectRatio::Match => None,
+            AspectRatio::Wide => Some((16, 9)),
+            AspectRatio::Classic => Some((4, 3)),
         }
     }
 }
@@ -191,6 +220,7 @@ impl Default for Settings {
             extra_games: Vec::new(),
             quality_preset: QualityPreset::default(),
             resolution: Resolution::default(),
+            aspect_ratio: AspectRatio::default(),
             fps: 60,
             bitrate_mbps: 20,
             frame_rate_mode: FrameRateMode::default(),
@@ -410,12 +440,23 @@ mod tests {
         )
         .unwrap();
         let video = custom.video();
-        assert_eq!(video.resolution.size(), Some((2560, 1440)));
+        assert_eq!(video.resolution.height(), Some(1440));
         assert_eq!((video.fps, video.bitrate_mbps), (144, 40));
 
-        assert_eq!(Resolution::Native.size(), None);
+        assert_eq!(Resolution::Native.height(), None);
         assert!(Settings::from_json(r#"{ "resolution": "8k" }"#).is_err());
         assert!(Settings::from_json(r#"{ "quality_preset": "ultra" }"#).is_err());
+    }
+
+    #[test]
+    fn clips_have_the_shape_of_the_screen_unless_you_choose_one() {
+        assert_eq!(Settings::default().aspect_ratio, AspectRatio::Match);
+        let settings = Settings::from_json(r#"{ "aspect_ratio": "4:3" }"#).unwrap();
+        assert_eq!(settings.aspect_ratio, AspectRatio::Classic);
+        assert_eq!(settings.aspect_ratio.ratio(), Some((4, 3)));
+        let wide = Settings::from_json(r#"{ "aspect_ratio": "16:9" }"#).unwrap();
+        assert_eq!(wide.aspect_ratio, AspectRatio::Wide);
+        assert!(Settings::from_json(r#"{ "aspect_ratio": "21:9" }"#).is_err());
     }
 
     #[test]

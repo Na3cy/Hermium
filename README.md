@@ -123,7 +123,8 @@ something about the video, the recording starts again, so the last seconds befor
 | `game_detection` | `true`            | Record only while a listed game is running; `false` records all the time |
 | `extra_games`   | `[]`               | Your own games, by program name, like `["MyGame.exe"]` (see Task Manager, Details tab) |
 | `quality_preset` | `standard`        | `low` (720p, 30 fps, 5 Mbps), `standard` (1080p, 60 fps, 12 Mbps), `high` (screen size, 60 fps, 30 Mbps) or `custom` |
-| `resolution`    | `native`           | Custom only: `native`, `720p`, `1080p`, `1440p` or `2160p` |
+| `resolution`    | `native`           | Custom only: how many pixels high, `native` (your screen's size), `720p`, `1080p`, `1440p` or `2160p` |
+| `aspect_ratio`  | `match`            | Shape of clips: `match` (your screen's shape, so no black bars; 1080p on a 3440 x 1440 screen is 2580 x 1080), `16:9` or `4:3`. A shape that isn't your screen's cuts the same amount off both sides, or off the top and the bottom |
 | `fps`           | `60`               | Custom only: frames per second (1 to 240)            |
 | `bitrate_mbps`  | `20`               | Custom only: megabits per second (1 to 200); more is sharper and bigger |
 | `frame_rate_mode` | `constant`       | `constant` (best for editing) or `variable` (smaller files when little moves) |
