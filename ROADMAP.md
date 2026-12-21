@@ -90,7 +90,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 
 - [ ] Optional sound when a clip is saved
 - [x] Screenshot hotkey, with an on/off switch
-- [ ] Extra clip hotkeys, each with its own length (15 seconds to 5 minutes, or custom)
+- [x] Extra clip hotkeys, each with its own length (15 seconds to 5 minutes, or custom)
 - [ ] Tap or hold: one key does two lengths
 - [ ] Mouse side buttons and controller buttons as hotkeys
 - [ ] File naming template (game, date, time)

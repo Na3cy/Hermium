@@ -126,6 +126,7 @@ something about the video, the recording starts again, so the last seconds befor
 | `clip_seconds`  | `30`               | How many seconds a saved clip contains (1 to 3600)   |
 | `hotkey`        | `Alt+F8`           | Shortcut that saves a clip, like `Ctrl+Shift+S` or `F9` |
 | `screenshot_hotkey` | `Alt+F7`       | Shortcut that saves a PNG screenshot; `""` turns it off |
+| `extra_hotkeys` | `[]`               | More clip hotkeys, each with its own length, for example `[{ "hotkey": "Alt+F9", "seconds": 15 }]`. Hermium keeps enough recording for the longest one. Also in the settings window |
 | `game_detection` | `true`            | Record only while a listed game is running; `false` records all the time |
 | `extra_games`   | `[]`               | Your own games, by program name, like `["MyGame.exe"]` (see Task Manager, Details tab) |
 | `quality_preset` | `standard`        | `low` (720p, 30 fps, 5 Mbps), `standard` (1080p, 60 fps, 12 Mbps), `high` (screen size, 60 fps, 30 Mbps) or `custom` |

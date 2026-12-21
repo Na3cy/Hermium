@@ -127,7 +127,8 @@ fn loop_size(clip_seconds: u32) -> u32 {
 /// `settings.monitor` goes to FFmpeg as it is, so `start` changes it to FFmpeg's number first.
 /// `screen` is the width and height of that screen in pixels.
 pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) -> Vec<String> {
-    let pieces = pieces_per_clip(settings.clip_seconds);
+    // Enough for the longest clip any hotkey saves.
+    let pieces = pieces_per_clip(settings.longest_clip());
     let video = settings.video();
     let height = video.resolution.height();
     let limits = Limits {
@@ -187,7 +188,7 @@ pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) ->
     let max_bitrate = format!("{}k", video.bitrate_mbps * 1500);
     let buffer_size = format!("{}M", video.bitrate_mbps * 2);
     let list_size = (pieces + 1).to_string();
-    let wrap = loop_size(settings.clip_seconds).to_string();
+    let wrap = loop_size(settings.longest_clip()).to_string();
 
     let start = [
         "-nostdin", // never wait for keyboard input
@@ -255,7 +256,8 @@ pub fn recording_start(folder: &Path, delay: Duration) -> Option<Moment> {
 }
 
 /// Glues the newest pieces into `output`, with the `sounds` that belong to them if there are any.
-/// `settings` and `encoder` are what they were recorded with. `microphone_volume` is in percent.
+/// `settings` and `encoder` are what they were recorded with, but `clip_seconds` is the length of
+/// this clip. `microphone_volume` is in percent.
 /// `start` is the moment the first picture was recorded. Takes about a second.
 pub fn save_clip(
     folder: &Path,
@@ -295,7 +297,7 @@ pub fn save_clip(
         return Err(ReplayError::NothingRecorded);
     };
     // Also take the piece being recorded right now, so the clip ends at the moment you pressed the key.
-    let current = piece_after(&newest.name, loop_size(clip_seconds))
+    let current = piece_after(&newest.name, loop_size(settings.longest_clip()))
         .filter(|current| folder.join(current).exists());
 
     let concat_path = folder.join("clip-list.txt");
@@ -624,6 +626,23 @@ mod tests {
         let args = buffer_args(&high, Encoder::Nvidia, WIDE);
         assert!(!args.iter().any(|a| a.contains(":width="))); // native size
         assert!(args.windows(2).any(|pair| pair == ["-b:v", "30M"]));
+    }
+
+    #[test]
+    fn the_buffer_keeps_enough_for_the_longest_hotkey() {
+        let settings = Settings {
+            clip_seconds: 30,
+            extra_hotkeys: vec![crate::settings::ExtraHotkey {
+                hotkey: "Alt+F9".to_string(),
+                seconds: 120,
+            }],
+            ..Settings::default()
+        };
+        let args = buffer_args(&settings, Encoder::Nvidia, (1920, 1080));
+        let has = |name: &str, value: &str| args.windows(2).any(|w| w[0] == name && w[1] == value);
+        // 120 seconds are 60 pieces of 2 seconds, plus the spare ones.
+        assert!(has("-segment_wrap", "63"));
+        assert!(has("-segment_list_size", "61"));
     }
 
     #[test]

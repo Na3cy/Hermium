@@ -86,6 +86,8 @@ fn show_crashes() {
 /// Everything a hotkey or the tray menu can ask for. Windows hands these numbers back to us.
 const SAVE_CLIP: i32 = 1;
 const TAKE_SCREENSHOT: i32 = 2;
+/// Extra clip hotkey number `n` (counting from 0) does action `EXTRA_CLIP + n`.
+const EXTRA_CLIP: i32 = 100;
 const OPEN_CLIPS: i32 = 3;
 const OPEN_SETTINGS: i32 = 4;
 const QUIT: i32 = 5;
@@ -177,6 +179,7 @@ fn run() -> Result<(), String> {
         shrinking: None,
     };
     app.claim_screenshot_key();
+    app.claim_extra_keys();
     log::say(&format!(
         "Press {} to save the last {} seconds. Press Ctrl+C to quit.",
         app.settings.hotkey, app.settings.clip_seconds
@@ -258,7 +261,12 @@ impl App {
             }
             TAKE_SCREENSHOT => self.report(self.take_screenshot()),
             _ => {
-                let result = self.save_clip();
+                // An extra hotkey saves its own length, the normal one the usual length.
+                let extra = usize::try_from(action - EXTRA_CLIP).ok();
+                let seconds = extra
+                    .and_then(|n| self.settings.extra_hotkeys.get(n))
+                    .map(|extra| extra.seconds);
+                let result = self.save_clip(seconds);
                 let saved = result.is_ok();
                 self.report(result);
                 if saved {
@@ -277,7 +285,8 @@ impl App {
     }
 
     /// Returns the new file, and what to tell the person about it.
-    fn save_clip(&self) -> Result<(PathBuf, String), String> {
+    /// `seconds` is the length of the clip, or `None` for the usual length.
+    fn save_clip(&self, seconds: Option<u32>) -> Result<(PathBuf, String), String> {
         let mut recorded = lock(&self.recorded); // held until the clip is saved
         let Some(recording) = recorded.as_mut() else {
             return Err("no game has been recorded yet, so there is nothing to save".to_string());
@@ -290,9 +299,14 @@ impl App {
         // Use the settings the buffer was recorded with. The current ones may be newer. Only the
         // volume can still be changed afterwards.
         let volume = self.settings.microphone_volume;
+        let mut settings = recording.settings.clone();
+        if let Some(seconds) = seconds {
+            // At most what the buffer holds. It may have been started before this key was added.
+            settings.clip_seconds = seconds.min(settings.longest_clip());
+        }
         replay::save_clip(
             &self.buffer,
-            &recording.settings,
+            &settings,
             recording.encoder,
             sounds,
             volume,
@@ -411,6 +425,11 @@ impl App {
         }
         let old_keys = (&self.settings.hotkey, &self.settings.screenshot_hotkey);
         let keys_changed = old_keys != (&new.hotkey, &new.screenshot_hotkey);
+        let extras_changed = self.settings.extra_hotkeys != new.extra_hotkeys;
+        if extras_changed || keys_changed {
+            // First, so a key can also move between the normal and an extra hotkey.
+            self.release_extra_keys();
+        }
         if keys_changed {
             // Give both back first, so the two can also swap places.
             hotkey::release(SAVE_CLIP);
@@ -428,6 +447,9 @@ impl App {
         if keys_changed {
             self.claim_screenshot_key();
         }
+        if extras_changed || keys_changed {
+            self.claim_extra_keys();
+        }
         // This only fails if the recording thread is gone, and then Hermium stops anyway.
         let _ = self.updates.send(self.settings.clone());
         log::say(&format!("Using the new settings: {:?}", self.settings));
@@ -443,6 +465,23 @@ impl App {
         match claim(TAKE_SCREENSHOT, key) {
             Ok(()) => log::say(&format!("Press {key} to save a screenshot.")),
             Err(error) => self.warn(&format!("Screenshots are off: {error}")),
+        }
+    }
+
+    /// Extra clip hotkeys are a bonus too: one another program already uses is skipped.
+    fn claim_extra_keys(&self) {
+        for (action, extra) in (EXTRA_CLIP..).zip(&self.settings.extra_hotkeys) {
+            let (key, seconds) = (&extra.hotkey, extra.seconds);
+            match claim(action, key) {
+                Ok(()) => log::say(&format!("Press {key} to save the last {seconds} seconds.")),
+                Err(error) => self.warn(&format!("{key} doesn't work: {error}")),
+            }
+        }
+    }
+
+    fn release_extra_keys(&self) {
+        for (action, _) in (EXTRA_CLIP..).zip(&self.settings.extra_hotkeys) {
+            hotkey::release(action);
         }
     }
 
@@ -621,7 +660,7 @@ fn start(
         let ffmpeg = replay::start(&fitting, encoder, buffer).map_err(|e| e.to_string())?;
         let sounds: Result<Vec<Sound>, _> = sources(settings)
             .into_iter()
-            .map(|source| Sound::start(buffer, source, settings.clip_seconds))
+            .map(|source| Sound::start(buffer, source, settings.longest_clip()))
             .collect();
         *recorded = Some(Recording {
             settings: fitting,
