@@ -528,6 +528,9 @@ fn record(
     let mut ffmpeg: Option<Child> = None;
     let mut warned = false; // so a problem is reported once, not every 2 seconds
     let mut last_change = settings_changed_at();
+    // The screen's size when the recording started, and at the last check.
+    let mut recorded_size = None;
+    let mut last_size = None;
     if games.is_some() {
         log::say("Waiting for a game to start...");
     }
@@ -545,6 +548,7 @@ fn record(
 
         match target(games.as_deref()) {
             Ok(Some(target)) if ffmpeg.is_none() => {
+                recorded_size = screens::size_now(settings.monitor);
                 match start(&settings, target, buffer, recorded) {
                     Ok(child) => ffmpeg = Some(child),
                     Err(error) => return error,
@@ -572,6 +576,19 @@ fn record(
             // Already doing the right thing, or already told about the problem.
             Ok(_) | Err(_) => {}
         }
+
+        // A game changed the screen's resolution or shape. The picture was worked out for the
+        // old size and would look stretched, so start again with the new one.
+        let size = screens::size_now(settings.monitor);
+        if ffmpeg.is_some()
+            && let Some((width, height)) = screen_changed(recorded_size, size, last_size)
+        {
+            stop(&mut ffmpeg, recorded);
+            log::say(&format!(
+                "The screen is {width} x {height} now, so the recording starts again with that size."
+            ));
+        }
+        last_size = size;
 
         // Skip this while a clip is being saved. There is always a next time.
         if let Ok(mut recorded) = recorded.try_lock()
@@ -603,6 +620,18 @@ fn record(
             settings = new;
         }
     }
+}
+
+/// The screen's new size, if the recording should start again for it: the size now is not
+/// the size the recording started with. It waits until the new size was also there at the last
+/// check, because games often change it a few times while they load.
+fn screen_changed(
+    recorded: Option<(u32, u32)>,
+    now: Option<(u32, u32)>,
+    last: Option<(u32, u32)>,
+) -> Option<(u32, u32)> {
+    let now = now?;
+    (recorded.is_some_and(|recorded| recorded != now) && last == Some(now)).then_some(now)
 }
 
 /// Starts recording `target` with the best encoder this PC has, and tells the person about it.
@@ -701,4 +730,36 @@ fn seconds_since_1970() -> u64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::screen_changed;
+
+    const FULL_HD: Option<(u32, u32)> = Some((1920, 1080));
+    const STRETCHED: Option<(u32, u32)> = Some((1280, 960));
+
+    #[test]
+    fn the_same_size_keeps_recording() {
+        assert_eq!(screen_changed(FULL_HD, FULL_HD, FULL_HD), None);
+    }
+
+    #[test]
+    fn a_new_size_starts_again_once_it_stays() {
+        // Seen once: maybe the game is still loading.
+        assert_eq!(screen_changed(FULL_HD, STRETCHED, FULL_HD), None);
+        // Still there at the next check.
+        assert_eq!(screen_changed(FULL_HD, STRETCHED, STRETCHED), STRETCHED);
+    }
+
+    #[test]
+    fn a_size_that_flips_back_keeps_recording() {
+        assert_eq!(screen_changed(FULL_HD, FULL_HD, STRETCHED), None);
+    }
+
+    #[test]
+    fn an_unknown_size_keeps_recording() {
+        assert_eq!(screen_changed(FULL_HD, None, None), None);
+        assert_eq!(screen_changed(None, STRETCHED, STRETCHED), None);
+    }
 }
