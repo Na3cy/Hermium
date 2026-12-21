@@ -31,6 +31,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Clips are no longer stretched when a game changes the screen's resolution or shape. Hermium starts recording
+  again with the new size a few seconds later, so a clip saved right after the change is shorter.
 - Clips have the shape of your screen. Before, a screen that isn't 16:9, like an ultrawide one, gave clips
   with a black bar at the bottom or the right.
 - H.264 clips are at most 4096 pixels wide, with the same shape, because NVIDIA can't make wider ones. Before,
