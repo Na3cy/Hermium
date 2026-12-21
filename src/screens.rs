@@ -11,9 +11,16 @@
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint,
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
+    MonitorFromPoint,
+};
+use windows_sys::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
 };
 use windows_sys::core::BOOL;
+
+/// The size to use if Windows can't say how big a screen is.
+const USUAL_SIZE: (u32, u32) = (1920, 1080);
 
 /// FFmpeg's number for Hermium's screen `number`. The main screen if there is no such screen.
 pub fn capture_index(number: u32) -> u32 {
@@ -28,6 +35,36 @@ pub fn monitor(number: u32) -> HMONITOR {
         .copied()
         // SAFETY: only asks which screen is the main one.
         .unwrap_or_else(|| unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) })
+}
+
+/// Width and height in pixels of Hermium's screen `number`, as Windows Graphics Capture records
+/// it, also when Windows scales text and apps up.
+pub fn size(number: u32) -> (u32, u32) {
+    let monitor = monitor(number);
+    let mut info = MONITORINFO {
+        cbSize: u32::try_from(size_of::<MONITORINFO>()).unwrap_or(0),
+        ..Default::default()
+    };
+    // SAFETY: `info` is a valid place for Windows to write to. The thread gets its old setting
+    // back afterwards.
+    let found = unsafe {
+        // Real pixels, not the smaller ones Windows makes up for programs that don't ask for this.
+        let old = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let found = GetMonitorInfoW(monitor, &raw mut info) != 0;
+        SetThreadDpiAwarenessContext(old);
+        found
+    };
+    let screen = info.rcMonitor;
+    let width = u32::try_from(screen.right - screen.left).unwrap_or(0);
+    let height = u32::try_from(screen.bottom - screen.top).unwrap_or(0);
+    if found && width > 0 && height > 0 {
+        (width, height)
+    } else {
+        crate::log::say(&format!(
+            "Windows didn't say how big screen {number} is, so it is recorded as 1920 x 1080."
+        ));
+        USUAL_SIZE
+    }
 }
 
 /// Where in Windows' list of `count` screens Hermium's screen `number` is, when the main screen

@@ -111,11 +111,7 @@ impl Encoder {
         let name = used.codec.name();
         match self {
             Encoder::Processor => {
-                let height = used
-                    .video()
-                    .resolution
-                    .size()
-                    .map_or(0, |(_, height)| height);
+                let height = used.video().resolution.height().unwrap_or(0);
                 Some(format!(
                     "No NVIDIA encoder found, so your processor makes the video ({name}, {height}p, {} fps)",
                     used.fps

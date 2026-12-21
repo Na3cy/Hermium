@@ -20,6 +20,7 @@ mod job; // the code in job.rs
 mod log; // the code in log.rs
 mod memory; // the code in memory.rs
 mod message_box; // the code in message_box.rs
+mod picture; // the code in picture.rs
 mod popup_window; // the code in popup_window.rs
 mod replay; // the code in replay.rs
 mod screens; // the code in screens.rs
@@ -592,7 +593,10 @@ fn record(
                 Err(error) => return error,
             };
             // Only start over if something has to be recorded differently now.
-            let video = |settings| replay::buffer_args(settings, Encoder::Nvidia);
+            let video = |settings: &Settings| {
+                let screen = screens::size(settings.monitor);
+                replay::buffer_args(settings, Encoder::Nvidia, screen)
+            };
             if video(&settings) != video(&new) || sources(&settings) != sources(&new) {
                 stop(&mut ffmpeg, recorded);
             }
