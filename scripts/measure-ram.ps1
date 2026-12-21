@@ -156,6 +156,16 @@ public static class RamMeter {
     public static void Start(string name) {
         if (IntPtr.Size != 8) throw new Exception("Run this in 64-bit PowerShell.");
         app = name;
+        // PowerShell keeps this class until its window closes, so start from zero every run.
+        lock (guard) {
+            foreach (var p in family.Values) CloseHandle(p.Handle);
+            family.Clear();
+            byName.Clear();
+            Looks = 0;
+            Now = Total = Peak = TotalReserved = PeakReserved = 0;
+            PeakParts = "";
+            Counting = false;
+        }
         running = true;
         Find();
         finder = new Thread(() => { while (running) { Find(); Thread.Sleep(500); } }) { IsBackground = true };
