@@ -21,6 +21,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   shows it.
 - **Reset settings** button in the settings window.
 - **Open last clip** in the tray menu plays the newest clip in your normal video player.
+- `scripts/measure-ram.ps1` measures how much RAM Hermium, or another clipping app like Medal, uses while
+  you play. [docs/ram.md](docs/ram.md) has the results: in Valorant Hermium used 53 MB at 1080p, Medal 959 MB.
 - Hermium works without an NVIDIA graphics card. Your processor then makes the video, in H.264 and at most
   720p at 60 fps or 1080p at 30 fps. The popup at the start of a recording says so. Shrinking clips works
   too. An NVIDIA card that can't make the chosen `codec` now records in H.264 instead of stopping.
