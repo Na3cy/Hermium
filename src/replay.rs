@@ -256,19 +256,20 @@ pub fn recording_start(folder: &Path, delay: Duration) -> Option<Moment> {
 }
 
 /// Glues the newest pieces into `output`, with the `sounds` that belong to them if there are any.
-/// `settings` and `encoder` are what they were recorded with, but `clip_seconds` is the length of
-/// this clip. `microphone_volume` is in percent.
+/// `settings` and `encoder` are what they were recorded with. `clip_seconds` is the length of
+/// this clip, at most `settings.longest_clip()`. `microphone_volume` is in percent.
 /// `start` is the moment the first picture was recorded. Takes about a second.
+#[allow(clippy::too_many_arguments)] // each one is a different thing the clip needs
 pub fn save_clip(
     folder: &Path,
     settings: &Settings,
+    clip_seconds: u32,
     encoder: Encoder,
     sounds: &[Sound],
     microphone_volume: u32,
     start: Option<Moment>,
     output: &Path,
 ) -> Result<(), ReplayError> {
-    let clip_seconds = settings.clip_seconds;
     let io_error = |source| ReplayError::Io {
         path: folder.to_path_buf(),
         source,

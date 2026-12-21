@@ -299,14 +299,14 @@ impl App {
         // Use the settings the buffer was recorded with. The current ones may be newer. Only the
         // volume can still be changed afterwards.
         let volume = self.settings.microphone_volume;
-        let mut settings = recording.settings.clone();
-        if let Some(seconds) = seconds {
-            // At most what the buffer holds. It may have been started before this key was added.
-            settings.clip_seconds = seconds.min(settings.longest_clip());
-        }
+        // At most what the buffer holds. It may have been started before this length was chosen.
+        let seconds = seconds
+            .unwrap_or(self.settings.clip_seconds)
+            .min(recording.settings.longest_clip());
         replay::save_clip(
             &self.buffer,
-            &settings,
+            &recording.settings,
+            seconds,
             recording.encoder,
             sounds,
             volume,
