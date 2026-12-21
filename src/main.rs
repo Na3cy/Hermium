@@ -299,10 +299,7 @@ impl App {
         // Use the settings the buffer was recorded with. The current ones may be newer. Only the
         // volume can still be changed afterwards.
         let volume = self.settings.microphone_volume;
-        // At most what the buffer holds. It may have been started before this length was chosen.
-        let seconds = seconds
-            .unwrap_or(self.settings.clip_seconds)
-            .min(recording.settings.longest_clip());
+        let seconds = clip_length(seconds, &self.settings, &recording.settings);
         replay::save_clip(
             &self.buffer,
             &recording.settings,
@@ -523,6 +520,15 @@ fn lock(recorded: &Recorded) -> MutexGuard<'_, Option<Recording>> {
     recorded.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// How long a clip is: `asked` for an extra hotkey, or the usual length in `settings` (the
+/// current ones). At most what the buffer holds, which was started with `recorded`, maybe before
+/// this length was chosen.
+fn clip_length(asked: Option<u32>, settings: &Settings, recorded: &Settings) -> u32 {
+    asked
+        .unwrap_or(settings.clip_seconds)
+        .min(recorded.longest_clip())
+}
+
 /// Shows `text` as a small popup, if popups are on in the settings.
 fn popup(settings: &Settings, text: &str, ding: Ding) {
     if settings.show_popups {
@@ -740,4 +746,44 @@ fn seconds_since_1970() -> u64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use settings::ExtraHotkey;
+
+    fn with_extra(clip_seconds: u32, extra: u32) -> Settings {
+        Settings {
+            clip_seconds,
+            extra_hotkeys: vec![ExtraHotkey {
+                hotkey: "Alt+F6".to_string(),
+                seconds: extra,
+            }],
+            ..Settings::default()
+        }
+    }
+
+    #[test]
+    fn a_shorter_extra_key_keeps_the_buffer_as_it_is() {
+        let settings = with_extra(30, 15);
+        assert_eq!(clip_length(Some(15), &settings, &settings), 15);
+        assert_eq!(clip_length(None, &settings, &settings), 30);
+        // The buffer's size (and the loop of piece names) still comes from the longest one.
+        assert_eq!(settings.longest_clip(), 30);
+    }
+
+    #[test]
+    fn a_new_usual_length_is_used_right_away() {
+        let recorded = with_extra(10, 60);
+        let now = with_extra(4, 60);
+        assert_eq!(clip_length(None, &now, &recorded), 4);
+    }
+
+    #[test]
+    fn a_clip_is_at_most_what_the_buffer_holds() {
+        let recorded = with_extra(30, 15);
+        let now = with_extra(30, 120); // a longer key added after the recording started
+        assert_eq!(clip_length(Some(120), &now, &recorded), 30);
+    }
 }
