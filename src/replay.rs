@@ -367,6 +367,9 @@ pub fn save_clip(
     }
 }
 
+/// The name of the first sound track of a clip with more than one sound. It has all of them.
+pub const ALL_SOUNDS: &str = "Everything";
+
 /// Keeps sound that became too loud from crackling. It does nothing to the rest.
 const LIMITER: &str = "alimiter=level=0:latency=1";
 
@@ -403,7 +406,7 @@ fn sound_args(sounds: &[(&str, u32)]) -> Vec<String> {
         filters.push(format!(
             "{inputs}amix=inputs={count}:normalize=0,{LIMITER}[all]"
         ));
-        tracks.insert(0, ("[all]".to_string(), "Everything"));
+        tracks.insert(0, ("[all]".to_string(), ALL_SOUNDS));
     }
 
     let mut args = vec!["-map".to_string(), "0:v".to_string()];
