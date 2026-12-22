@@ -15,6 +15,7 @@
 #
 # Run it from the project folder:  .\scripts\check-ram.ps1
 # Without an NVIDIA card, or to test that path anyway:  .\scripts\check-ram.ps1 -Processor
+# It shows a tiny blinking square in the corner of your screen, so there is always something to record.
 # It needs a real screen and graphics card, so it does not run on GitHub. It takes about 2 minutes.
 
 param(
@@ -205,6 +206,49 @@ public static class HermiumMeter {
 }
 "@
 
+# A tiny square that keeps changing color, in the corner of every screen. Windows only sends new
+# pictures when something on the screen changes, so on a still screen nothing would be recorded.
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @"
+using System;
+using System.Drawing;
+using System.Threading;
+using System.Windows.Forms;
+
+public class MovingSquare : Form {
+    int color;
+
+    // Never takes the focus away from what you are doing, and has no button in the taskbar.
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams {
+        get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80; return p; }
+    }
+
+    MovingSquare(Point corner) {
+        FormBorderStyle = FormBorderStyle.None;
+        TopMost = true;
+        StartPosition = FormStartPosition.Manual;
+        Location = corner;
+        Size = new Size(24, 24);
+        var timer = new System.Windows.Forms.Timer { Interval = 15 };
+        timer.Tick += delegate { color = (color + 16) % 256; BackColor = Color.FromArgb(color, 128, 255 - color); };
+        timer.Start();
+    }
+
+    // On its own thread, which ends together with this script.
+    public static void ShowAll() {
+        var thread = new Thread(delegate() {
+            foreach (var screen in Screen.AllScreens) new MovingSquare(screen.Bounds.Location).Show();
+            Application.Run();
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
+        thread.Start();
+    }
+
+    public static void HideAll() { Application.Exit(); }
+}
+"@
+
 $SAVE_CLIP = 1; $OPEN_SETTINGS = 4; $SHRINK_CLIP = 7 # the same numbers as in main.rs
 
 # Waits until $test is true, at most $timeout seconds. Returns whether it became true.
@@ -269,6 +313,7 @@ $id = $hermium.Id
 $buffer = Join-Path $work "local\Hermium\buffer\segments.txt"
 $log = Join-Path $work "local\Hermium\hermium.log"
 try {
+    [MovingSquare]::ShowAll()
     [HermiumMeter]::Start($id)
 
     $moments += "Starting a recording"
@@ -321,6 +366,7 @@ try {
     $problems += $_.Exception.Message
 } finally {
     [HermiumMeter]::Stop()
+    [MovingSquare]::HideAll()
     # Stop FFmpeg first, then Hermium.
     Get-CimInstance Win32_Process -Filter "ParentProcessId=$id" |
         ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
