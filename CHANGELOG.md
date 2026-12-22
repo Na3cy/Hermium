@@ -9,6 +9,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Leave a sound out when you trim: a checkbox for each sound in the clip, like **PC sound** and **Microphone**,
+  for example to share a clip without your voice.
 - Turn off the ding that plays in fullscreen games when a clip or screenshot is saved: a checkbox in the settings
   window, or `clip_sound`.
 - Choose a connected screen by name and resolution in Settings.

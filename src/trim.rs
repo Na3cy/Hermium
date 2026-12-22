@@ -6,6 +6,7 @@
 //! from just before your start, with a note that tells players to skip them.
 
 use crate::ffmpeg;
+use crate::replay::ALL_SOUNDS;
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -62,12 +63,42 @@ pub fn picture(clip: &Path, at: f64) -> Result<Picture, TrimError> {
     Err(TrimError::NoPicture)
 }
 
+/// One of the sounds in a clip, on its own track.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sound {
+    /// Which sound track of the clip it is. The first one is 0.
+    track: usize,
+    pub name: String,
+    /// Whether the new clip gets it.
+    pub keep: bool,
+}
+
+/// The sounds in a clip, from what FFmpeg says about it (see `shrink::describe`). The track with
+/// everything together isn't one of them.
+pub fn sounds(about: &str) -> Vec<Sound> {
+    let tracks = about.split("Stream #").skip(1);
+    tracks
+        .filter(|track| track.lines().next().is_some_and(|l| l.contains(": Audio:")))
+        .enumerate()
+        .map(|(track, text)| {
+            let mut lines = text.lines().filter_map(|line| line.split_once(':'));
+            let name = lines.find(|(what, _)| what.trim() == "handler_name");
+            Sound {
+                track,
+                name: name.map_or("Sound", |(_, name)| name.trim()).to_string(),
+                keep: true,
+            }
+        })
+        .filter(|sound| sound.name != ALL_SOUNDS)
+        .collect()
+}
+
 /// Copies the part from `start` until `end` (in seconds) into a new file next to the clip, and
-/// returns its name. The clip itself doesn't change.
-pub fn cut(clip: &Path, start: f64, end: f64) -> Result<PathBuf, TrimError> {
+/// returns its name. Leaves out the `sounds` you don't keep. The clip itself doesn't change.
+pub fn cut(clip: &Path, start: f64, end: f64, sounds: &[Sound]) -> Result<PathBuf, TrimError> {
     let output = trimmed_name(clip);
     let status = ffmpeg::command()
-        .args(cut_args(clip, start, end, &output))
+        .args(cut_args(clip, start, end, sounds, &output))
         .status()
         .map_err(TrimError::Start)?;
     if status.success() {
@@ -93,19 +124,32 @@ fn picture_args(clip: &Path, at: f64) -> Vec<String> {
 }
 
 /// The instructions for FFmpeg. Kept separate so tests can check them.
-fn cut_args(clip: &Path, start: f64, end: f64, output: &Path) -> Vec<String> {
+fn cut_args(clip: &Path, start: f64, end: f64, sounds: &[Sound], output: &Path) -> Vec<String> {
     let (start, end) = (format!("{start:.3}"), format!("{end:.3}"));
     let (clip, output) = (clip.display().to_string(), output.display().to_string());
     // -n: never overwrite a file. "-c copy": copy video and sound as they are.
     let from = [
         "-nostdin", "-n", "-v", "fatal", "-ss", &start, "-to", &end, "-i",
     ];
-    let to = [&clip, "-map", "0", "-c", "copy", "-movflags", "+faststart"];
-    [&from[..], &to, &[&output]]
+    let tracks = kept_tracks(sounds);
+    let tracks: Vec<&str> = tracks.iter().flat_map(|track| ["-map", track]).collect();
+    let copy = ["-c", "copy", "-movflags", "+faststart", &output];
+    [&from[..], &[&clip], &tracks, &copy]
         .concat()
         .into_iter()
         .map(String::from)
         .collect()
+}
+
+/// The tracks for the new clip, the way FFmpeg calls them.
+fn kept_tracks(sounds: &[Sound]) -> Vec<String> {
+    if sounds.iter().all(|sound| sound.keep) {
+        return vec!["0".to_string()]; // everything in the clip
+    }
+    // The track with everything together has the muted sound in it too, so it can't stay.
+    let kept = sounds.iter().filter(|sound| sound.keep);
+    let kept = kept.map(|sound| format!("0:a:{}", sound.track));
+    std::iter::once("0:v".to_string()).chain(kept).collect()
 }
 
 /// `clip-123-trimmed.mp4` for `clip-123.mp4`, or with a number if that already exists.
@@ -126,12 +170,53 @@ mod tests {
 
     #[test]
     fn cutting_copies_only_the_chosen_part() {
-        let args = cut_args(Path::new("a.mp4"), 1.5, 20.0, Path::new("b.mp4")).join(" ");
+        let args = cut_args(Path::new("a.mp4"), 1.5, 20.0, &[], Path::new("b.mp4")).join(" ");
         // The times have to come before the clip. After it, FFmpeg reads everything before them.
         assert!(args.contains("-ss 1.500 -to 20.000 -i a.mp4"));
         assert!(args.contains("-map 0 -c copy"));
         assert!(args.contains(" -n "));
         assert!(args.ends_with("b.mp4"));
+    }
+
+    /// What FFmpeg says about a clip with the PC sound and the microphone, without the parts that
+    /// don't matter.
+    const ABOUT: &str = "  Duration: 00:00:08.00, start: 0.000000, bitrate: 2195 kb/s
+  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), 60 fps (default)
+    Metadata:
+      handler_name    : VideoHandler
+  Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz (default)
+    Metadata:
+      handler_name    : Everything
+  Stream #0:2[0x3](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz
+    Metadata:
+      handler_name    : PC sound
+  Stream #0:3[0x4](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz
+    Metadata:
+      handler_name    : Microphone
+At least one output file must be specified";
+
+    #[test]
+    fn finds_the_sounds_of_a_clip() {
+        let found = sounds(ABOUT);
+        let found: Vec<(usize, &str)> = found.iter().map(|s| (s.track, &*s.name)).collect();
+        assert_eq!(found, [(1, "PC sound"), (2, "Microphone")]);
+        let no_name = "Stream #0:1: Audio: aac\nAt least one output file must be specified";
+        assert_eq!(sounds(no_name)[0].name, "Sound");
+        assert_eq!(sounds("Stream #0:0: Video: h264"), []);
+    }
+
+    #[test]
+    fn a_muted_sound_is_in_no_track_of_the_new_clip() {
+        let tracks = |pc: bool, microphone: bool| {
+            let mut sounds = sounds(ABOUT);
+            (sounds[0].keep, sounds[1].keep) = (pc, microphone);
+            kept_tracks(&sounds)
+        };
+        assert_eq!(tracks(true, true), ["0"]);
+        assert_eq!(tracks(true, false), ["0:v", "0:a:1"]);
+        assert_eq!(tracks(false, true), ["0:v", "0:a:2"]);
+        assert_eq!(tracks(false, false), ["0:v"]);
+        assert_eq!(kept_tracks(&[]), ["0"]); // a clip without sound
     }
 
     #[test]

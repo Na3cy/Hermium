@@ -4,8 +4,8 @@
 //! `window.rs`). The window with all your clips shows it for any clip.
 
 use crate::settings::Settings;
-use crate::shrink;
-use crate::trim::{self, Picture};
+use crate::shrink::{self, ShrinkError};
+use crate::trim::{self, Picture, Sound};
 use crate::window::{self, Work};
 use crate::{clips, file_name};
 use eframe::egui::{Button, CentralPanel, Context, Slider, TextureHandle, Ui};
@@ -20,7 +20,7 @@ pub fn run() -> Result<(), String> {
     let clip = clips::newest(&settings.output_folder)
         .ok_or("There is no clip to trim yet. Save one first.")?;
     let mut window = TrimWindow::open(clip)?;
-    window::run("Trim clip", [700.0, 330.0], move |ui| window.show(ui))
+    window::run("Trim clip", [700.0, 355.0], move |ui| window.show(ui))
 }
 
 /// Everything the window remembers while it is open.
@@ -31,6 +31,8 @@ pub struct TrimWindow {
     /// Where the new clip starts and ends.
     start: Cut,
     end: Cut,
+    /// The sounds in the clip, and which of them to keep.
+    sounds: Vec<Sound>,
     /// The picture that is being made right now. Only one at a time, to save memory.
     loading: Option<Loading>,
     /// Brings the name of the new file, while it is being made.
@@ -58,11 +60,13 @@ struct Loading {
 impl TrimWindow {
     /// Gets everything ready for this clip.
     pub fn open(clip: PathBuf) -> Result<TrimWindow, String> {
-        let length = shrink::length(&clip).map_err(|e| e.to_string())?;
-        Ok(TrimWindow::new(clip, length.as_secs_f64()))
+        let about = shrink::describe(&clip).map_err(|e| e.to_string())?;
+        let length = shrink::parse_length(&about).ok_or(ShrinkError::Length);
+        let length = length.map_err(|e| e.to_string())?.as_secs_f64();
+        Ok(TrimWindow::new(clip, length, trim::sounds(&about)))
     }
 
-    fn new(clip: PathBuf, length: f64) -> TrimWindow {
+    fn new(clip: PathBuf, length: f64, sounds: Vec<Sound>) -> TrimWindow {
         TrimWindow {
             clip,
             length,
@@ -71,6 +75,7 @@ impl TrimWindow {
                 at: length,
                 ..Cut::default()
             },
+            sounds,
             loading: None,
             saving: None,
             message: String::new(),
@@ -91,12 +96,22 @@ impl TrimWindow {
                 }
             });
             ui.separator();
+            if !self.sounds.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Sound in the new clip:");
+                    for sound in &mut self.sounds {
+                        ui.checkbox(&mut sound.keep, &sound.name);
+                    }
+                });
+            }
             ui.horizontal_wrapped(|ui| {
                 let save = Button::new("Save as new clip");
                 if ui.add_enabled(self.saving.is_none(), save).clicked() {
                     let (clip, start, end) = (self.clip.clone(), self.start.at, self.end.at);
                     self.message = "Saving...".to_string();
-                    self.saving = Some(Work::start(ui.ctx(), move || trim::cut(&clip, start, end)));
+                    let sounds = self.sounds.clone();
+                    let cut = move || trim::cut(&clip, start, end, &sounds);
+                    self.saving = Some(Work::start(ui.ctx(), cut));
                 }
                 ui.label(format!("New length: {}", time(self.end.at - self.start.at)));
             });
@@ -187,7 +202,7 @@ mod tests {
     #[test]
     fn a_picture_is_used_and_the_next_one_is_for_the_newest_moment() {
         let window = Context::default();
-        let mut trim = TrimWindow::new(PathBuf::from("clip-1.mp4"), 30.0);
+        let mut trim = TrimWindow::new(PathBuf::from("clip-1.mp4"), 30.0, Vec::new());
         let picture = || {
             Ok::<_, String>(Picture {
                 width: 2,
