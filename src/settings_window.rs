@@ -187,7 +187,8 @@ impl SettingsWindow {
             for (at, extra) in settings.extra_hotkeys.iter_mut().enumerate() {
                 let name = ui.label("Extra clip hotkey").id;
                 ui.horizontal(|ui| {
-                    ui.text_edit_singleline(&mut extra.hotkey)
+                    // Smaller than the others, so the Remove button fits next to it.
+                    ui.add(TextEdit::singleline(&mut extra.hotkey).desired_width(180.0))
                         .labelled_by(name)
                         .on_hover_text("For example Alt+F6. NVIDIA's overlay uses Alt+F9 and Alt+F10");
                     let seconds = DragValue::new(&mut extra.seconds);
