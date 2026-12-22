@@ -284,7 +284,7 @@ try {
     $moments += "Saving a clip"
     [HermiumMeter]::Moment($moments[-1])
     [HermiumMeter]::Ask($id, $SAVE_CLIP)
-    if (-not (Wait-Until { (Get-ChildItem $clips -Recurse -Filter *.mp4).Count -ge 1 -and [HermiumMeter]::Children($id, "ffmpeg") -eq 1 } 30)) {
+    if (-not (Wait-Until { (Get-ChildItem $clips -Recurse -Filter clip-*.mp4).Count -ge 1 -and [HermiumMeter]::Children($id, "ffmpeg") -eq 1 } 30)) {
         throw "No clip was saved."
     }
 
