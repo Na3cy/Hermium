@@ -9,8 +9,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Leave a sound out when you trim: a checkbox for each sound in the clip, like **PC sound** and **Microphone**,
-  for example to share a clip without your voice.
+- Extra clip hotkeys, each with its own length, for example Alt+F6 for the last 15 seconds: **Add a clip hotkey**
+  in the settings window, or `extra_hotkeys`.
 - Turn off the ding that plays in fullscreen games when a clip or screenshot is saved: a checkbox in the settings
   window, or `clip_sound`.
 - Choose a connected screen by name and resolution in Settings.
@@ -27,6 +27,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - **Open last clip** in the tray menu plays the newest clip in your normal video player.
 - `scripts/measure-ram.ps1` measures how much RAM Hermium, or another clipping app like Medal, uses while
   you play. [docs/ram.md](docs/ram.md) has the results: in Valorant Hermium used 53 MB at 1080p, Medal 959 MB.
+- Leave a sound out when you trim: a checkbox for each sound in the clip, like **PC sound** and **Microphone**,
+  for example to share a clip without your voice.
 - Hermium works without an NVIDIA graphics card. Your processor then makes the video, in H.264 and at most
   720p at 60 fps or 1080p at 30 fps. The popup at the start of a recording says so. Shrinking clips works
   too. An NVIDIA card that can't make the chosen `codec` now records in H.264 instead of stopping.
@@ -35,6 +37,9 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Clips are no longer stretched when a game changes the screen's resolution or shape. Once the new size has stayed
+  for about 10 seconds, Hermium starts recording again with it, so a clip saved right after that is shorter.
+  A short alt-tab, or a game that takes a few seconds to close, doesn't start it again.
 - Without an NVIDIA card, the "recording started" popup says the size the clips really have, like 1480 x 620 on
   an ultrawide screen. Before, it always said 720p or 1080p.
 - Clips have the shape of your screen. Before, a screen that isn't 16:9, like an ultrawide one, gave clips

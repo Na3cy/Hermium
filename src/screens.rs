@@ -22,6 +22,12 @@ use windows_sys::core::BOOL;
 /// The size to use if Windows can't say how big a screen is.
 const USUAL_SIZE: (u32, u32) = (1920, 1080);
 
+/// How big screen `number` is right now, or `None` if Windows doesn't say. Unlike [`size`], it
+/// writes nothing to the log, so it can be asked every few seconds.
+pub fn size_now(number: u32) -> Option<(u32, u32)> {
+    pixel_size(monitor(number))
+}
+
 /// FFmpeg's number for Hermium's screen `number`. The main screen if there is no such screen.
 pub fn capture_index(number: u32) -> u32 {
     let (all, main) = screens();
