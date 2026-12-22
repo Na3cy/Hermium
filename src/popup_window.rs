@@ -17,6 +17,7 @@
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
@@ -65,6 +66,8 @@ const SHOW_AFTER_MS: u32 = 150;
 /// Hides the popup again.
 const HIDE_TIMER: usize = 2;
 const HIDE_AFTER_MS: u32 = 5000;
+/// A popup that comes this soon after a warning says the warning too, so you can still read it.
+const WARNING_TIME: Duration = Duration::from_millis(HIDE_AFTER_MS as u64);
 
 /// When a popup plays a sound, and which one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +98,8 @@ struct Popup {
     /// Stay until the next popup, instead of going away after a few seconds.
     stays: bool,
     ding: Ding,
+    /// The last warning, and when it came.
+    warning: Option<(String, Instant)>,
 }
 
 static POPUP: Mutex<Popup> = Mutex::new(Popup {
@@ -102,6 +107,7 @@ static POPUP: Mutex<Popup> = Mutex::new(Popup {
     monitor: 0,
     stays: false,
     ding: Ding::Never,
+    warning: None,
 });
 /// Our window as a plain number, so any thread can show a popup (0 = no window).
 static WINDOW: AtomicUsize = AtomicUsize::new(0);
@@ -138,27 +144,55 @@ pub fn start() -> Result<(), PopupError> {
 /// Shows `text` for a few seconds on the screen that is recorded. Replaces the popup that is
 /// there now.
 pub fn show(monitor: u32, text: &str, ding: Ding) {
-    replace(monitor, text, false, ding);
+    replace(monitor, text, false, ding, false);
+}
+
+/// Shows a problem you should know about. If another popup comes right after it, like "Recording"
+/// when Hermium starts during a game, that one says the problem too.
+pub fn warn(monitor: u32, text: &str) {
+    replace(monitor, text, false, Ding::Never, true);
 }
 
 /// Shows `text` until the next popup. Use it for work that ends with a popup too.
 pub fn show_until_next(monitor: u32, text: &str) {
-    replace(monitor, text, true, Ding::Never);
+    replace(monitor, text, true, Ding::Never, false);
 }
 
-fn replace(monitor: u32, text: &str, stays: bool, ding: Ding) {
+fn replace(monitor: u32, text: &str, stays: bool, ding: Ding, warns: bool) {
     let window = WINDOW.load(Ordering::Relaxed) as HWND;
     if window.is_null() {
         return;
     }
-    *POPUP.lock().unwrap_or_else(PoisonError::into_inner) = Popup {
-        text: text.to_string(),
+    let now = Instant::now();
+    let mut popup = POPUP.lock().unwrap_or_else(PoisonError::into_inner);
+    let recent = popup
+        .warning
+        .take()
+        .filter(|(_, came)| now.duration_since(*came) < WARNING_TIME);
+    let text = with_warning(text, recent.as_ref().map(|(warning, _)| warning.as_str()));
+    *popup = Popup {
+        warning: if warns {
+            Some((text.clone(), now))
+        } else {
+            recent
+        },
+        text,
         monitor,
         stays,
         ding,
     };
+    drop(popup);
     // SAFETY: only sends plain numbers to our own window.
     unsafe { PostMessageW(window, NEW_TEXT, 0, 0) };
+}
+
+/// `text`, with the `warning` that came just before it, if there is one.
+fn with_warning(text: &str, warning: Option<&str>) -> String {
+    match warning {
+        Some(warning) if !warning.contains(text) => format!("{text}\n{warning}"),
+        Some(warning) => warning.to_string(), // the same problem again
+        None => text.to_string(),
+    }
 }
 
 /// Makes the window, still hidden. Returns null if Windows refused.
@@ -474,6 +508,15 @@ mod tests {
         assert!(!Ding::ErrorWhenHidden.plays(false));
         assert!(Ding::Always.plays(false));
         assert!(!Ding::Never.plays(true));
+    }
+
+    #[test]
+    fn a_popup_right_after_a_warning_says_both() {
+        assert_eq!(with_warning("Recording", None), "Recording");
+        let both = with_warning("Recording", Some("Alt+F8 doesn't work"));
+        assert_eq!(both, "Recording\nAlt+F8 doesn't work");
+        let twice = with_warning("Alt+F8 doesn't work", Some("Alt+F8 doesn't work"));
+        assert_eq!(twice, "Alt+F8 doesn't work");
     }
 
     #[test]

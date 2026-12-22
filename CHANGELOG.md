@@ -57,6 +57,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Hermium keeps running when another program already uses its clip hotkey, like Alt+F9 with NVIDIA's overlay.
   It warns, and Save clip in the tray menu still works. Before, it stopped and was gone from the tray. Starting
   Hermium a second time still says it is already running.
+- A warning, like a hotkey that another program already uses, can still be read when a recording starts right
+  after it. Before, the "Recording" popup replaced it at once.
 - H.264 clips are at most 4096 pixels wide, with the same shape, because NVIDIA can't make wider ones. Before,
   a very wide screen, like a 5120 x 1440 one, could not record in H.264 at its own size.
 - Starting a recording or shrinking a clip no longer goes over the memory limit for a moment.
