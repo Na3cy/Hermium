@@ -7,6 +7,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0-beta.3] - 2026-12-22
+
+The third test version: clips in your screen's shape, a screen picker, extra clip hotkeys, clip names with
+the game and the time, search in **My clips...** and muting a sound when trimming.
+
 ### Added
 
 - Extra clip hotkeys, each with its own length, for example Alt+F6 for the last 15 seconds: **Add a clip hotkey**
