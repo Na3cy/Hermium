@@ -51,7 +51,9 @@ pub enum ReplayError {
     Sound(#[from] sound::SoundError),
     #[error("{NO_ENCODER}")]
     NoEncoder,
-    #[error("nothing is recorded yet. Wait a few seconds and try again")]
+    // Windows only sends pictures when something on the screen changes, so on a still screen
+    // waiting alone doesn't help.
+    #[error("nothing is recorded yet. Try again a few seconds after something moves on the screen")]
     NothingRecorded,
     #[error("saving the clip failed ({0})")]
     SaveFailed(std::process::ExitStatus),

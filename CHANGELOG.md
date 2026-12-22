@@ -7,6 +7,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- If nothing is recorded yet, the message says that something has to move on the screen first. Windows sends no
+  new pictures while the screen stands still.
+
 ## [0.1.0-beta.3] - 2026-12-22
 
 The third test version: clips in your screen's shape, a screen picker, extra clip hotkeys, clip names with
