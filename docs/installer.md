@@ -10,6 +10,8 @@ install FFmpeg or Rust themselves.
 - Installs for the **current user only**, in `%LOCALAPPDATA%\Programs\Hermium`.
   It needs no admin rights.
 - Adds Hermium to the Start menu, and optionally to the desktop.
+- Asks you to close Hermium first if it is running, also when uninstalling, so no file is
+  still in use.
 - Bundles an **LGPL build of FFmpeg** (`ffmpeg.exe`) from BtbN/FFmpeg-Builds, checked
   against a fixed SHA-256, next to `hermium.exe`, with its
   licence (`FFmpeg-LICENSE.txt`) and a notice with a link to its source code

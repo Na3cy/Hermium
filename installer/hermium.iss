@@ -29,6 +29,9 @@ AppPublisherURL=https://github.com/Na3cy/Hermium
 AppSupportURL=https://github.com/Na3cy/Hermium/issues
 ; Current user only: installs to %LOCALAPPDATA%\Programs\Hermium and needs no admin rights.
 PrivilegesRequired=lowest
+; Hermium holds this lock while it runs (src/instance.rs). Installing or uninstalling asks you to
+; close Hermium first, so no file is still in use.
+AppMutex=Local\Hermium
 DefaultDirName={autopf}\Hermium
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
