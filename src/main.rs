@@ -33,6 +33,7 @@ mod shell; // the code in shell.rs
 mod shrink; // the code in shrink.rs
 mod sound; // the code in sound.rs
 mod startup; // the code in startup.rs
+mod status; // the code in status.rs
 mod tray; // the code in tray.rs
 mod trim; // the code in trim.rs
 mod trim_window; // the code in trim_window.rs
@@ -45,6 +46,7 @@ use popup_window::Ding;
 use settings::Settings;
 use shrink::Shrunk;
 use sound::{Moment, Sound, Source};
+use status::Status;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode};
 use std::sync::mpsc::{Receiver, Sender};
@@ -611,6 +613,7 @@ fn record(
     let mut warned = false; // so a problem is reported once, not every 2 seconds
     let mut last_change = settings_changed_at();
     let mut screen = SizeWatch::default();
+    let mut what = String::new(); // what is being recorded, in words
     if games.is_some() {
         log::say("Waiting for a game to start...");
     }
@@ -629,6 +632,7 @@ fn record(
         match target(games.as_deref()) {
             Ok(Some(target)) if ffmpeg.is_none() => {
                 screen = SizeWatch::started(screens::size_now(settings.monitor));
+                what = with_screen(target, &settings);
                 match start(&settings, target, buffer, recorded) {
                     Ok(child) => ffmpeg = Some(child),
                     Err(error) => return error,
@@ -659,9 +663,12 @@ fn record(
 
         // A game changed the screen's resolution or shape. The picture was worked out for the
         // old size and would look stretched, so start again with the new one.
-        if ffmpeg.is_some()
-            && let Some((width, height)) = screen.check(screens::size_now(settings.monitor))
-        {
+        let new_size = if ffmpeg.is_some() {
+            screen.check(screens::size_now(settings.monitor))
+        } else {
+            None
+        };
+        if let Some((width, height)) = new_size {
             stop(&mut ffmpeg, recorded);
             log::say(&format!(
                 "The screen is {width} x {height} now, so the recording starts again with that size."
@@ -669,10 +676,17 @@ fn record(
         }
 
         // Skip this while a clip is being saved. There is always a next time.
-        if let Ok(mut recorded) = recorded.try_lock()
-            && let Some(recording) = recorded.as_mut()
-        {
-            recording.update_start(buffer);
+        if let Ok(mut recorded) = recorded.try_lock() {
+            if let Some(recording) = recorded.as_mut() {
+                recording.update_start(buffer);
+            }
+            let start = recorded.as_ref().and_then(|recording| recording.start);
+            let status = match (&ffmpeg, new_size) {
+                (Some(_), _) => Status::recording(&what, start),
+                (None, Some(_)) => Status::Restarting,
+                (None, None) => Status::waiting(start),
+            };
+            tray::show_status(&status.text(settings.clip_seconds));
         }
 
         // The main thread reads the new settings, because the hotkeys belong to it.
@@ -782,6 +796,15 @@ fn start(
     }
     popup(settings, &text, Ding::Never);
     Ok(ffmpeg)
+}
+
+/// Like `VALORANT on the main screen`. With one screen, it is just the `target`.
+fn with_screen(target: &str, settings: &Settings) -> String {
+    match screens::name(settings.monitor) {
+        Some(screen) if settings.game_detection => format!("{target} on {screen}"),
+        Some(screen) => screen,
+        None => target.to_string(),
+    }
 }
 
 /// The games to look for, or `None` if game detection is off.

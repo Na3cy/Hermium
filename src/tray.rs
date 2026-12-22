@@ -12,18 +12,21 @@
 #![allow(unsafe_code)]
 
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
+    Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetCursorPos, GetMessageW, IDI_APPLICATION, LoadIconW, MF_STRING, MSG, PostMessageW,
-    PostThreadMessageW, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, TPM_NONOTIFY,
-    TPM_RETURNCMD, TrackPopupMenu, WM_APP, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
+    GetCursorPos, GetMessageW, IDI_APPLICATION, LoadIconW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG,
+    PostMessageW, PostThreadMessageW, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow,
+    TPM_NONOTIFY, TPM_RETURNCMD, TrackPopupMenu, WM_APP, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP,
+    WNDCLASSW,
 };
 use windows_sys::core::{PCWSTR, w};
 
@@ -47,6 +50,11 @@ pub const MENU_CHOSEN: u32 = WM_APP + 2;
 static MAIN_THREAD: AtomicU32 = AtomicU32::new(0);
 /// The number of the message Windows sends when the taskbar restarts (0 = not known yet).
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+
+/// The hidden window the icon belongs to, as a plain number (0 = there is no icon).
+static ICON_WINDOW: AtomicUsize = AtomicUsize::new(0);
+/// What the icon says when you point at it. Empty until the recording starts.
+static STATUS: Mutex<String> = Mutex::new(String::new());
 
 /// Windows refused to show the icon.
 #[derive(Debug, thiserror::Error)]
@@ -93,6 +101,36 @@ impl Tray {
         let data = icon_data(self.window);
         // SAFETY: `data` is filled in and lives until the call returns.
         unsafe { Shell_NotifyIconW(NIM_DELETE, &raw const data) };
+    }
+}
+
+/// Changes what the icon says when you point at it, and the gray lines at the top of its menu.
+/// Any thread can use this.
+pub fn show_status(text: &str) {
+    let mut status = STATUS.lock().unwrap_or_else(PoisonError::into_inner);
+    if *status == text {
+        return; // nothing new, so don't bother Windows
+    }
+    text.clone_into(&mut status);
+    drop(status);
+    let window = ICON_WINDOW.load(Ordering::Relaxed);
+    if window == 0 {
+        return;
+    }
+    let mut data = icon_data(window as HWND);
+    data.uFlags = NIF_TIP;
+    copy_text(&mut data.szTip, text);
+    // SAFETY: `data` is filled in and lives until the call returns.
+    unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const data) };
+}
+
+/// What the icon says right now.
+fn status() -> String {
+    let status = STATUS.lock().unwrap_or_else(PoisonError::into_inner);
+    if status.is_empty() {
+        "Hermium".to_string()
+    } else {
+        status.clone()
     }
 }
 
@@ -188,7 +226,8 @@ fn add_icon(window: HWND) -> bool {
     let mut data = icon_data(window);
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data.uCallbackMessage = ICON_CLICKED;
-    copy_text(&mut data.szTip, "Hermium");
+    copy_text(&mut data.szTip, &status());
+    ICON_WINDOW.store(window as usize, Ordering::Relaxed);
     // SAFETY: `1 as PCWSTR` is how Windows wants icon number 1 (the one build.rs puts in
     // hermium.exe); it is never read as text. `data` lives until the call returns.
     unsafe {
@@ -229,6 +268,12 @@ fn open_menu(window: HWND) {
     // forever, and `mouse` is a valid place for Windows to write to.
     unsafe {
         let menu = CreatePopupMenu();
+        for line in status().lines() {
+            // In a menu, "&" underlines the next letter. Two of them make a normal "&".
+            let line: Vec<u16> = line.replace('&', "&&").encode_utf16().chain([0]).collect();
+            AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, line.as_ptr()); // Windows copies the text
+        }
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
         for (action, text) in MENU {
             AppendMenuW(menu, MF_STRING, usize::try_from(action).unwrap_or(0), text);
         }

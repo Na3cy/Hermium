@@ -11,6 +11,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - One clip hotkey can save two lengths: tap it for the normal length, or hold it for half a second for a longer
   clip. Off until you choose **Length when held** in the settings window, or `hold_seconds`.
+- Point at the tray icon to see what is recorded and how much is ready, for example "42 of 60 seconds ready". The
+  tray menu shows it at the top too.
 
 ### Changed
 
