@@ -537,6 +537,7 @@ fn record(
     let mut ffmpeg: Option<Child> = None;
     let mut warned = false; // so a problem is reported once, not every 2 seconds
     let mut last_change = settings_changed_at();
+    let mut screen = SizeWatch::default();
     if games.is_some() {
         log::say("Waiting for a game to start...");
     }
@@ -554,6 +555,7 @@ fn record(
 
         match target(games.as_deref()) {
             Ok(Some(target)) if ffmpeg.is_none() => {
+                screen = SizeWatch::started(screens::size_now(settings.monitor));
                 match start(&settings, target, buffer, recorded) {
                     Ok(child) => ffmpeg = Some(child),
                     Err(error) => return error,
@@ -580,6 +582,17 @@ fn record(
             }
             // Already doing the right thing, or already told about the problem.
             Ok(_) | Err(_) => {}
+        }
+
+        // A game changed the screen's resolution or shape. The picture was worked out for the
+        // old size and would look stretched, so start again with the new one.
+        if ffmpeg.is_some()
+            && let Some((width, height)) = screen.check(screens::size_now(settings.monitor))
+        {
+            stop(&mut ffmpeg, recorded);
+            log::say(&format!(
+                "The screen is {width} x {height} now, so the recording starts again with that size."
+            ));
         }
 
         // Skip this while a clip is being saved. There is always a next time.
@@ -611,6 +624,46 @@ fn record(
             }
             settings = new;
         }
+    }
+}
+
+/// How many checks in a row (2 seconds apart) a new screen size must stay before the recording
+/// starts again: about 10 seconds. Games change the size for a moment while they load, when
+/// they close and when you alt-tab, and starting again would empty the buffer each time.
+const SIZE_CHECKS: u32 = 5;
+
+/// Watches the size of the recorded screen.
+#[derive(Debug, Default)]
+struct SizeWatch {
+    /// The size when the recording started.
+    recorded: Option<(u32, u32)>,
+    /// A new size, and at how many checks in a row it was there.
+    new: Option<((u32, u32), u32)>,
+}
+
+impl SizeWatch {
+    fn started(size: Option<(u32, u32)>) -> SizeWatch {
+        SizeWatch {
+            recorded: size,
+            new: None,
+        }
+    }
+
+    /// The screen's new size, once it has been there for `SIZE_CHECKS` checks in a row.
+    fn check(&mut self, now: Option<(u32, u32)>) -> Option<(u32, u32)> {
+        let (Some(recorded), Some(now)) = (self.recorded, now) else {
+            return None; // Windows didn't say
+        };
+        if now == recorded {
+            self.new = None; // back to the old size, so nothing to do
+            return None;
+        }
+        let checks = match self.new {
+            Some((size, checks)) if size == now => checks + 1,
+            _ => 1,
+        };
+        self.new = Some((now, checks));
+        (checks >= SIZE_CHECKS).then_some(now)
     }
 }
 
@@ -727,5 +780,42 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(saved_ding(&off), Ding::Never);
+    }
+
+    const FULL_HD: Option<(u32, u32)> = Some((1920, 1080));
+    const STRETCHED: Option<(u32, u32)> = Some((1280, 960));
+
+    /// What `check` says at each of `sizes`, one check after the other.
+    fn checks(sizes: &[Option<(u32, u32)>]) -> Vec<Option<(u32, u32)>> {
+        let mut screen = SizeWatch::started(FULL_HD);
+        sizes.iter().map(|&size| screen.check(size)).collect()
+    }
+
+    #[test]
+    fn the_same_size_keeps_recording() {
+        assert!(checks(&[FULL_HD; 10]).iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn a_new_size_starts_again_once_it_stays() {
+        let said = checks(&[STRETCHED; SIZE_CHECKS as usize]);
+        assert_eq!(said.last(), Some(&STRETCHED));
+        assert!(said[..said.len() - 1].iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn a_short_change_keeps_recording() {
+        // Like an alt-tab, or a game that closes a few seconds after the screen changes back.
+        let mut sizes = vec![STRETCHED; SIZE_CHECKS as usize - 1];
+        sizes.push(FULL_HD);
+        sizes.extend(vec![STRETCHED; SIZE_CHECKS as usize - 1]);
+        assert!(checks(&sizes).iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn an_unknown_size_keeps_recording() {
+        assert!(checks(&[None; 10]).iter().all(Option::is_none));
+        let mut unknown = SizeWatch::started(None);
+        assert!((0..10).all(|_| unknown.check(STRETCHED).is_none()));
     }
 }

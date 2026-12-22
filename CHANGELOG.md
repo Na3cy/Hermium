@@ -33,6 +33,9 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Clips are no longer stretched when a game changes the screen's resolution or shape. Once the new size has stayed
+  for about 10 seconds, Hermium starts recording again with it, so a clip saved right after that is shorter.
+  A short alt-tab, or a game that takes a few seconds to close, doesn't start it again.
 - Without an NVIDIA card, the "recording started" popup says the size the clips really have, like 1480 x 620 on
   an ultrawide screen. Before, it always said 720p or 1080p.
 - Clips have the shape of your screen. Before, a screen that isn't 16:9, like an ultrawide one, gave clips
