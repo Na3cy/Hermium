@@ -7,6 +7,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- One clip hotkey can save two lengths: tap it for the normal length, or hold it for half a second for a longer
+  clip. Off until you choose **Length when held** in the settings window, or `hold_seconds`.
+
 ### Changed
 
 - If nothing is recorded yet, the message now gives both possible reasons: Hermium has just started, or nothing has
