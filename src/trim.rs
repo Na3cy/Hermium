@@ -159,7 +159,8 @@ fn kept_tracks(sounds: &[Sound]) -> Vec<String> {
     std::iter::once("0:v".to_string()).chain(kept).collect()
 }
 
-/// `clip-123-trimmed.mp4` for `clip-123.mp4`, or with a number if that already exists.
+/// `VALORANT 2026-12-22 14-20-55-trimmed.mp4` for `VALORANT 2026-12-22 14-20-55.mp4`, or with a
+/// number if that already exists.
 fn trimmed_name(clip: &Path) -> PathBuf {
     let name = clip.file_stem().unwrap_or_default().to_string_lossy();
     let mut path = clip.with_file_name(format!("{name}-trimmed.mp4"));
@@ -232,10 +233,12 @@ At least one output file must be specified";
     fn a_new_file_never_replaces_an_old_one() {
         let folder = std::env::temp_dir().join(format!("hermium-trim-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let clip = folder.join("clip-123.mp4");
-        assert_eq!(trimmed_name(&clip), folder.join("clip-123-trimmed.mp4"));
-        std::fs::write(folder.join("clip-123-trimmed.mp4"), "").unwrap();
-        assert_eq!(trimmed_name(&clip), folder.join("clip-123-trimmed-2.mp4"));
+        let clip = folder.join("Clip 2026-12-22 14-20-55.mp4");
+        let trimmed = folder.join("Clip 2026-12-22 14-20-55-trimmed.mp4");
+        assert_eq!(trimmed_name(&clip), trimmed);
+        std::fs::write(&trimmed, "").unwrap();
+        let second = folder.join("Clip 2026-12-22 14-20-55-trimmed-2.mp4");
+        assert_eq!(trimmed_name(&clip), second);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

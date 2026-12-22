@@ -227,7 +227,7 @@ pub fn parse_length(text: &str) -> Option<Duration> {
     Some(whole + Duration::try_from_secs_f64(seconds).ok()?)
 }
 
-/// `clip-123-small.mp4` for `clip-123.mp4`.
+/// `VALORANT 2026-12-22 14-20-55-small.mp4` for `VALORANT 2026-12-22 14-20-55.mp4`.
 fn small_name(clip: &Path) -> PathBuf {
     let name = clip.file_stem().unwrap_or_default().to_string_lossy();
     clip.with_file_name(format!("{name}-small.mp4"))
@@ -297,8 +297,8 @@ mod tests {
     #[test]
     fn the_small_version_has_its_own_name() {
         assert_eq!(
-            small_name(Path::new("clip-1.mp4")),
-            Path::new("clip-1-small.mp4")
+            small_name(Path::new("Clip 2026-12-22 14-20-55.mp4")),
+            Path::new("Clip 2026-12-22 14-20-55-small.mp4")
         );
     }
 }
