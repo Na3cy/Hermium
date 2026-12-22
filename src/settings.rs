@@ -25,6 +25,8 @@ pub struct Settings {
     /// The shortcut that saves a screenshot (a PNG picture), for example "Alt+F7".
     /// Leave it empty ("") to turn screenshots off.
     pub screenshot_hotkey: String,
+    /// More clip hotkeys, each with its own length, for example a short one for quick moments.
+    pub extra_hotkeys: Vec<ExtraHotkey>,
     /// Record only while a game from the list is running. Turn it off to record all the time.
     pub game_detection: bool,
     /// Your own games to add to the list, by program name, for example `["MyGame.exe"]`.
@@ -137,6 +139,15 @@ pub enum QualityPreset {
     Custom,
 }
 
+/// One more clip hotkey, and how many seconds it saves.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ExtraHotkey {
+    /// The keyboard shortcut, for example "Alt+F9".
+    pub hotkey: String,
+    /// How many seconds the clip contains.
+    pub seconds: u32,
+}
+
 /// How many pixels high a recording is. The width comes from `AspectRatio`.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Resolution {
@@ -219,6 +230,7 @@ impl Default for Settings {
             clip_seconds: 30,
             hotkey: "Alt+F8".to_string(),
             screenshot_hotkey: "Alt+F7".to_string(),
+            extra_hotkeys: Vec::new(),
             game_detection: true,
             extra_games: Vec::new(),
             quality_preset: QualityPreset::default(),
@@ -258,8 +270,8 @@ pub enum SettingsError {
     /// The hotkey text is not valid.
     #[error(transparent)]
     Hotkey(#[from] HotkeyError),
-    /// The clip and screenshot hotkeys are the same key.
-    #[error("hotkey and screenshot_hotkey must be different keys")]
+    /// Two hotkeys are the same key.
+    #[error("every hotkey must be a different key")]
     SameHotkey,
     /// A number is outside the allowed range.
     #[error("{name} must be between {min} and {max}")]
@@ -334,6 +346,12 @@ impl Settings {
         }
     }
 
+    /// The longest clip any hotkey saves, so the recording keeps at least that much.
+    pub fn longest_clip(&self) -> u32 {
+        let extras = self.extra_hotkeys.iter().map(|extra| extra.seconds);
+        extras.fold(self.clip_seconds, u32::max)
+    }
+
     /// Catches numbers that make no sense, with a friendly message.
     fn check(&self) -> Result<(), SettingsError> {
         let ranges = [
@@ -349,9 +367,25 @@ impl Settings {
                 return Err(SettingsError::OutOfRange { name, min, max });
             }
         }
-        let clip = Hotkey::parse(&self.hotkey)?;
-        if !self.screenshot_hotkey.is_empty() && Hotkey::parse(&self.screenshot_hotkey)? == clip {
-            return Err(SettingsError::SameHotkey);
+        // Every key may do only one thing.
+        let mut keys = vec![Hotkey::parse(&self.hotkey)?];
+        if !self.screenshot_hotkey.is_empty() {
+            keys.push(Hotkey::parse(&self.screenshot_hotkey)?);
+        }
+        for extra in &self.extra_hotkeys {
+            if !(1..=3600).contains(&extra.seconds) {
+                return Err(SettingsError::OutOfRange {
+                    name: "extra_hotkeys seconds",
+                    min: 1,
+                    max: 3600,
+                });
+            }
+            keys.push(Hotkey::parse(&extra.hotkey)?);
+        }
+        for (at, key) in keys.iter().enumerate() {
+            if keys[..at].contains(key) {
+                return Err(SettingsError::SameHotkey);
+            }
         }
         Ok(())
     }
@@ -414,6 +448,25 @@ mod tests {
         assert_eq!(off.screenshot_hotkey, "");
         let same = Settings::from_json(r#"{ "hotkey": "F9", "screenshot_hotkey": "f9" }"#);
         assert!(matches!(same, Err(SettingsError::SameHotkey)));
+    }
+
+    #[test]
+    fn extra_hotkeys_are_read_and_checked() {
+        let settings = Settings::from_json(
+            r#"{ "clip_seconds": 30, "extra_hotkeys": [{ "hotkey": "Alt+F9", "seconds": 120 }] }"#,
+        )
+        .unwrap();
+        assert_eq!(settings.extra_hotkeys[0].hotkey, "Alt+F9");
+        assert_eq!(settings.longest_clip(), 120);
+        assert_eq!(Settings::default().longest_clip(), 30);
+
+        let same = r#"{ "extra_hotkeys": [{ "hotkey": "alt+f8", "seconds": 15 }] }"#;
+        assert!(matches!(
+            Settings::from_json(same),
+            Err(SettingsError::SameHotkey)
+        ));
+        let zero = r#"{ "extra_hotkeys": [{ "hotkey": "Alt+F9", "seconds": 0 }] }"#;
+        assert!(Settings::from_json(zero).is_err());
     }
 
     #[test]

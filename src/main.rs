@@ -87,6 +87,8 @@ fn show_crashes() {
 /// Everything a hotkey or the tray menu can ask for. Windows hands these numbers back to us.
 const SAVE_CLIP: i32 = 1;
 const TAKE_SCREENSHOT: i32 = 2;
+/// Extra clip hotkey number `n` (counting from 0) does action `EXTRA_CLIP + n`.
+const EXTRA_CLIP: i32 = 100;
 const OPEN_CLIPS: i32 = 3;
 const OPEN_SETTINGS: i32 = 4;
 const QUIT: i32 = 5;
@@ -186,6 +188,7 @@ fn run() -> Result<(), String> {
         )),
     }
     app.claim_screenshot_key();
+    app.claim_extra_keys();
     log::say(&format!(
         "(A clip can only hold what was recorded since the recording started, so the full {} seconds are ready after {} seconds.)",
         app.settings.clip_seconds, app.settings.clip_seconds
@@ -263,7 +266,12 @@ impl App {
             }
             TAKE_SCREENSHOT => self.report(self.take_screenshot()),
             _ => {
-                let result = self.save_clip();
+                // An extra hotkey saves its own length, the normal one the usual length.
+                let extra = usize::try_from(action - EXTRA_CLIP).ok();
+                let seconds = extra
+                    .and_then(|n| self.settings.extra_hotkeys.get(n))
+                    .map(|extra| extra.seconds);
+                let result = self.save_clip(seconds);
                 let saved = result.is_ok();
                 self.report(result);
                 if saved {
@@ -282,7 +290,8 @@ impl App {
     }
 
     /// Returns the new file, and what to tell the person about it.
-    fn save_clip(&self) -> Result<(PathBuf, String), String> {
+    /// `seconds` is the length of the clip, or `None` for the usual length.
+    fn save_clip(&self, seconds: Option<u32>) -> Result<(PathBuf, String), String> {
         let mut recorded = lock(&self.recorded); // held until the clip is saved
         let Some(recording) = recorded.as_mut() else {
             return Err("no game has been recorded yet, so there is nothing to save".to_string());
@@ -295,9 +304,11 @@ impl App {
         // Use the settings the buffer was recorded with. The current ones may be newer. Only the
         // volume can still be changed afterwards.
         let volume = self.settings.microphone_volume;
+        let seconds = clip_length(seconds, &self.settings, &recording.settings);
         replay::save_clip(
             &self.buffer,
             &recording.settings,
+            seconds,
             recording.encoder,
             sounds,
             volume,
@@ -416,6 +427,11 @@ impl App {
         }
         let old_keys = (&self.settings.hotkey, &self.settings.screenshot_hotkey);
         let keys_changed = old_keys != (&new.hotkey, &new.screenshot_hotkey);
+        let extras_changed = self.settings.extra_hotkeys != new.extra_hotkeys;
+        if extras_changed || keys_changed {
+            // First, so a key can also move between the normal and an extra hotkey.
+            self.release_extra_keys();
+        }
         if keys_changed {
             // Give both back first, so the two can also swap places.
             hotkey::release(SAVE_CLIP);
@@ -433,6 +449,9 @@ impl App {
         if keys_changed {
             self.claim_screenshot_key();
         }
+        if extras_changed || keys_changed {
+            self.claim_extra_keys();
+        }
         // This only fails if the recording thread is gone, and then Hermium stops anyway.
         let _ = self.updates.send(self.settings.clone());
         log::say(&format!("Using the new settings: {:?}", self.settings));
@@ -448,6 +467,23 @@ impl App {
         match claim(TAKE_SCREENSHOT, key) {
             Ok(()) => log::say(&format!("Press {key} to save a screenshot.")),
             Err(error) => self.warn(&format!("Screenshots are off: {error}")),
+        }
+    }
+
+    /// Extra clip hotkeys are a bonus too: one another program already uses is skipped.
+    fn claim_extra_keys(&self) {
+        for (action, extra) in (EXTRA_CLIP..).zip(&self.settings.extra_hotkeys) {
+            let (key, seconds) = (&extra.hotkey, extra.seconds);
+            match claim(action, key) {
+                Ok(()) => log::say(&format!("Press {key} to save the last {seconds} seconds.")),
+                Err(error) => self.warn(&format!("{key} doesn't work: {error}")),
+            }
+        }
+    }
+
+    fn release_extra_keys(&self) {
+        for (action, _) in (EXTRA_CLIP..).zip(&self.settings.extra_hotkeys) {
+            hotkey::release(action);
         }
     }
 
@@ -487,6 +523,15 @@ fn lock(recorded: &Recorded) -> MutexGuard<'_, Option<Recording>> {
     // "Poisoned" means another thread crashed while holding the lock. The value is only ever
     // replaced as a whole, so it is still fine to use.
     recorded.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// How long a clip is: `asked` for an extra hotkey, or the usual length in `settings` (the
+/// current ones). At most what the buffer holds, which was started with `recorded`, maybe before
+/// this length was chosen.
+fn clip_length(asked: Option<u32>, settings: &Settings, recorded: &Settings) -> u32 {
+    asked
+        .unwrap_or(settings.clip_seconds)
+        .min(recorded.longest_clip())
 }
 
 /// The sound for "saved": only where the popup can't be seen, and only if it is on.
@@ -542,6 +587,7 @@ fn record(
     let mut ffmpeg: Option<Child> = None;
     let mut warned = false; // so a problem is reported once, not every 2 seconds
     let mut last_change = settings_changed_at();
+    let mut screen = SizeWatch::default();
     if games.is_some() {
         log::say("Waiting for a game to start...");
     }
@@ -559,6 +605,7 @@ fn record(
 
         match target(games.as_deref()) {
             Ok(Some(target)) if ffmpeg.is_none() => {
+                screen = SizeWatch::started(screens::size_now(settings.monitor));
                 match start(&settings, target, buffer, recorded) {
                     Ok(child) => ffmpeg = Some(child),
                     Err(error) => return error,
@@ -585,6 +632,17 @@ fn record(
             }
             // Already doing the right thing, or already told about the problem.
             Ok(_) | Err(_) => {}
+        }
+
+        // A game changed the screen's resolution or shape. The picture was worked out for the
+        // old size and would look stretched, so start again with the new one.
+        if ffmpeg.is_some()
+            && let Some((width, height)) = screen.check(screens::size_now(settings.monitor))
+        {
+            stop(&mut ffmpeg, recorded);
+            log::say(&format!(
+                "The screen is {width} x {height} now, so the recording starts again with that size."
+            ));
         }
 
         // Skip this while a clip is being saved. There is always a next time.
@@ -619,6 +677,46 @@ fn record(
     }
 }
 
+/// How many checks in a row (2 seconds apart) a new screen size must stay before the recording
+/// starts again: about 10 seconds. Games change the size for a moment while they load, when
+/// they close and when you alt-tab, and starting again would empty the buffer each time.
+const SIZE_CHECKS: u32 = 5;
+
+/// Watches the size of the recorded screen.
+#[derive(Debug, Default)]
+struct SizeWatch {
+    /// The size when the recording started.
+    recorded: Option<(u32, u32)>,
+    /// A new size, and at how many checks in a row it was there.
+    new: Option<((u32, u32), u32)>,
+}
+
+impl SizeWatch {
+    fn started(size: Option<(u32, u32)>) -> SizeWatch {
+        SizeWatch {
+            recorded: size,
+            new: None,
+        }
+    }
+
+    /// The screen's new size, once it has been there for `SIZE_CHECKS` checks in a row.
+    fn check(&mut self, now: Option<(u32, u32)>) -> Option<(u32, u32)> {
+        let (Some(recorded), Some(now)) = (self.recorded, now) else {
+            return None; // Windows didn't say
+        };
+        if now == recorded {
+            self.new = None; // back to the old size, so nothing to do
+            return None;
+        }
+        let checks = match self.new {
+            Some((size, checks)) if size == now => checks + 1,
+            _ => 1,
+        };
+        self.new = Some((now, checks));
+        (checks >= SIZE_CHECKS).then_some(now)
+    }
+}
+
 /// Starts recording `target` with the best encoder this PC has, and tells the person about it.
 fn start(
     settings: &Settings,
@@ -637,7 +735,7 @@ fn start(
         let ffmpeg = replay::start(&fitting, encoder, buffer).map_err(|e| e.to_string())?;
         let sounds: Result<Vec<Sound>, _> = sources(settings)
             .into_iter()
-            .map(|source| Sound::start(buffer, source, settings.clip_seconds))
+            .map(|source| Sound::start(buffer, source, settings.longest_clip()))
             .collect();
         *recorded = Some(Recording {
             settings: fitting,
@@ -722,6 +820,41 @@ fn seconds_since_1970() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use settings::ExtraHotkey;
+
+    fn with_extra(clip_seconds: u32, extra: u32) -> Settings {
+        Settings {
+            clip_seconds,
+            extra_hotkeys: vec![ExtraHotkey {
+                hotkey: "Alt+F6".to_string(),
+                seconds: extra,
+            }],
+            ..Settings::default()
+        }
+    }
+
+    #[test]
+    fn a_shorter_extra_key_keeps_the_buffer_as_it_is() {
+        let settings = with_extra(30, 15);
+        assert_eq!(clip_length(Some(15), &settings, &settings), 15);
+        assert_eq!(clip_length(None, &settings, &settings), 30);
+        // The buffer's size (and the loop of piece names) still comes from the longest one.
+        assert_eq!(settings.longest_clip(), 30);
+    }
+
+    #[test]
+    fn a_new_usual_length_is_used_right_away() {
+        let recorded = with_extra(10, 60);
+        let now = with_extra(4, 60);
+        assert_eq!(clip_length(None, &now, &recorded), 4);
+    }
+
+    #[test]
+    fn a_clip_is_at_most_what_the_buffer_holds() {
+        let recorded = with_extra(30, 15);
+        let now = with_extra(30, 120); // a longer key added after the recording started
+        assert_eq!(clip_length(Some(120), &now, &recorded), 30);
+    }
 
     #[test]
     fn the_saved_ding_can_be_turned_off() {
@@ -732,5 +865,42 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(saved_ding(&off), Ding::Never);
+    }
+
+    const FULL_HD: Option<(u32, u32)> = Some((1920, 1080));
+    const STRETCHED: Option<(u32, u32)> = Some((1280, 960));
+
+    /// What `check` says at each of `sizes`, one check after the other.
+    fn checks(sizes: &[Option<(u32, u32)>]) -> Vec<Option<(u32, u32)>> {
+        let mut screen = SizeWatch::started(FULL_HD);
+        sizes.iter().map(|&size| screen.check(size)).collect()
+    }
+
+    #[test]
+    fn the_same_size_keeps_recording() {
+        assert!(checks(&[FULL_HD; 10]).iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn a_new_size_starts_again_once_it_stays() {
+        let said = checks(&[STRETCHED; SIZE_CHECKS as usize]);
+        assert_eq!(said.last(), Some(&STRETCHED));
+        assert!(said[..said.len() - 1].iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn a_short_change_keeps_recording() {
+        // Like an alt-tab, or a game that closes a few seconds after the screen changes back.
+        let mut sizes = vec![STRETCHED; SIZE_CHECKS as usize - 1];
+        sizes.push(FULL_HD);
+        sizes.extend(vec![STRETCHED; SIZE_CHECKS as usize - 1]);
+        assert!(checks(&sizes).iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn an_unknown_size_keeps_recording() {
+        assert!(checks(&[None; 10]).iter().all(Option::is_none));
+        let mut unknown = SizeWatch::started(None);
+        assert!((0..10).all(|_| unknown.check(STRETCHED).is_none()));
     }
 }
