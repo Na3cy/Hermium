@@ -418,8 +418,11 @@ fn sound_args(sounds: &[(&str, u32)]) -> Vec<String> {
         // MP4 files have no "title" for a track, but they do have this.
         let name = format!("handler_name={name}");
         args.extend([format!("-metadata:s:a:{number}"), name]);
+        // Windows' player picks the track with the highest bitrate, so the first one gets the most.
+        let bitrate = if number == 0 { "192k" } else { "160k" };
+        args.extend([format!("-b:a:{number}"), bitrate.to_string()]);
     }
-    args.extend(["-c:a", "aac", "-b:a", "192k"].map(String::from)); // small, so this is quick
+    args.extend(["-c:a", "aac"].map(String::from)); // small, so this is quick
     args
 }
 
@@ -800,6 +803,16 @@ mod tests {
         assert!(two.contains("-map 1:a -metadata:s:a:1 handler_name=PC sound"));
         assert!(two.contains("-map 2:a -metadata:s:a:2 handler_name=Microphone"));
         assert!(!two.contains("volume"));
+    }
+
+    #[test]
+    fn the_first_track_has_the_highest_bitrate() {
+        let one = sound_args(&[("PC sound", 100)]).join(" ");
+        assert!(one.contains("-b:a:0 192k"));
+        let two = sound_args(&[("PC sound", 100), ("Microphone", 100)]).join(" ");
+        assert!(two.contains("-b:a:0 192k"));
+        assert!(two.contains("-b:a:1 160k"));
+        assert!(two.contains("-b:a:2 160k"));
     }
 
     #[test]
