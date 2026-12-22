@@ -62,6 +62,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   after it. Before, the "Recording" popup replaced it at once.
 - H.264 clips are at most 4096 pixels wide, with the same shape, because NVIDIA can't make wider ones. Before,
   a very wide screen, like a 5120 x 1440 one, could not record in H.264 at its own size.
+- Quitting Hermium also closes its windows, like **My clips...**. Before, they stayed open, and uninstalling
+  then left `hermium.exe` behind.
 - Starting a recording or shrinking a clip no longer goes over the memory limit for a moment.
 - Clips have the right color label. Before, some players and video editors could show them with wrong colors.
 
