@@ -48,6 +48,9 @@ pub struct Settings {
     pub show_cursor: bool,
     /// Show small popups, for example when a clip is saved.
     pub show_popups: bool,
+    /// Ding when a clip or screenshot is saved while a game is in real fullscreen, where the
+    /// popup can't be shown.
+    pub clip_sound: bool,
     /// Record the sound of the PC: the game and everything else you hear.
     pub game_sound: bool,
     /// The microphone to record: "default" for the one Windows uses, "calls" for the one Windows
@@ -226,6 +229,7 @@ impl Default for Settings {
             frame_rate_mode: FrameRateMode::default(),
             show_cursor: true,
             show_popups: true,
+            clip_sound: true,
             game_sound: true,
             microphone: String::new(), // nobody is recorded without choosing it
             microphone_volume: 100,

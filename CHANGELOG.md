@@ -9,6 +9,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Turn off the ding that plays in fullscreen games when a clip or screenshot is saved: a checkbox in the settings
+  window, or `clip_sound`.
 - Choose a connected screen by name and resolution in Settings.
 - Record your microphone, on its own track. It is off until you choose one, in the settings window or with
   `microphone`. The first track has everything together, because Discord and most players only play that one.

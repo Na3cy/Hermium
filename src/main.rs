@@ -375,7 +375,7 @@ impl App {
         match result {
             Ok((output, text)) => {
                 log::say(&format!("Saved {}", output.display()));
-                popup(&self.settings, &text, Ding::WhenHidden);
+                popup(&self.settings, &text, saved_ding(&self.settings));
             }
             Err(error) => {
                 log::problem(&error);
@@ -482,6 +482,15 @@ fn lock(recorded: &Recorded) -> MutexGuard<'_, Option<Recording>> {
     // "Poisoned" means another thread crashed while holding the lock. The value is only ever
     // replaced as a whole, so it is still fine to use.
     recorded.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The sound for "saved": only where the popup can't be seen, and only if it is on.
+fn saved_ding(settings: &Settings) -> Ding {
+    if settings.clip_sound {
+        Ding::WhenHidden
+    } else {
+        Ding::Never
+    }
 }
 
 /// Shows `text` as a small popup, if popups are on in the settings.
@@ -703,4 +712,20 @@ fn seconds_since_1970() -> u64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_saved_ding_can_be_turned_off() {
+        let on = Settings::default();
+        assert_eq!(saved_ding(&on), Ding::WhenHidden);
+        let off = Settings {
+            clip_sound: false,
+            ..Settings::default()
+        };
+        assert_eq!(saved_ding(&off), Ding::Never);
+    }
 }
