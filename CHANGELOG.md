@@ -9,6 +9,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Turn off the ding that plays in fullscreen games when a clip or screenshot is saved: a checkbox in the settings
+  window, or `clip_sound`.
 - Choose a connected screen by name and resolution in Settings.
 - Record your microphone, on its own track. It is off until you choose one, in the settings window or with
   `microphone`. The first track has everything together, because Discord and most players only play that one.
@@ -34,6 +36,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Clips are no longer stretched when a game changes the screen's resolution or shape. Once the new size has stayed
   for about 10 seconds, Hermium starts recording again with it, so a clip saved right after that is shorter.
   A short alt-tab, or a game that takes a few seconds to close, doesn't start it again.
+- Without an NVIDIA card, the "recording started" popup says the size the clips really have, like 1480 x 620 on
+  an ultrawide screen. Before, it always said 720p or 1080p.
 - Clips have the shape of your screen. Before, a screen that isn't 16:9, like an ultrawide one, gave clips
   with a black bar at the bottom or the right.
 - H.264 clips are at most 4096 pixels wide, with the same shape, because NVIDIA can't make wider ones. Before,

@@ -106,14 +106,15 @@ impl Encoder {
         fitting
     }
 
-    /// What to tell the person if this is not what they asked for. `used` comes from `fit`.
-    pub fn note(self, wanted: Codec, used: &Settings) -> Option<String> {
+    /// What to tell the person if this is not what they asked for. `used` comes from `fit`, and
+    /// `size` is the width and height of the clips it makes.
+    pub fn note(self, wanted: Codec, used: &Settings, size: (u32, u32)) -> Option<String> {
         let name = used.codec.name();
         match self {
             Encoder::Processor => {
-                let height = used.video().resolution.height().unwrap_or(0);
+                let (width, height) = size;
                 Some(format!(
-                    "No NVIDIA encoder found, so your processor makes the video ({name}, {height}p, {} fps)",
+                    "No NVIDIA encoder found, so your processor makes the video ({name}, {width} x {height}, {} fps)",
                     used.fps
                 ))
             }
@@ -216,7 +217,10 @@ mod tests {
     fn nvidia_keeps_your_settings() {
         let settings = Settings::default();
         assert_eq!(Encoder::Nvidia.fit(settings.codec, &settings), settings);
-        assert_eq!(Encoder::Nvidia.note(settings.codec, &settings), None);
+        assert_eq!(
+            Encoder::Nvidia.note(settings.codec, &settings, (1920, 1080)),
+            None
+        );
         assert_eq!(Encoder::Nvidia.delay(60), Duration::ZERO);
         assert_eq!(Encoder::Processor.delay(32), Duration::from_millis(500));
     }
@@ -225,9 +229,13 @@ mod tests {
     fn says_what_is_different() {
         let settings = Settings::default();
         let used = Encoder::Processor.fit(Codec::H264, &settings);
-        let note = Encoder::Processor.note(settings.codec, &used).unwrap();
-        assert!(note.contains("processor makes the video (H.264, 720p, 60 fps)"));
-        let note = Encoder::Nvidia.note(Codec::Av1, &settings).unwrap();
+        let note = Encoder::Processor
+            .note(settings.codec, &used, (1480, 620))
+            .unwrap();
+        assert!(note.contains("processor makes the video (H.264, 1480 x 620, 60 fps)"));
+        let note = Encoder::Nvidia
+            .note(Codec::Av1, &settings, (1920, 1080))
+            .unwrap();
         assert_eq!(note, "Your graphics card can't make AV1, so this is H.264");
     }
 }

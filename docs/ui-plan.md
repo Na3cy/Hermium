@@ -1,0 +1,254 @@
+# Front-end plan (draft)
+
+**Status:** a draft for N, A and Y to agree on. Nothing here is built yet. The colors are on
+purpose left open: we pick them together later (see [Colors](#colors)).
+
+This plan says how Hermium's windows should look, feel and fit together, so every window we
+build from now on looks like the same app. It is based on what Medal's app does well, on
+well-known UX rules (the [Laws of UX](https://lawsofux.com/)), and on small animations that make an
+app feel finished.
+
+## What we want
+
+- **Calm and dark,** made for gamers who open it between games.
+- **One look everywhere:** the settings, **My clips...**, the trim window and the popups use the
+  same spacing, corners, text sizes and buttons.
+- **Quick:** nothing waits for an animation. Every motion is short and can be turned off.
+- **Light:** our windows stay small programs that give their memory back when they close.
+- **Our own identity.** We borrow how Medal *organizes* things, not its colors or its look.
+
+## Rules from Hermium itself
+
+These come first, before anything that looks nice:
+
+- **Memory.** While Hermium records, it and everything it starts stay under 150 MB together. A
+  window that is open for a short time (like the library later) may use more while it is open,
+  as the roadmap says. Today the settings window adds about 35 MB. Run `.\scripts\check-ram.ps1`
+  for every window change.
+- **Every window is its own program** (`hermium.exe --settings`, `--clips`, `--trim`), so its
+  memory is freed when it closes. We keep that, also if we later join them into one window.
+- **No animation while nothing happens.** egui only draws a window again when something
+  changes. An animation draws again only while it runs, and an endless effect (like a shimmer)
+  runs only while something is actually loading. So an open window costs no processor time while
+  you play.
+- **Every effect is measured.** The pull request that adds one says what `check-ram.ps1` gave before
+  and after, and that the window stops drawing when the effect is over (Task Manager shows 0%
+  processor use again). An effect that costs RAM or keeps redrawing is dropped, however nice it looks.
+- **Respect "Animation effects" in Windows** (Settings, Accessibility, Visual effects). When it is
+  off, every change shows at once, without motion.
+- **No game overlay and nothing injected into games.** The popups stay small windows in the corner.
+- **Screen readers can read every window** (egui's accesskit is already on), and everything can be
+  used with the keyboard.
+
+## What we learned from Medal
+
+What works well in Medal's app, and how we use it:
+
+| Medal | Hermium |
+| --- | --- |
+| A dark page, slightly lighter cards, one accent color used only for what matters | The same idea with our own colors |
+| Settings in groups with small gray headers (Recording, Storage, App), and a search box | Our sections (Clips, Video, Sound, Games, App) as a list on the left once there are more of them |
+| Every settings page starts with an icon, a title and one line saying what it is for | The same |
+| Every setting is a row: a bold name, a gray line explaining it, the control on the right | The same, for every setting |
+| Quality choices show what you get: resolution, fps, the size of a 30-second clip, hours that fit | The same for our Low, Standard, High and Custom |
+| The chosen choice has a border and a checkmark | The same |
+| The top bar always shows the state ("Waiting for game") and the hotkey ("F8 Clip 30s") | A status line at the top of our main window |
+| Clips as a grid of cards: picture, length, game, size, time, grouped by day | **My clips...** becomes this grid |
+| A storage bar ("1 GB of 190 GB used") | The same, with our storage limit |
+| Trash in red on the far left, the main button on the right | Delete always apart from Play, Trim and Shrink |
+
+What we don't copy: ads, accounts, promotions, a busy top bar, and its colors (black with lime
+green). Medal used about 960 MB in our test ([docs/ram.md](ram.md)). Most of that was its encoder
+(594 MB). Its window, a web page inside an app, and its helpers were the smaller part (363 MB). We
+draw our windows with egui instead, so that part stays small too.
+
+## The windows
+
+**Now (version 1):** the tray menu, the popups, Settings, **My clips...** and Trim. The plan
+improves them one by one, in small pull requests (see [Order of work](#order-of-work)).
+
+**Later (after version 1):** one main window with a list on the left: **Clips** and **Settings**
+(and the full library from phase 10). Clicking the tray icon opens it. It stays its own program,
+so closing it gives back all its memory, and recording never stops. This is an open decision,
+see [Open decisions](#open-decisions).
+
+### Settings
+
+- A header on every section: icon, title, one line about what it is for.
+- Settings in cards, one card per group. Every row: the name in bold, one gray line under it, the
+  control on the right. Text boxes have their label above them.
+- **Quality** as a list of choices that each show resolution and fps, the size of a 30-second clip
+  and how many hours fit in the storage limit. Custom shows its own fields only when it is chosen.
+- A small **?** next to settings that need more words (like H.265 vs H.264). Hovering shows the
+  explanation.
+- **Reset settings** apart from the rest, at the bottom. It only fills in the defaults until you Save.
+
+### My clips
+
+- A grid of cards: the picture, the length in a corner, the name, the game, the size and when it
+  was saved. Grouped by day: Today, Yesterday, then dates.
+- Filter by game and search come with the phase 10 library.
+- A storage bar at the bottom: how much the clips take, and the limit if there is one.
+- Each card: **Play** as the main button, then Trim, Shrink for Discord, Rename. **Delete** is red
+  and apart from the others.
+- The list keeps its scroll position after renaming, shrinking or deleting a clip.
+
+### Trim
+
+- A big player, a timeline with the clip's sound wave, and handles for the start and the end.
+- **Save as a new clip** as the main button. The original always stays.
+
+### Popups
+
+- The popups are the moments people remember most ("Clip saved", "Ready to share"), so they get
+  the most polish: clear text, a checkmark and the same look as the windows. Sliding in and
+  fading out are [maybe later](#maybe-later).
+- They aren't drawn with egui: `popup_window.rs` draws them with plain Windows calls. So they need the
+  style's colors and sizes there too, and any motion needs its own short timer.
+- In exclusive fullscreen there is no popup, only the ding.
+
+## The look
+
+Everything goes into one small style file in the code (for example `src/style.rs`) that every
+window uses, so a change there changes every window.
+
+### Colors
+
+Picked later, together. Not black with green. What we need, by role:
+
+| Role | Used for |
+| --- | --- |
+| Background | The page behind everything |
+| Card | Cards and panels, a little lighter than the background |
+| Raised | Hover and the chosen item, a little lighter again |
+| Line | Borders and dividers |
+| Text | Names and main text |
+| Quiet text | Descriptions and hints |
+| Accent | **One** color for the main button, links, checkmarks and the chosen item. Used sparingly, so it stands out (the Von Restorff effect) |
+| Danger | Delete and other things you can't undo |
+| Success | "Clip saved", "Ready to share" |
+
+Text must be easy to read on its background: a contrast of at least 4.5 to 1 for normal text
+(the WCAG AA level). Issue #16 has the logo and is where the colors get decided.
+
+### Text
+
+- egui's built-in font for now. Another font only if we agree it is worth its size and its licence
+  allows shipping it.
+- Four sizes: page title, card title, normal text, small text (hints, badges).
+- Descriptions are at most about 70 characters per line, so they are easy to read.
+
+### Spacing and shapes
+
+- Spacing in steps of 4 pixels: 4, 8, 12, 16, 24, 32. Things that belong together are close; groups
+  have more space between them (the law of proximity).
+- The same rounded corners on every card, button and field.
+- Buttons and click areas at least 32 pixels high, the main button bigger (Fitts's law).
+
+### Buttons
+
+- **Main:** filled with the accent color. At most one per screen.
+- **Normal:** a card-colored button.
+- **Danger:** red text or a red fill, always apart from the other buttons.
+- **Turned off:** grayed out, and hovering says why ("Wait until shrinking is done").
+
+## Motion
+
+Every motion starts fast and ends slow (ease out), and takes 120 to 300 milliseconds:
+
+| Speed | Time | For |
+| --- | --- | --- |
+| Fast | 120 ms | Hover, pressing a button, switches |
+| Normal | 200 ms | Choosing an option, icons changing, opening a menu |
+| Slow | 300 ms | Changing pages, cards appearing, popups |
+
+We start with only these three, because they tell people something they need to know:
+
+| Effect | Where |
+| --- | --- |
+| Show progress | Everything that takes longer than about a second: shrinking, trimming, loading pictures. **Shrink for Discord** shows a progress bar in place of its button (the missing progress bar from #11) |
+| Selected states | The chosen choice gets the accent border and a checkmark |
+| Hold to confirm | Things that delete for good, like turning on the storage limit. Not **Reset settings**: it only fills in the defaults, and nothing changes until you press Save. It must also work with the keyboard and a screen reader, like holding Enter or pressing a second time |
+
+### Maybe later
+
+Nice to have, not promised. Each one is added on its own, after the window works without it, and
+only stays if it passes the measuring rule in [Rules from Hermium itself](#rules-from-hermium-itself).
+
+| Effect | Where |
+| --- | --- |
+| Toggle squash | On/off switches squish a little when pressed |
+| Tap pill glide | Clip length (15 s, 30 s, 1 min, 2 min) and other short choices: a pill slides to the new choice |
+| Skeleton handoff | In My clips, gray cards stand in for the pictures while they load, then fade into them |
+| Shimmer text | Only while something works ("Shrinking..."). Stops when it is done |
+| Icon swap | Play turns into Pause, Copy into a checkmark |
+| Number counter | "75 MB → 18 MB" after shrinking, the storage bar's number |
+| Popup motion | "Clip saved" slides in, its checkmark pops a moment later (a secondary action), and it fades out |
+| Smooth tab transition | Between Clips and Settings, if they become tabs in one main window |
+| Origin-aware menu | Menus grow out of the button that opened them |
+| Liquid heart / star | For Favorites in the phase 10 library |
+
+Not planned: the gooey plus reveal (egui can't draw it, and we have no "+" menu), the dropdown
+menu morph (a lot of work for little gain) and rubber banding (Windows apps scrolled with a mouse
+don't bounce, and egui doesn't support it).
+
+## Writing
+
+- Plain words, short sentences, the same words as in the README.
+- Labels above text boxes. Every setting says in one line what it does.
+- **Errors say how to fix it:** "No microphone found. Plug one in, or choose another one in Settings."
+- A turned-off button says why when you hover over it.
+- "Learn more" only where a line isn't enough, and it opens the README section, not a website we
+  don't control.
+
+## The UX rules we check every window against
+
+- **Aesthetic-usability effect:** a polished window is trusted more, so the details matter.
+- **Proximity, common region, similarity, uniform connectedness, Prägnanz:** related settings
+  sit together in a card and look alike, so the groups are clear at a glance.
+- **Von Restorff effect:** one accent color, on the one thing that matters most.
+- **Serial position effect:** the most used things first and last. In the tray menu, **Save clip**
+  is first and **Quit Hermium** last.
+- **Progressive disclosure:** advanced settings show only when needed (Custom quality).
+- **Recognition over recall:** show the hotkey, the clip pictures and the screen names, so people
+  don't have to remember them.
+- **Tesler's law:** Hermium carries the hard parts (choosing the encoder, finding the game), not
+  the person.
+- **Default effect** and the **paradox of the active user:** most people never change a setting
+  or read the docs, so the defaults must be good and the hints must be on the page.
+- **Cognitive load** and **Occam's razor:** few choices per screen, the simplest design that
+  works.
+- **Pareto principle:** most of the polish goes to what people do most: save a clip, find it,
+  share it.
+- **Goal-gradient effect:** progress bars move steadily, so the end feels close.
+- **Parkinson's law:** short flows. Sharing a clip is one click.
+- **Peak-end rule:** "Clip saved" and "Ready to share" are the moments people remember, so they
+  should feel great.
+- **Zeigarnik effect:** used carefully or not at all. Reminding people of unfinished setup can
+  feel like nagging.
+
+## Order of work
+
+Small pull requests, one at a time, each checked with `check-ram.ps1`:
+
+1. **The style file:** colors by role (with stand-in colors until we pick ours), spacing, corners,
+   text sizes, motion times, and reading Windows' "Animation effects" setting. Used by every window,
+   without changing the layouts yet.
+2. **Settings:** section headers, cards and rows, switches, one row of buttons for clip length, the
+   **?** hints, and hold to confirm for the storage limit.
+3. **Quality choices** that show the size of a 30-second clip and how many hours fit.
+4. **My clips:** the card grid grouped by day, the progress bar for shrinking, the storage bar,
+   and keeping the scroll position.
+5. **Popups:** the new look and the checkmark, without motion.
+6. **Trim:** the sound wave on the timeline.
+7. After version 1: the main window with Clips and Settings, then the phase 10 library.
+8. Any time after that, one by one: effects from [Maybe later](#maybe-later), each measured.
+
+## Open decisions
+
+- **Colors:** which background, card and accent colors (issue #16). Not black with green.
+- **One main window or separate windows:** keep Settings, My clips and Trim as separate windows,
+  or join them into one main window after version 1.
+- **Font:** egui's built-in font, or another one with a licence that allows shipping it.
+- **Icons:** drawn by us in code, or an icon set whose licence allows it. Either way they must stay
+  clear at small sizes.

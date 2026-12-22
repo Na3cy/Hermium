@@ -1,7 +1,7 @@
 # How much RAM Hermium uses, next to Medal
 
 Hermium's main promise is low RAM use. This page has what we measured in a real game, on the
-same PC with the same settings, and how to measure it yourself.
+same PC with settings as close as we could get them, and how to measure it yourself.
 
 ## Results
 
@@ -78,4 +78,9 @@ settings window), use `.\scripts\check-ram.ps1` instead. It needs no game.
 Most of Hermium's memory is FFmpeg (49 of 53 MB at 1080p), and the whole app still uses less
 than a tenth of what Medal uses. Writing our own recorder to replace FFmpeg would save a part of
 those 50 MB at best, for a lot of work and risk. Our suggestion is to keep FFmpeg, and to look at
-smaller savings inside it after version 1 (like the 41 MB we saw with `-hw_encoding 1`).
+smaller savings inside it after version 1.
+
+One idea for PCs without an NVIDIA card: Windows' own H.264 encoder (`h264_mf`) can run on the
+graphics card instead of the processor with `-hw_encoding 1`. That used about 41 MB in an earlier
+test. Hermium doesn't use it today: its processor fallback sets `-hw_encoding 0`. It has nothing to
+do with NVIDIA's encoder.
