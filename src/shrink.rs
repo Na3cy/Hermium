@@ -198,20 +198,26 @@ fn run(args: &[String], encoder: Encoder) -> Result<(), ShrinkError> {
     }
 }
 
-/// How long a clip is. FFmpeg prints it when it opens a file, and then stops with an error
-/// because we don't tell it what to make. That error is expected.
+/// How long a clip is.
 pub fn length(clip: &Path) -> Result<Duration, ShrinkError> {
+    parse_length(&describe(clip)?).ok_or(ShrinkError::Length)
+}
+
+/// What FFmpeg says about a clip: its length and its tracks. FFmpeg prints it when it opens a
+/// file, and then stops with an error because we don't tell it what to make. That error is
+/// expected.
+pub fn describe(clip: &Path) -> Result<String, ShrinkError> {
     let output = ffmpeg::command()
         .args(["-nostdin", "-hide_banner", "-i"])
         .arg(clip)
         .stderr(Stdio::piped()) // we read it here, so it doesn't go to the log
         .output()
         .map_err(ShrinkError::Start)?;
-    parse_length(&String::from_utf8_lossy(&output.stderr)).ok_or(ShrinkError::Length)
+    Ok(String::from_utf8_lossy(&output.stderr).into_owned())
 }
 
 /// Finds the length in FFmpeg's text, which has a line like `Duration: 00:01:30.50, start: ...`.
-fn parse_length(text: &str) -> Option<Duration> {
+pub fn parse_length(text: &str) -> Option<Duration> {
     let time = text.split("Duration: ").nth(1)?.split(',').next()?;
     let mut parts = time.trim().split(':');
     let hours: u32 = parts.next()?.parse().ok()?;

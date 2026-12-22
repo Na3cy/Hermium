@@ -5,6 +5,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+/// The first word of the name of a clip that is not from a game.
+pub const NO_GAME: &str = "Clip";
+
 /// A video in the clips folder. If the file changes, it counts as a different clip, so the clip
 /// list knows that it needs a new picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,7 +127,7 @@ fn over_limit(clips: &[Clip], limit: u64) -> Vec<&Clip> {
     let mut total = 0;
     clips
         .iter()
-        .filter(|clip| has_our_name(&clip.path))
+        .filter(|clip| has_our_name(clip))
         .enumerate()
         .filter_map(|(place, clip)| {
             total += clip.size;
@@ -133,16 +136,38 @@ fn over_limit(clips: &[Clip], limit: u64) -> Vec<&Clip> {
         .collect()
 }
 
-/// Whether Hermium made up this name, like `clip-123`, `clip-123-2` or `clip-123-trimmed-small`.
-fn has_our_name(clip: &Path) -> bool {
-    let name = name(clip);
-    let Some(rest) = name.strip_prefix("clip-") else {
+/// Whether Hermium made up the name of this clip, like `VALORANT 2026-12-22 14-20-55`, with
+/// `-2`, `-trimmed` or `-small` after it. The first word must be the clip's game folder, or `Clip`
+/// outside a game folder. Names from older versions, like `clip-123`, count too.
+fn has_our_name(clip: &Clip) -> bool {
+    let name = name(&clip.path);
+    let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let endings_are_ours = |endings: &str| {
+        endings
+            .split('-')
+            .all(|part| number(part) || part == "trimmed" || part == "small")
+    };
+    // Older versions: `clip-123`, `clip-123-2`, `clip-123-trimmed-small`.
+    if let Some(rest) = name.strip_prefix("clip-") {
+        return endings_are_ours(rest);
+    }
+    let first_word = clip.game.as_deref().unwrap_or(NO_GAME);
+    let Some(rest) = name
+        .strip_prefix(first_word)
+        .and_then(|rest| rest.strip_prefix(' '))
+    else {
         return false;
     };
-    let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-    let mut parts = rest.split('-');
-    parts.next().is_some_and(number)
-        && parts.all(|part| number(part) || part == "trimmed" || part == "small")
+    // The time is always as long as `2026-12-22 14-20-55`.
+    let Some((time, endings)) = rest.split_at_checked(19) else {
+        return false;
+    };
+    let time_is_ours = time.bytes().enumerate().all(|(place, b)| match place {
+        4 | 7 | 13 | 16 => b == b'-',
+        10 => b == b' ',
+        _ => b.is_ascii_digit(),
+    });
+    time_is_ours && (endings.is_empty() || endings.strip_prefix('-').is_some_and(endings_are_ours))
 }
 
 /// The name of a clip, without its folder and without `.mp4`.
@@ -212,13 +237,22 @@ mod tests {
         assert_eq!(newest(&folder), None);
     }
 
-    /// A clip of 10 bytes with this name.
+    /// A clip of 10 bytes with this name, not in a game folder.
     fn clip(name: &str) -> Clip {
         Clip {
             path: PathBuf::from(format!("C:\\Clips\\{name}.mp4")),
             size: 10,
             saved: SystemTime::UNIX_EPOCH,
             game: None,
+        }
+    }
+
+    /// The same, in the folder of VALORANT.
+    fn valorant_clip(name: &str) -> Clip {
+        Clip {
+            path: PathBuf::from(format!("C:\\Clips\\VALORANT\\{name}.mp4")),
+            game: Some("VALORANT".to_string()),
+            ..clip(name)
         }
     }
 
@@ -301,8 +335,8 @@ mod tests {
         std::fs::create_dir(&game).unwrap();
         let files = [
             game.join("my ace.mp4"), // older than all others, but renamed
-            game.join("clip-1.mp4"),
-            game.join("clip-2.mp4"),
+            game.join("clip-1.mp4"), // from an older version
+            game.join("VALORANT 2026-12-22 14-20-55.mp4"),
             folder.join("clip-3.mp4"),
             folder.join("screenshot-1.png"),
         ];
@@ -322,8 +356,15 @@ mod tests {
 
     #[test]
     fn knows_which_names_hermium_made() {
-        for ours in ["clip-12", "clip-12-2", "clip-12-trimmed-3-small"] {
-            assert!(has_our_name(&clip(ours).path), "{ours}");
+        for ours in [
+            "clip-12",
+            "clip-12-2",
+            "clip-12-trimmed-3-small",
+            "Clip 2026-12-22 14-20-55",
+            "Clip 2026-12-22 14-20-55-2",
+            "Clip 2026-12-22 14-20-55-trimmed-small",
+        ] {
+            assert!(has_our_name(&clip(ours)), "{ours}");
         }
         for other in [
             "clip",
@@ -333,9 +374,27 @@ mod tests {
             "clip-12 ",
             "clip--1",
             "Movie",
+            "Clip",
+            "Clip ",
+            "Clip 2026-12-22",
+            "Clip 2026-12-22 14:20:55",
+            "Clip 2026-12-22 14-20-55 ace",
+            "Clip 2026-12-22 14-20-55-",
+            "Clip 2026-12-22 14-20-55-ace",
+            "Clip 2026-12-22 14-20-5x",
+            "ace 2026-12-22 14-20-55",
+            "VALORANT 2026-12-22 14-20-55", // only in the folder of VALORANT
         ] {
-            assert!(!has_our_name(&clip(other).path), "{other}");
+            assert!(!has_our_name(&clip(other)), "{other}");
         }
+        assert!(has_our_name(&valorant_clip(
+            "VALORANT 2026-12-22 14-20-55-small"
+        )));
+        assert!(has_our_name(&valorant_clip("clip-12")));
+        assert!(!has_our_name(&valorant_clip("Clip 2026-12-22 14-20-55")));
+        assert!(!has_our_name(&valorant_clip(
+            "my VALORANT 2026-12-22 14-20-55"
+        )));
     }
 
     #[test]

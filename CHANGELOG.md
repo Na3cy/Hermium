@@ -28,11 +28,20 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - **Open last clip** in the tray menu plays the newest clip in your normal video player.
 - `scripts/measure-ram.ps1` measures how much RAM Hermium, or another clipping app like Medal, uses while
   you play. [docs/ram.md](docs/ram.md) has the results: in Valorant Hermium used 53 MB at 1080p, Medal 959 MB.
+- Leave a sound out when you trim: a checkbox for each sound in the clip, like **PC sound** and **Microphone**,
+  for example to share a clip without your voice.
 - Hermium works without an NVIDIA graphics card. Your processor then makes the video, in H.264 and at most
   720p at 60 fps or 1080p at 30 fps. The popup at the start of a recording says so. Shrinking clips works
   too. An NVIDIA card that can't make the chosen `codec` now records in H.264 instead of stopping.
 - Choose the shape of clips with `aspect_ratio`, or **Shape** in the settings window: `16:9` or `4:3` cut the
   same amount off both sides of the screen.
+
+### Changed
+
+- Clips and screenshots are named with the game and the time on your clock, like
+  `VALORANT 2026-12-22 14-20-55.mp4`, `Clip 2026-12-22 14-20-55.mp4` without a game, and
+  `Screenshot 2026-12-22 14-20-55.png`. Before, they were named with a number, like `clip-1797945749.mp4`.
+  The storage limit still deletes only clips with a name from Hermium, old or new.
 
 ### Fixed
 
@@ -43,6 +52,9 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   an ultrawide screen. Before, it always said 720p or 1080p.
 - Clips have the shape of your screen. Before, a screen that isn't 16:9, like an ultrawide one, gave clips
   with a black bar at the bottom or the right.
+- Hermium keeps running when another program already uses its clip hotkey, like Alt+F9 with NVIDIA's overlay.
+  It warns, and Save clip in the tray menu still works. Before, it stopped and was gone from the tray. Starting
+  Hermium a second time still says it is already running.
 - H.264 clips are at most 4096 pixels wide, with the same shape, because NVIDIA can't make wider ones. Before,
   a very wide screen, like a 5120 x 1440 one, could not record in H.264 at its own size.
 - Starting a recording or shrinking a clip no longer goes over the memory limit for a moment.

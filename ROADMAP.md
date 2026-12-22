@@ -93,7 +93,8 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 - [x] Extra clip hotkeys, each with its own length (15 seconds to 5 minutes, or custom)
 - [ ] Tap or hold: one key does two lengths
 - [ ] Mouse side buttons and controller buttons as hotkeys
-- [ ] File naming template (game, date, time)
+- [x] Clip names with the game, date and time
+- [ ] Your own file name template
 
 ### Phase 8: More sound options (medium)
 
@@ -125,7 +126,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 ### Phase 11: Editor extras (medium to hard)
 
 - [ ] Timeline with bookmark markers
-- [ ] Mute single audio tracks
+- [x] Mute single audio tracks
 - [ ] Crop for vertical video
 - [ ] Slow motion
 
