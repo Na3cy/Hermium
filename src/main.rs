@@ -16,6 +16,7 @@ mod ffmpeg; // the code in ffmpeg.rs
 mod folder_picker; // the code in folder_picker.rs
 mod games; // the code in games.rs
 mod hotkey; // the code in hotkey.rs
+mod instance; // the code in instance.rs
 mod job; // the code in job.rs
 mod log; // the code in log.rs
 mod memory; // the code in memory.rs
@@ -116,6 +117,10 @@ const HALF_WRITTEN: Duration = Duration::from_millis(300);
 
 /// Does the real work. Any error is returned as a message for `main` to print.
 fn run() -> Result<(), String> {
+    // Only one Hermium records at a time. Checked first, before we touch its recording.
+    if !instance::first() {
+        return Err("Hermium is already running: look for its icon next to the clock.".to_string());
+    }
     // 1. Read the settings (or create settings.json the first time).
     log::say(&format!(
         "Settings file: {}",
@@ -132,14 +137,9 @@ fn run() -> Result<(), String> {
     if let Err(error) = startup::sync(settings.start_with_windows) {
         log::problem(&error.to_string());
     }
-    // Claim the hotkeys first. If another Hermium is already running, this fails
-    // before we touch its recording.
-    claim(SAVE_CLIP, &settings.hotkey).map_err(|error| {
-        format!(
-            "Hermium may already be running: look for its icon next to the clock.\n\n\
-             If it isn't there: {error}.\n\n{settings_file}"
-        )
-    })?;
+    // If another program has the clip hotkey, keep going and say so once the popups work, so
+    // it can be changed in the settings window. Save clip in the tray menu still works.
+    let clip_key = claim(SAVE_CLIP, &settings.hotkey);
     create_folder(&settings.output_folder)?;
 
     // The popups and the tray icon are a bonus: without them, the hotkeys still work. The
@@ -178,12 +178,17 @@ fn run() -> Result<(), String> {
         trim_window: None,
         shrinking: None,
     };
+    match clip_key {
+        Ok(()) => log::say(&format!(
+            "Press {} to save the last {} seconds. Press Ctrl+C to quit.",
+            app.settings.hotkey, app.settings.clip_seconds
+        )),
+        Err(error) => app.warn(&format!(
+            "The clip hotkey doesn't work: {error} in Settings. Until then, Save clip in the tray menu still works"
+        )),
+    }
     app.claim_screenshot_key();
     app.claim_extra_keys();
-    log::say(&format!(
-        "Press {} to save the last {} seconds. Press Ctrl+C to quit.",
-        app.settings.hotkey, app.settings.clip_seconds
-    ));
     log::say(&format!(
         "(A clip can only hold what was recorded since the recording started, so the full {} seconds are ready after {} seconds.)",
         app.settings.clip_seconds, app.settings.clip_seconds

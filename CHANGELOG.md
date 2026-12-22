@@ -42,6 +42,9 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   an ultrawide screen. Before, it always said 720p or 1080p.
 - Clips have the shape of your screen. Before, a screen that isn't 16:9, like an ultrawide one, gave clips
   with a black bar at the bottom or the right.
+- Hermium keeps running when another program already uses its clip hotkey, like Alt+F9 with NVIDIA's overlay.
+  It warns, and Save clip in the tray menu still works. Before, it stopped and was gone from the tray. Starting
+  Hermium a second time still says it is already running.
 - H.264 clips are at most 4096 pixels wide, with the same shape, because NVIDIA can't make wider ones. Before,
   a very wide screen, like a 5120 x 1440 one, could not record in H.264 at its own size.
 - Starting a recording or shrinking a clip no longer goes over the memory limit for a moment.
