@@ -9,6 +9,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Extra clip hotkeys, each with its own length, for example Alt+F6 for the last 15 seconds: **Add a clip hotkey**
+  in the settings window, or `extra_hotkeys`.
 - Turn off the ding that plays in fullscreen games when a clip or screenshot is saved: a checkbox in the settings
   window, or `clip_sound`.
 - Choose a connected screen by name and resolution in Settings.

@@ -6,7 +6,7 @@
 
 use crate::folder_picker::{self, Choice};
 use crate::settings::{
-    AspectRatio, Codec, FrameRateMode, MAX_VOLUME, QualityPreset, Resolution, Settings,
+    AspectRatio, Codec, ExtraHotkey, FrameRateMode, MAX_VOLUME, QualityPreset, Resolution, Settings,
 };
 use crate::{log, screens, shell, sound, window};
 use eframe::egui::{
@@ -23,7 +23,7 @@ pub fn run() -> Result<(), String> {
     let mut window = SettingsWindow::load();
     window.microphones = sound::microphones();
     window.screens = screens::labels();
-    window::run("Hermium settings", [500.0, 735.0], move |ui| {
+    window::run("Hermium settings", [500.0, 765.0], move |ui| {
         window.show(ui);
     })
 }
@@ -180,6 +180,35 @@ impl SettingsWindow {
             ui.text_edit_singleline(&mut settings.screenshot_hotkey)
                 .labelled_by(name)
                 .on_hover_text("Leave empty to turn screenshots off");
+            ui.end_row();
+
+            // One row per extra clip hotkey, each with its own length.
+            let mut remove = None;
+            for (at, extra) in settings.extra_hotkeys.iter_mut().enumerate() {
+                let name = ui.label("Extra clip hotkey").id;
+                ui.horizontal(|ui| {
+                    // Smaller than the others, so the Remove button fits next to it.
+                    ui.add(TextEdit::singleline(&mut extra.hotkey).desired_width(180.0))
+                        .labelled_by(name)
+                        .on_hover_text("For example Alt+F6. NVIDIA's overlay uses Alt+F9 and Alt+F10");
+                    let seconds = DragValue::new(&mut extra.seconds);
+                    ui.add(seconds.range(1..=3600).suffix(" seconds"));
+                    if ui.button("Remove").clicked() {
+                        remove = Some(at);
+                    }
+                });
+                ui.end_row();
+            }
+            if let Some(at) = remove {
+                settings.extra_hotkeys.remove(at);
+            }
+            ui.label("");
+            if ui.button("Add a clip hotkey").clicked() {
+                settings.extra_hotkeys.push(ExtraHotkey {
+                    hotkey: String::new(),
+                    seconds: 15,
+                });
+            }
             ui.end_row();
 
             let name = ui.label("Save clips in").id;
