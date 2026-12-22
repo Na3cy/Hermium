@@ -24,6 +24,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   It stays on your PC, and your Windows user folder is left out. **Open log folder** in the settings window
   shows it.
 - **Reset settings** button in the settings window.
+- Find a clip in **My clips...**: a search box for its name or game, and a list to show one game only.
 - **Open last clip** in the tray menu plays the newest clip in your normal video player.
 - `scripts/measure-ram.ps1` measures how much RAM Hermium, or another clipping app like Medal, uses while
   you play. [docs/ram.md](docs/ram.md) has the results: in Valorant Hermium used 53 MB at 1080p, Medal 959 MB.

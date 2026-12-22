@@ -2,7 +2,7 @@
 //!
 //! It runs as its own program (`hermium.exe --clips`), see `window.rs`.
 
-use crate::clips::{self, Clip};
+use crate::clips::{self, Clip, Filter};
 use crate::settings::Settings;
 use crate::shrink::{self, Shrunk};
 use crate::trim::{self, Picture};
@@ -10,8 +10,8 @@ use crate::trim_window::TrimWindow;
 use crate::window::{self, Work};
 use crate::{file_name, shell};
 use eframe::egui::{
-    Button, CentralPanel, Context, Image, Key, Label, Panel, RichText, ScrollArea, TextEdit,
-    TextureHandle, Ui, Vec2,
+    Button, CentralPanel, ComboBox, Context, Image, Key, Label, Panel, RichText, ScrollArea,
+    TextEdit, TextureHandle, Ui, Vec2,
 };
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,9 @@ const PICTURE: Vec2 = Vec2::new(160.0, 90.0);
 const PICTURE_AT: f64 = 1.0;
 /// How often to look for new clips.
 const LOOK_AGAIN: Duration = Duration::from_secs(2);
+
+/// The choice that shows the clips of every game.
+const ALL_GAMES: &str = "All games";
 
 /// Opens the window and waits until it is closed.
 pub fn run() -> Result<(), String> {
@@ -45,6 +48,8 @@ struct ClipsWindow {
     settings: Settings,
     /// The newest first.
     clips: Vec<Clip>,
+    /// Which of them to show.
+    filter: Filter,
     /// When we last looked for clips.
     looked: Option<Instant>,
     /// The pictures of the clips you can see. `None` if a clip has no picture.
@@ -75,6 +80,7 @@ impl ClipsWindow {
         ClipsWindow {
             settings,
             clips: Vec::new(),
+            filter: Filter::default(),
             looked: None,
             pictures: Vec::new(),
             loading: None,
@@ -103,18 +109,28 @@ impl ClipsWindow {
             self.looked = Some(Instant::now());
         }
         Panel::bottom("message").show(ui, |ui| ui.label(&self.message));
+        Panel::top("filter").show(ui, |ui| self.show_filter(ui));
         let mut visible = Vec::new();
         CentralPanel::default().show(ui, |ui| {
+            let matching = self.clips.iter().filter(|clip| self.filter.shows(clip));
+            let count = matching.count();
             if self.clips.is_empty() {
                 let key = &self.settings.hotkey;
                 ui.label(format!(
                     "No clips yet. Press {key} during a game to save one."
                 ));
+            } else if count == 0 {
+                ui.label("No clips match your search.");
             }
             // Draws only the rows you can see, so hundreds of clips are no problem.
             let list = ScrollArea::vertical().auto_shrink(false);
-            list.show_rows(ui, PICTURE.y, self.clips.len(), |ui, rows| {
-                visible = self.clips.get(rows).unwrap_or_default().to_vec();
+            list.show_rows(ui, PICTURE.y, count, |ui, rows| {
+                let matching = self.clips.iter().filter(|clip| self.filter.shows(clip));
+                visible = matching
+                    .skip(rows.start)
+                    .take(rows.len())
+                    .cloned()
+                    .collect();
                 for clip in &visible {
                     ui.push_id(&clip.path, |ui| self.show_clip(ui, clip));
                 }
@@ -124,6 +140,25 @@ impl ClipsWindow {
         self.pictures.retain(|(clip, _)| visible.contains(clip));
         self.start_next(ui.ctx(), &visible);
         ui.ctx().request_repaint_after(LOOK_AGAIN);
+    }
+
+    /// Draws the search box and the list of games at the top.
+    fn show_filter(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            let search = TextEdit::singleline(&mut self.filter.search);
+            ui.add(search.hint_text("Search").desired_width(220.0));
+            let game = &mut self.filter.game;
+            ComboBox::from_id_salt("game")
+                .width(180.0)
+                .selected_text(game.as_deref().unwrap_or(ALL_GAMES))
+                .truncate()
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(game, None, ALL_GAMES);
+                    for name in clips::games(&self.clips) {
+                        ui.selectable_value(game, Some(name.clone()), name);
+                    }
+                });
+        });
     }
 
     /// Draws one clip: its picture, its name and its buttons.
