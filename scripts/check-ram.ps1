@@ -208,7 +208,12 @@ public static class HermiumMeter {
 
 # A tiny square that keeps changing color, in the corner of every screen. Windows only sends new
 # pictures when something on the screen changes, so on a still screen nothing would be recorded.
-Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @"
+$forms = @("System.Windows.Forms", "System.Drawing")
+if ($PSVersionTable.PSVersion.Major -ge 6) {
+    # PowerShell 7 keeps some of their parts in separate files.
+    $forms += "System.Windows.Forms.Primitives", "System.Drawing.Primitives", "System.ComponentModel.Primitives", "System.Threading.Thread"
+}
+Add-Type -ReferencedAssemblies $forms -TypeDefinition @"
 using System;
 using System.Drawing;
 using System.Threading;
@@ -217,15 +222,15 @@ using System.Windows.Forms;
 public class MovingSquare : Form {
     int color;
 
-    // Never takes the focus away from what you are doing, and has no button in the taskbar.
+    // Never takes the focus away from what you are doing, has no button in the taskbar, and stays
+    // on top (0x8). In PowerShell 7, "TopMost = true" does nothing for a window like this.
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override CreateParams CreateParams {
-        get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80; return p; }
+        get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80 | 0x8; return p; }
     }
 
     MovingSquare(Point corner) {
         FormBorderStyle = FormBorderStyle.None;
-        TopMost = true;
         StartPosition = FormStartPosition.Manual;
         Location = corner;
         Size = new Size(24, 24);
