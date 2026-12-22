@@ -81,7 +81,7 @@ Did you try one of these? Please tell us in the [beta test](https://github.com/N
 To check the download, compare its SHA-256 with `SHA256SUMS.txt` on the release page:
 
 ```powershell
-Get-FileHash .\hermium-0.1.0-beta.2-setup.exe
+Get-FileHash .\hermium-0.1.0-beta.3-setup.exe
 ```
 
 Uninstalling (Windows Settings, Apps) removes Hermium but never your clips.

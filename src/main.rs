@@ -11,6 +11,7 @@
 
 mod clips; // the code in clips.rs
 mod clips_window; // the code in clips_window.rs
+mod close; // the code in close.rs
 mod encoder; // the code in encoder.rs
 mod ffmpeg; // the code in ffmpeg.rs
 mod folder_picker; // the code in folder_picker.rs
@@ -261,6 +262,12 @@ impl App {
                 if let Some(tray) = &self.tray {
                     tray.remove();
                 }
+                let windows = [
+                    &mut self.clips_window,
+                    &mut self.settings_window,
+                    &mut self.trim_window,
+                ];
+                windows.into_iter().flatten().for_each(close::ask);
                 log::say("Hermium quit.");
                 std::process::exit(0);
             }
