@@ -284,7 +284,7 @@ impl App {
     /// Returns the new file, and what to tell the person about it.
     fn take_screenshot(&self) -> Result<(PathBuf, String), String> {
         let folder = &self.settings.output_folder;
-        let output = replay::unique_path(folder, "screenshot", "png", seconds_since_1970());
+        let output = replay::unique_path(folder, "Screenshot", &log::now_for_file_name(), "png");
         screenshot::take(&self.settings, &output).map_err(|e| e.to_string())?;
         Ok((output, "Screenshot saved".to_string()))
     }
@@ -298,7 +298,8 @@ impl App {
         };
         let folder = self.settings.output_folder.join(&recording.game_folder);
         create_folder(&folder)?;
-        let output = replay::unique_path(&folder, "clip", "mp4", seconds_since_1970());
+        let now = log::now_for_file_name();
+        let output = replay::unique_path(&folder, first_word(&recording.game_folder), &now, "mp4");
         recording.update_start(&self.buffer);
         let (sounds, start) = (&recording.sounds, recording.start);
         // Use the settings the buffer was recorded with. The current ones may be newer. Only the
@@ -810,11 +811,13 @@ fn settings_changed_at() -> Option<SystemTime> {
         .ok()
 }
 
-/// The current time as seconds since 1 January 1970, the usual way computers count time.
-fn seconds_since_1970() -> u64 {
-    SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+/// The first word of a clip's name: its game, or `Clip` when no game was found.
+fn first_word(game_folder: &str) -> &str {
+    if game_folder.is_empty() {
+        clips::NO_GAME
+    } else {
+        game_folder
+    }
 }
 
 #[cfg(test)]
