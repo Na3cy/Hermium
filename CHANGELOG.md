@@ -33,6 +33,9 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Hermium keeps running when another program already uses its clip hotkey, like Alt+F9 with NVIDIA's overlay.
+  It warns, and Save clip in the tray menu still works. Before, it stopped and was gone from the tray. Starting
+  Hermium a second time still says it is already running.
 - Without an NVIDIA card, the "recording started" popup says the size the clips really have, like 1480 x 620 on
   an ultrawide screen. Before, it always said 720p or 1080p.
 - Clips have the shape of your screen. Before, a screen that isn't 16:9, like an ultrawide one, gave clips
