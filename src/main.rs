@@ -164,6 +164,7 @@ fn run() -> Result<(), String> {
             // Without the recording there is nothing to save, so if it fails, stop Hermium too.
             let error = record(settings.clone(), &new_settings, &buffer, &recorded);
             log::problem(&error);
+            tray::show_status(&Status::Stopped.text(settings.clip_seconds));
             popup(&settings, "Hermium stopped recording", Ding::Never); // easier to notice during a game
             message_box::show_error(&error);
             tray::send_to_main(QUIT); // also takes the tray icon away
