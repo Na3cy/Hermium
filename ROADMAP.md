@@ -115,7 +115,8 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 
 ### Phase 10: Clip library and storage (medium)
 
-- [ ] Full library with thumbnails, built on **My clips...** from version 1: also show screenshots, filter by game, search
+- [ ] Full library with thumbnails, built on **My clips...** from version 1: also show screenshots
+- [x] Search and a game filter in **My clips...**
 - [ ] Clip title and game name saved with each clip
 - [ ] Favorites and a trash folder
 - [x] Storage limit that deletes the oldest clips (renamed clips always stay)

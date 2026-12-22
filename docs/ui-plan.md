@@ -87,7 +87,7 @@ see [Open decisions](#open-decisions).
 
 - A grid of cards: the picture, the length in a corner, the name, the game, the size and when it
   was saved. Grouped by day: Today, Yesterday, then dates.
-- Filter by game and search come with the phase 10 library.
+- The search box and the list of games at the top stay.
 - A storage bar at the bottom: how much the clips take, and the limit if there is one.
 - Each card: **Play** as the main button, then Trim, Shrink for Discord, Rename. **Delete** is red
   and apart from the others.

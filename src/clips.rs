@@ -1,6 +1,7 @@
 //! The clips on your PC: finding them in the clips folder, and giving them another name.
 
 use crate::log;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -25,6 +26,34 @@ pub enum RenameError {
     Taken,
     #[error("{0}")]
     Windows(#[from] std::io::Error),
+}
+
+/// Which clips to show. The usual one shows them all.
+#[derive(Debug, Default)]
+pub struct Filter {
+    /// Every word in here must be in the name or the game of a clip.
+    pub search: String,
+    /// Only clips of this game, or `None` for all games.
+    pub game: Option<String>,
+}
+
+impl Filter {
+    /// Whether `clip` is one to show. Capital letters don't matter.
+    pub fn shows(&self, clip: &Clip) -> bool {
+        if self.game.is_some() && self.game != clip.game {
+            return false;
+        }
+        let game = clip.game.as_deref().unwrap_or_default();
+        let text = format!("{} {game}", name(&clip.path)).to_lowercase();
+        let search = self.search.to_lowercase();
+        search.split_whitespace().all(|word| text.contains(word))
+    }
+}
+
+/// The games that `clips` are from, each one once, in the order of the alphabet.
+pub fn games(clips: &[Clip]) -> Vec<String> {
+    let games: BTreeSet<&String> = clips.iter().filter_map(|clip| clip.game.as_ref()).collect();
+    games.into_iter().cloned().collect()
 }
 
 /// All videos in the clips folder and in the folders of the games, the newest first.
@@ -184,6 +213,37 @@ mod tests {
             saved: SystemTime::UNIX_EPOCH,
             game: None,
         }
+    }
+
+    #[test]
+    fn a_filter_shows_the_right_clips() {
+        let of_game = |name: &str, game: &str| Clip {
+            game: Some(game.to_string()),
+            ..clip(name)
+        };
+        let clips = [
+            of_game("Triple Ace", "VALORANT"),
+            of_game("clip-2", "VALORANT"),
+            of_game("ace", "Rocket League"),
+            clip("desktop"),
+        ];
+        let shown = |search: &str, game: Option<&str>| -> Vec<String> {
+            let filter = Filter {
+                search: search.to_string(),
+                game: game.map(String::from),
+            };
+            let clips = clips.iter().filter(|clip| filter.shows(clip));
+            clips.map(|clip| name(&clip.path)).collect()
+        };
+        assert_eq!(shown("", None).len(), 4);
+        assert_eq!(shown("  ", None).len(), 4); // only spaces is the same as nothing
+        assert_eq!(shown("ACE", None), ["Triple Ace", "ace"]);
+        assert_eq!(shown("valorant", None), ["Triple Ace", "clip-2"]);
+        assert_eq!(shown("ace valo", None), ["Triple Ace"]); // both words, in any order
+        assert_eq!(shown("", Some("VALORANT")), ["Triple Ace", "clip-2"]);
+        assert_eq!(shown("ace", Some("Rocket League")), ["ace"]);
+        assert_eq!(shown("desktop", Some("VALORANT")), [""; 0]);
+        assert_eq!(games(&clips), ["Rocket League", "VALORANT"]);
     }
 
     #[test]
