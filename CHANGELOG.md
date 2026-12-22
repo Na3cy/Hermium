@@ -31,6 +31,13 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Choose the shape of clips with `aspect_ratio`, or **Shape** in the settings window: `16:9` or `4:3` cut the
   same amount off both sides of the screen.
 
+### Changed
+
+- Clips and screenshots are named with the game and the time on your clock, like
+  `VALORANT 2026-12-22 14-20-55.mp4`, `Clip 2026-12-22 14-20-55.mp4` without a game, and
+  `Screenshot 2026-12-22 14-20-55.png`. Before, they were named with a number, like `clip-1797945749.mp4`.
+  The storage limit still deletes only clips with a name from Hermium, old or new.
+
 ### Fixed
 
 - Without an NVIDIA card, the "recording started" popup says the size the clips really have, like 1480 x 620 on

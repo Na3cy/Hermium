@@ -92,11 +92,22 @@ fn hide(text: &str, home: &str) -> String {
 
 /// The time on your clock, like `2026-12-20 17:05:09`.
 fn now() -> String {
+    clock(':')
+}
+
+/// The time on your clock for a file name, like `2026-12-20 17-05-09`. Windows doesn't allow `:`
+/// in file names.
+pub fn now_for_file_name() -> String {
+    clock('-')
+}
+
+/// The time on your clock, with `between` between the hours, minutes and seconds.
+fn clock(between: char) -> String {
     let mut time = SYSTEMTIME::default();
     // SAFETY: Windows only fills in `time`, which lives until the call returns.
     unsafe { GetLocalTime(&raw mut time) };
     format!(
-        "{}-{:02}-{:02} {:02}:{:02}:{:02}",
+        "{}-{:02}-{:02} {:02}{between}{:02}{between}{:02}",
         time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond
     )
 }
@@ -104,6 +115,16 @@ fn now() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_time_for_a_file_name_has_no_colons() {
+        let time = now_for_file_name();
+        assert_eq!(time.len(), "2026-12-20 17-05-09".len());
+        assert!(
+            time.chars()
+                .all(|c| c.is_ascii_digit() || c == '-' || c == ' ')
+        );
+    }
 
     #[test]
     fn your_user_name_is_not_in_the_log() {
