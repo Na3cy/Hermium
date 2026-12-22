@@ -138,7 +138,8 @@ fn over_limit(clips: &[Clip], limit: u64) -> Vec<&Clip> {
 
 /// Whether Hermium made up the name of this clip, like `VALORANT 2026-12-22 14-20-55`, with
 /// `-2`, `-trimmed` or `-small` after it. The first word must be the clip's game folder, or `Clip`
-/// outside a game folder. Names from older versions, like `clip-123`, count too.
+/// outside a game folder. Capital letters don't matter, just like in Windows. Names from older
+/// versions, like `clip-123`, count too.
 fn has_our_name(clip: &Clip) -> bool {
     let name = name(&clip.path);
     let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
@@ -153,8 +154,9 @@ fn has_our_name(clip: &Clip) -> bool {
     }
     let first_word = clip.game.as_deref().unwrap_or(NO_GAME);
     let Some(rest) = name
-        .strip_prefix(first_word)
-        .and_then(|rest| rest.strip_prefix(' '))
+        .split_at_checked(first_word.len())
+        .filter(|(word, _)| word.eq_ignore_ascii_case(first_word))
+        .and_then(|(_, rest)| rest.strip_prefix(' '))
     else {
         return false;
     };
@@ -390,6 +392,8 @@ mod tests {
         assert!(has_our_name(&valorant_clip(
             "VALORANT 2026-12-22 14-20-55-small"
         )));
+        // The folder was already there, with other capital letters.
+        assert!(has_our_name(&valorant_clip("Valorant 2026-12-22 14-20-55")));
         assert!(has_our_name(&valorant_clip("clip-12")));
         assert!(!has_our_name(&valorant_clip("Clip 2026-12-22 14-20-55")));
         assert!(!has_our_name(&valorant_clip(

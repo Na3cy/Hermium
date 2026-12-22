@@ -490,7 +490,9 @@ impl App {
 
     fn warn(&self, text: &str) {
         log::problem(&format!("warning: {text}"));
-        popup(&self.settings, text, Ding::Never);
+        if self.settings.show_popups {
+            popup_window::warn(self.settings.monitor, text);
+        }
     }
 }
 

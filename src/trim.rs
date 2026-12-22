@@ -73,6 +73,9 @@ pub struct Sound {
     pub keep: bool,
 }
 
+/// What FFmpeg calls a sound track without a name, like the one in clips from beta 2.
+const NO_NAME: &str = "SoundHandler";
+
 /// The sounds in a clip, from what FFmpeg says about it (see `shrink::describe`). The track with
 /// everything together isn't one of them.
 pub fn sounds(about: &str) -> Vec<Sound> {
@@ -83,9 +86,13 @@ pub fn sounds(about: &str) -> Vec<Sound> {
         .map(|(track, text)| {
             let mut lines = text.lines().filter_map(|line| line.split_once(':'));
             let name = lines.find(|(what, _)| what.trim() == "handler_name");
+            let name = name.map(|(_, name)| name.trim());
             Sound {
                 track,
-                name: name.map_or("Sound", |(_, name)| name.trim()).to_string(),
+                name: name
+                    .filter(|&n| n != NO_NAME)
+                    .unwrap_or("Sound")
+                    .to_string(),
                 keep: true,
             }
         })
@@ -202,6 +209,8 @@ At least one output file must be specified";
         assert_eq!(found, [(1, "PC sound"), (2, "Microphone")]);
         let no_name = "Stream #0:1: Audio: aac\nAt least one output file must be specified";
         assert_eq!(sounds(no_name)[0].name, "Sound");
+        let beta_2 = "Stream #0:1: Audio: aac\n    Metadata:\n      handler_name    : SoundHandler";
+        assert_eq!(sounds(beta_2)[0].name, "Sound");
         assert_eq!(sounds("Stream #0:0: Video: h264"), []);
     }
 
