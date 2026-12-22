@@ -125,6 +125,7 @@ something about the video, the recording starts again, so the last seconds befor
 | --------------- | ------------------ | ---------------------------------------------------- |
 | `clip_seconds`  | `30`               | How many seconds a saved clip contains (1 to 3600)   |
 | `hotkey`        | `Alt+F8`           | Shortcut that saves a clip, like `Ctrl+Shift+S` or `F9` |
+| `hold_seconds`  | `0`                | Holding the clip hotkey for half a second saves this many seconds instead, for example `120` (up to 3600). Tapping it still saves `clip_seconds`. `0` turns this off. Like a long extra hotkey, it takes disk space, not RAM. Also in the settings window |
 | `screenshot_hotkey` | `Alt+F7`       | Shortcut that saves a PNG screenshot; `""` turns it off |
 | `extra_hotkeys` | `[]`               | More clip hotkeys, each with its own length, for example `[{ "hotkey": "Alt+F6", "seconds": 15 }]`. Hermium keeps enough recording for the longest one. That takes disk space, not RAM: an hour (`3600`) at Standard quality is about 5 GB. Avoid keys other apps already use, like Alt+F9 and Alt+F10 (NVIDIA's overlay). Also in the settings window |
 | `game_detection` | `true`            | Record only while a listed game is running; `false` records all the time |

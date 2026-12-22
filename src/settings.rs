@@ -22,6 +22,9 @@ pub struct Settings {
     pub clip_seconds: u32,
     /// The keyboard shortcut that saves a clip, for example "Alt+F8" or "Ctrl+Shift+S".
     pub hotkey: String,
+    /// How many seconds a clip contains if you hold the hotkey for half a second instead of
+    /// tapping it. 0 turns this off, so the hotkey always saves `clip_seconds`.
+    pub hold_seconds: u32,
     /// The shortcut that saves a screenshot (a PNG picture), for example "Alt+F7".
     /// Leave it empty ("") to turn screenshots off.
     pub screenshot_hotkey: String,
@@ -229,6 +232,7 @@ impl Default for Settings {
         Settings {
             clip_seconds: 30,
             hotkey: "Alt+F8".to_string(),
+            hold_seconds: 0,
             screenshot_hotkey: "Alt+F7".to_string(),
             extra_hotkeys: Vec::new(),
             game_detection: true,
@@ -349,13 +353,14 @@ impl Settings {
     /// The longest clip any hotkey saves, so the recording keeps at least that much.
     pub fn longest_clip(&self) -> u32 {
         let extras = self.extra_hotkeys.iter().map(|extra| extra.seconds);
-        extras.fold(self.clip_seconds, u32::max)
+        extras.fold(self.clip_seconds.max(self.hold_seconds), u32::max)
     }
 
     /// Catches numbers that make no sense, with a friendly message.
     fn check(&self) -> Result<(), SettingsError> {
         let ranges = [
             ("clip_seconds", self.clip_seconds, 1, 3600),
+            ("hold_seconds", self.hold_seconds, 0, 3600),
             ("fps", self.fps, 1, 240),
             ("bitrate_mbps", self.bitrate_mbps, 1, 200),
             ("microphone_volume", self.microphone_volume, 0, MAX_VOLUME),
@@ -448,6 +453,17 @@ mod tests {
         assert_eq!(off.screenshot_hotkey, "");
         let same = Settings::from_json(r#"{ "hotkey": "F9", "screenshot_hotkey": "f9" }"#);
         assert!(matches!(same, Err(SettingsError::SameHotkey)));
+    }
+
+    #[test]
+    fn holding_is_off_until_you_give_it_a_length() {
+        let old = Settings::from_json(r#"{ "clip_seconds": 30 }"#).unwrap();
+        assert_eq!(old.hold_seconds, 0);
+        assert_eq!(old.longest_clip(), 30);
+
+        let on = Settings::from_json(r#"{ "clip_seconds": 30, "hold_seconds": 120 }"#).unwrap();
+        assert_eq!(on.longest_clip(), 120); // so the recording keeps enough
+        assert!(Settings::from_json(r#"{ "hold_seconds": 3601 }"#).is_err());
     }
 
     #[test]

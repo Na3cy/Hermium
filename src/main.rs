@@ -266,11 +266,16 @@ impl App {
             }
             TAKE_SCREENSHOT => self.report(self.take_screenshot()),
             _ => {
-                // An extra hotkey saves its own length, the normal one the usual length.
+                // An extra hotkey saves its own length, the normal one the usual length or the
+                // one for holding it.
                 let extra = usize::try_from(action - EXTRA_CLIP).ok();
-                let seconds = extra
-                    .and_then(|n| self.settings.extra_hotkeys.get(n))
-                    .map(|extra| extra.seconds);
+                let seconds = if action == SAVE_CLIP {
+                    self.held_length()
+                } else {
+                    extra
+                        .and_then(|n| self.settings.extra_hotkeys.get(n))
+                        .map(|extra| extra.seconds)
+                };
                 let result = self.save_clip(seconds);
                 let saved = result.is_ok();
                 self.report(result);
@@ -279,6 +284,14 @@ impl App {
                 }
             }
         }
+    }
+
+    /// The length for holding the clip hotkey, or `None` if it was tapped, if holding is turned
+    /// off, or if this came from the tray menu (then the key isn't down).
+    fn held_length(&self) -> Option<u32> {
+        let seconds = self.settings.hold_seconds;
+        let key = Hotkey::parse(&self.settings.hotkey).ok()?;
+        (seconds > 0 && key.is_held()).then_some(seconds)
     }
 
     /// Returns the new file, and what to tell the person about it.

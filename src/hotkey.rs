@@ -2,16 +2,26 @@
 //!
 //! Hermium asks Windows to tell it whenever the shortcut is pressed
 //! (`RegisterHotKey`). This does not read any other keys and does not touch
-//! the game, so it is safe with anti-cheat.
+//! the game, so it is safe with anti-cheat. Only for "tap or hold" it also looks whether the
+//! hotkey's own key is still down, right after it was pressed.
 
 // Talking to Windows directly needs `unsafe` Rust: the compiler cannot check
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
+use std::time::{Duration, Instant};
+
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey,
+    GetAsyncKeyState, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
+    UnregisterHotKey,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
+
+/// Holding a key this long is a hold. Letting go sooner is a tap.
+const HOLD_TIME: Duration = Duration::from_millis(500);
+
+/// How often to look whether the key is still down.
+const HOLD_CHECK: Duration = Duration::from_millis(10);
 
 /// A shortcut such as `Alt+F8`: modifier keys plus one normal key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +78,29 @@ impl Hotkey {
         }
         Ok(())
     }
+
+    /// Call this right after the hotkey was pressed. Waits until its key is let go (`false`, a
+    /// tap) or was down for `HOLD_TIME` (`true`, a hold).
+    pub fn is_held(self) -> bool {
+        let pressed = Instant::now();
+        while pressed.elapsed() < HOLD_TIME {
+            if !is_down(self.key) {
+                return false;
+            }
+            std::thread::sleep(HOLD_CHECK);
+        }
+        true
+    }
+}
+
+/// Whether the key with this number is down right now.
+fn is_down(key: u32) -> bool {
+    let Ok(key) = i32::try_from(key) else {
+        return false;
+    };
+    // SAFETY: `key` is a plain number, and Windows only answers with a number. It is below zero
+    // while the key is down.
+    unsafe { GetAsyncKeyState(key) < 0 }
 }
 
 /// Gives a hotkey back to Windows, so it can be used for something else. Does nothing if `id`
