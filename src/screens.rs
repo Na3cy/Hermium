@@ -54,6 +54,17 @@ pub fn size(number: u32) -> (u32, u32) {
     })
 }
 
+/// What to call Hermium's screen `number` in a sentence, or `None` if there is only one screen.
+pub fn name(number: u32) -> Option<String> {
+    let (all, main) = screens();
+    let is_main = windows_index(number, all.len(), main) == main;
+    match all.len() {
+        0 | 1 => None,
+        _ if is_main => Some("the main screen".to_string()),
+        _ => Some(format!("screen {number}")), // the same number as in the settings window
+    }
+}
+
 /// Labels for connected screens in the same order used for recording.
 pub fn labels() -> Vec<String> {
     let (all, main) = screens();

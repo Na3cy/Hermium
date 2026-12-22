@@ -22,6 +22,7 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] No NVIDIA card? Then your processor makes the video, up to 720p at 60 fps or 1080p at 30 fps
 - [x] Instant replay: press a hotkey to save the last 30 seconds, instantly (no re-encoding)
 - [x] Tray icon with a menu: save a clip, open the last clip, your clips, trim or shrink the last clip, open the clips folder or the settings, quit
+- [x] Point at the tray icon to see what is recorded and how many seconds are ready to save
 - [x] Settings window, opened from the tray icon
 - [x] Trim the start and end off the last clip, without losing quality
 - [x] Shrink the last clip to fit Discord's free limit of 20 MB, with one click in the tray menu

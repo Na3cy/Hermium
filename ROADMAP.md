@@ -49,6 +49,7 @@ Version 1 is done when:
 ### Phase 3: App feel (medium)
 
 - [x] Tray icon: runs quietly in the background
+- [x] The tray icon says what is recorded and how much is ready
 - [x] Settings window (instead of editing settings.json by hand)
 - [x] Use new settings right away, without a restart
 - [x] **My clips...**: a simple window with your clips to play, trim, shrink, rename or delete (to the Recycle Bin). The full library with thumbnails stays in phase 10.
