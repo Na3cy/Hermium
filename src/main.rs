@@ -386,7 +386,7 @@ impl App {
         match result {
             Ok((output, text)) => {
                 log::say(&format!("Saved {}", output.display()));
-                popup(&self.settings, &text, Ding::WhenHidden);
+                popup(&self.settings, &text, saved_ding(&self.settings));
             }
             Err(error) => {
                 log::problem(&error);
@@ -529,6 +529,15 @@ fn clip_length(asked: Option<u32>, settings: &Settings, recorded: &Settings) -> 
         .min(recorded.longest_clip())
 }
 
+/// The sound for "saved": only where the popup can't be seen, and only if it is on.
+fn saved_ding(settings: &Settings) -> Ding {
+    if settings.clip_sound {
+        Ding::WhenHidden
+    } else {
+        Ding::Never
+    }
+}
+
 /// Shows `text` as a small popup, if popups are on in the settings.
 fn popup(settings: &Settings, text: &str, ding: Ding) {
     if settings.show_popups {
@@ -658,7 +667,9 @@ fn start(
     recorded: &Recorded,
 ) -> Result<Child, String> {
     let (encoder, fitting) = replay::find_encoder(settings).map_err(|e| e.to_string())?;
-    let note = encoder.note(settings.codec, &fitting);
+    // The size the clips really have, which can be smaller than the chosen quality on a wide screen.
+    let size = replay::clip_size(&fitting, encoder, screens::size(fitting.monitor));
+    let note = encoder.note(settings.codec, &fitting, size);
     let ffmpeg = {
         // Starting empties the buffer, so wait here if a clip is being saved right now.
         let mut recorded = lock(recorded);
@@ -785,5 +796,16 @@ mod tests {
         let recorded = with_extra(30, 15);
         let now = with_extra(30, 120); // a longer key added after the recording started
         assert_eq!(clip_length(Some(120), &now, &recorded), 30);
+    }
+
+    #[test]
+    fn the_saved_ding_can_be_turned_off() {
+        let on = Settings::default();
+        assert_eq!(saved_ding(&on), Ding::WhenHidden);
+        let off = Settings {
+            clip_sound: false,
+            ..Settings::default()
+        };
+        assert_eq!(saved_ding(&off), Ding::Never);
     }
 }

@@ -14,7 +14,7 @@
 
 use crate::encoder::{Encoder, NO_ENCODER};
 use crate::memory;
-use crate::picture::{Limits, picture};
+use crate::picture::{Limits, Picture, picture};
 use crate::settings::{Codec, FrameRateMode, Settings};
 use crate::sound::{self, Moment, Sound};
 use std::path::{Path, PathBuf};
@@ -123,14 +123,9 @@ fn loop_size(clip_seconds: u32) -> u32 {
     pieces_per_clip(clip_seconds) + 3
 }
 
-/// The instructions for FFmpeg's nonstop recording. Kept separate so tests can check it.
-/// `settings.monitor` goes to FFmpeg as it is, so `start` changes it to FFmpeg's number first.
-/// `screen` is the width and height of that screen in pixels.
-pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) -> Vec<String> {
-    // Enough for the longest clip any hotkey saves.
-    let pieces = pieces_per_clip(settings.longest_clip());
-    let video = settings.video();
-    let height = video.resolution.height();
+/// What `buffer_args` records of a screen of `screen` pixels, and how big.
+fn picture_of(settings: &Settings, encoder: Encoder, screen: (u32, u32)) -> Picture {
+    let height = settings.video().resolution.height();
     let limits = Limits {
         // The processor gets no more pixels than a 16:9 picture of the same height.
         pixels: height
@@ -138,7 +133,28 @@ pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) ->
             .map(|height| u64::from(height) * u64::from(height) * 16 / 9),
         width: (settings.codec == Codec::H264).then_some(H264_MAX_WIDTH),
     };
-    let picture = picture(screen, height, settings.aspect_ratio, limits);
+    picture(screen, height, settings.aspect_ratio, limits)
+}
+
+/// The width and height of the clips that `settings` and `encoder` make of a screen of `screen`
+/// pixels.
+pub fn clip_size(settings: &Settings, encoder: Encoder, screen: (u32, u32)) -> (u32, u32) {
+    let picture = picture_of(settings, encoder, screen);
+    let [left, top, right, bottom] = picture.crop;
+    picture.size.unwrap_or((
+        screen.0.saturating_sub(left + right),
+        screen.1.saturating_sub(top + bottom),
+    ))
+}
+
+/// The instructions for FFmpeg's nonstop recording. Kept separate so tests can check it.
+/// `settings.monitor` goes to FFmpeg as it is, so `start` changes it to FFmpeg's number first.
+/// `screen` is the width and height of that screen in pixels.
+pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) -> Vec<String> {
+    // Enough for the longest clip any hotkey saves.
+    let pieces = pieces_per_clip(settings.longest_clip());
+    let video = settings.video();
+    let picture = picture_of(settings, encoder, screen);
     // Cutting and shrinking the picture happen on the graphics card, inside Windows Graphics
     // Capture. The size already has the right shape, so "scale" fills it without black bars.
     let sides = ["crop_left", "crop_top", "crop_right", "crop_bottom"];
@@ -675,6 +691,29 @@ mod tests {
         assert!(has("-surfaces", "2"));
         assert!(has("-segment_wrap", "18"));
         assert!(has("-segment_list_size", "16"));
+    }
+
+    #[test]
+    fn clip_size_is_the_size_ffmpeg_makes() {
+        let ultrawide = (3440, 1440);
+        let settings = Settings::default(); // 1080p
+        assert_eq!(
+            clip_size(&settings, Encoder::Nvidia, ultrawide),
+            (2580, 1080)
+        );
+        let processor = Encoder::Processor.fit(settings.codec, &settings);
+        assert_eq!(
+            clip_size(&processor, Encoder::Processor, ultrawide),
+            (1480, 620)
+        );
+        // As big as the screen, cut to 16:9: what is left after cutting.
+        let native = Settings {
+            quality_preset: QualityPreset::Custom,
+            resolution: Resolution::Native,
+            aspect_ratio: AspectRatio::Wide,
+            ..Settings::default()
+        };
+        assert_eq!(clip_size(&native, Encoder::Nvidia, ultrawide), (2560, 1440));
     }
 
     #[test]
