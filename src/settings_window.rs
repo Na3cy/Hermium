@@ -23,7 +23,7 @@ pub fn run() -> Result<(), String> {
     let mut window = SettingsWindow::load();
     window.microphones = sound::microphones();
     window.screens = screens::labels();
-    window::run("Hermium settings", [500.0, 765.0], move |ui| {
+    window::run("Hermium settings", [500.0, 790.0], move |ui| {
         window.show(ui);
     })
 }
@@ -174,6 +174,21 @@ impl SettingsWindow {
             ui.text_edit_singleline(&mut settings.hotkey)
                 .labelled_by(name)
                 .on_hover_text("For example Alt+F8 or Ctrl+Shift+S");
+            ui.end_row();
+
+            let name = ui.label("Length when held").id;
+            ui.horizontal(|ui| {
+                let seconds = DragValue::new(&mut settings.hold_seconds);
+                ui.add(seconds.range(0..=3600).suffix(" seconds"))
+                    .labelled_by(name);
+                ui.label(if settings.hold_seconds == 0 {
+                    "0 turns holding off"
+                } else {
+                    "For holding the clip hotkey"
+                });
+            })
+            .response
+            .on_hover_text("Hold the clip hotkey for half a second to save this much. Tapping it saves the normal length");
             ui.end_row();
 
             let name = ui.label("Screenshot hotkey").id;
