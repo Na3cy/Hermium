@@ -106,6 +106,7 @@ impl ClipsWindow {
         }
         if self.looked.is_none_or(|time| time.elapsed() >= LOOK_AGAIN) {
             self.clips = clips::list(&self.settings.output_folder);
+            self.filter.forget_empty_game(&self.clips);
             self.looked = Some(Instant::now());
         }
         Panel::bottom("message").show(ui, |ui| ui.label(&self.message));
@@ -145,8 +146,11 @@ impl ClipsWindow {
     /// Draws the search box and the list of games at the top.
     fn show_filter(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
+            let name = ui.label("Search").id;
             let search = TextEdit::singleline(&mut self.filter.search);
-            ui.add(search.hint_text("Search").desired_width(220.0));
+            ui.add(search.hint_text("Name or game").desired_width(200.0))
+                .labelled_by(name);
+            let name = ui.label("Game").id;
             let game = &mut self.filter.game;
             ComboBox::from_id_salt("game")
                 .width(180.0)
@@ -157,7 +161,9 @@ impl ClipsWindow {
                     for name in clips::games(&self.clips) {
                         ui.selectable_value(game, Some(name.clone()), name);
                     }
-                });
+                })
+                .response
+                .labelled_by(name);
         });
     }
 

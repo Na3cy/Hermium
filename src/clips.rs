@@ -48,6 +48,13 @@ impl Filter {
         let search = self.search.to_lowercase();
         search.split_whitespace().all(|word| text.contains(word))
     }
+
+    /// Goes back to all games when the chosen game has no clips left.
+    pub fn forget_empty_game(&mut self, clips: &[Clip]) {
+        if clips.iter().all(|clip| clip.game != self.game) {
+            self.game = None;
+        }
+    }
 }
 
 /// The games that `clips` are from, each one once, in the order of the alphabet.
@@ -244,6 +251,27 @@ mod tests {
         assert_eq!(shown("ace", Some("Rocket League")), ["ace"]);
         assert_eq!(shown("desktop", Some("VALORANT")), [""; 0]);
         assert_eq!(games(&clips), ["Rocket League", "VALORANT"]);
+    }
+
+    #[test]
+    fn a_game_without_clips_goes_back_to_all_games() {
+        let clips = [clip("desktop"), valorant_ace()];
+        let mut filter = Filter {
+            search: "ace".to_string(),
+            game: Some("VALORANT".to_string()),
+        };
+        filter.forget_empty_game(&clips);
+        assert_eq!(filter.game.as_deref(), Some("VALORANT")); // it still has one
+        filter.forget_empty_game(&clips[..1]);
+        assert_eq!(filter.game, None);
+        assert_eq!(filter.search, "ace"); // what you typed stays
+    }
+
+    fn valorant_ace() -> Clip {
+        Clip {
+            game: Some("VALORANT".to_string()),
+            ..clip("ace")
+        }
     }
 
     #[test]
