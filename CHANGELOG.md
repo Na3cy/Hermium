@@ -26,13 +26,13 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   The graphics card gets a few seconds to come back, before the processor takes over with a smaller video.
 - If nothing is recorded yet, the message now gives both possible reasons: Hermium has just started, or nothing has
   moved on the screen yet. Windows sends no new pictures while the screen stands still.
+- The settings window only accepts a full path for the clips folder, and takes the quotes off a path you pasted.
+  Before, it said "Saved", but clips could end up in the wrong place or could not be saved.
 
 ### Fixed
 
 - If the disk is full, Hermium says so when a clip can't be saved, and no longer leaves a broken clip behind.
 - Without an NVIDIA card, the sound was a bit late on some PCs.
-- The settings window only accepts a full path for the clips folder, and takes the quotes off a path you pasted.
-  Before, it said "Saved", but clips could end up in the wrong place or could not be saved.
 - Hermium starts on a clean Windows. Before, it only started if another program had already installed
   Microsoft's `VCRUNTIME140.dll`.
 - If `settings.json` is damaged, Hermium opens the settings window so you can repair it. Before, it quit. A power cut
