@@ -7,6 +7,12 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0-beta.4] - 2026-12-24
+
+The fourth test version. It starts on a clean Windows, which beta 3 didn't. Also new: a clip hotkey you can tap or
+hold, the recording starts again by itself after a crash or a switched-off screen, and clear messages when the disk is
+full.
+
 ### Added
 
 - One clip hotkey can save two lengths: tap it for the normal length, or hold it for half a second for a longer
