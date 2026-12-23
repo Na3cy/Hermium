@@ -252,10 +252,12 @@ impl App {
     fn handle(&mut self, action: i32) {
         match action {
             OPEN_CLIPS => open_with("explorer", &self.settings.output_folder),
-            OPEN_SETTINGS => open_window(&mut self.settings_window, SETTINGS_ARGUMENT),
-            SHOW_CLIPS => open_window(&mut self.clips_window, CLIPS_ARGUMENT),
+            OPEN_SETTINGS => {
+                show_window(&self.settings, &mut self.settings_window, SETTINGS_ARGUMENT);
+            }
+            SHOW_CLIPS => show_window(&self.settings, &mut self.clips_window, CLIPS_ARGUMENT),
             OPEN_LAST_CLIP => self.open_last_clip(),
-            TRIM_CLIP => open_window(&mut self.trim_window, TRIM_ARGUMENT),
+            TRIM_CLIP => show_window(&self.settings, &mut self.trim_window, TRIM_ARGUMENT),
             SHRINK_CLIP => self.shrink_clip(),
             RELOAD => self.reload(),
             QUIT => {
@@ -619,13 +621,22 @@ fn load_settings() -> Result<(Settings, Option<Child>), String> {
     }
 }
 
-/// Opens one of our windows, unless it is already open.
-fn open_window(window: &mut Option<Child>, argument: &str) {
-    if let Some(window) = window
-        && matches!(window.try_wait(), Ok(None))
+/// Opens one of our windows. If it is already open, it comes to the front instead.
+fn show_window(settings: &Settings, window: &mut Option<Child>, argument: &str) {
+    if let Some(open) = window
+        && matches!(open.try_wait(), Ok(None))
     {
+        if !close::bring_to_front(open) {
+            let text = "This window is still busy. Try again in a moment";
+            popup(settings, text, Ding::Never);
+        }
         return;
     }
+    open_window(window, argument);
+}
+
+/// Opens one of our windows.
+fn open_window(window: &mut Option<Child>, argument: &str) {
     let started = std::env::current_exe().and_then(|exe| Command::new(exe).arg(argument).spawn());
     match started {
         Ok(child) => *window = Some(child),

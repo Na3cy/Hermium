@@ -32,6 +32,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - If the disk is full, Hermium says so when a clip can't be saved, and no longer leaves a broken clip behind. It also
   says so when the recording stops because of it.
 - Without an NVIDIA card, the sound was a bit late on some PCs.
+- If a window of Hermium is already open, choosing it in the tray menu brings it to the front. Before, nothing happened.
 - Hermium starts on a clean Windows. Before, it only started if another program had already installed
   Microsoft's `VCRUNTIME140.dll`.
 - If `settings.json` is damaged, Hermium opens the settings window so you can repair it. Before, it quit. A power cut
