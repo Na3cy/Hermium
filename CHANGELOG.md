@@ -21,6 +21,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - If nothing is recorded yet, the message now gives both possible reasons: Hermium has just started, or nothing has
   moved on the screen yet. Windows sends no new pictures while the screen stands still.
 
+### Fixed
+
+- Hermium starts on a clean Windows. Before, it only started if another program had already installed
+  Microsoft's `VCRUNTIME140.dll`.
+
 ## [0.1.0-beta.3] - 2026-12-22
 
 The third test version: clips in your screen's shape, a screen picker, extra clip hotkeys, clip names with

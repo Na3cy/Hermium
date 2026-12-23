@@ -1,0 +1,4 @@
+# Puts Microsoft's C runtime inside hermium.exe. Without this, Hermium needs VCRUNTIME140.dll, which
+# a clean Windows doesn't have, so it wouldn't start there.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
