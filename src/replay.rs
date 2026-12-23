@@ -17,8 +17,10 @@ use crate::memory;
 use crate::picture::{Limits, Picture, picture};
 use crate::settings::{Codec, FrameRateMode, Settings};
 use crate::sound::{self, Moment, Sound};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::Child;
+use std::process::{Child, ChildStdout, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 /// Length of one piece of video, in seconds.
@@ -78,8 +80,13 @@ pub fn find_encoder(settings: &Settings) -> Result<(Encoder, Settings), ReplayEr
 }
 
 /// Empties the buffer folder and starts FFmpeg recording into it, in the background. `encoder`
-/// and `settings` come from `find_encoder`.
-pub fn start(settings: &Settings, encoder: Encoder, folder: &Path) -> Result<Child, ReplayError> {
+/// and `settings` come from `find_encoder`. Also returns when the recording started, which gets more
+/// exact while it runs.
+pub fn start(
+    settings: &Settings,
+    encoder: Encoder,
+    folder: &Path,
+) -> Result<(Child, StartTime), ReplayError> {
     let io_error = |source| ReplayError::Io {
         path: folder.to_path_buf(),
         source,
@@ -95,16 +102,20 @@ pub fn start(settings: &Settings, encoder: Encoder, folder: &Path) -> Result<Chi
         monitor: crate::screens::capture_index(settings.monitor),
         ..settings.clone()
     };
-    let ffmpeg = crate::ffmpeg::command()
+    let mut ffmpeg = crate::ffmpeg::command()
         .args(buffer_args(&screen, encoder, size))
         .current_dir(folder) // FFmpeg writes the pieces here
+        .stdout(Stdio::piped()) // and says here how much it has made
         .spawn()
         .map_err(start_error)?;
     crate::job::stop_with_hermium(&ffmpeg)?;
     if encoder == Encoder::Processor {
         memory::limit(&ffmpeg, PROCESSOR_MEMORY_MB); // only after the line above, which would undo it
     }
-    Ok(ffmpeg)
+    let delay = encoder.delay(settings.video().fps);
+    let said = ffmpeg.stdout.take();
+    let start = said.map(|said| StartTime::follow(said, delay));
+    Ok((ffmpeg, start.unwrap_or_default()))
 }
 
 /// Sorts a "could not start FFmpeg" error into the right `ReplayError`.
@@ -216,6 +227,10 @@ pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) ->
         "-hide_banner",
         "-loglevel",
         "error", // only show real problems
+        "-progress",
+        "pipe:1", // say how much is made, see `StartTime`
+        "-stats_period",
+        "0.1", // in seconds
         "-filter_threads",
         "1", // more of them would only cost memory
         "-filter_complex",
@@ -264,16 +279,51 @@ pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) ->
     [text(&start), text(frame_timing), make_video, text(&rest)].concat()
 }
 
-/// When the first picture was recorded, according to the newest finished piece: the moment it
-/// was finished minus where it ends. Being late by some milliseconds is normal, and after a still
-/// moment it can be much more, so the earliest answer during a recording is the best one.
-/// `delay` is how long the encoder keeps a picture to itself.
-pub fn recording_start(folder: &Path, delay: Duration) -> Option<Moment> {
-    let path = folder.join(SEGMENT_LIST);
-    let newest = parse_piece_list(&std::fs::read_to_string(&path).ok()?).pop()?;
-    let finished = std::fs::metadata(&path).and_then(|f| f.modified()).ok()?;
-    let age = newest.end + delay.as_secs_f64();
-    Some(Moment::from_system_time(finished).plus_seconds(-age))
+/// When the first picture of a recording was made. The right sound for a clip is found with it.
+///
+/// FFmpeg says about ten times a second how much video it has made. Now minus that is when the
+/// first picture was made, or a bit later if FFmpeg was slow for a moment or the screen stood
+/// still. So the earliest answer during a recording is the best one.
+#[derive(Debug, Default)]
+pub struct StartTime(Arc<Mutex<Option<Moment>>>);
+
+impl StartTime {
+    /// Listens to what FFmpeg says until it stops. `delay` is how long the encoder keeps a picture
+    /// to itself.
+    fn follow(said: ChildStdout, delay: Duration) -> StartTime {
+        let start = StartTime::default();
+        let earliest = StartTime(start.0.clone());
+        std::thread::spawn(move || {
+            for line in BufReader::new(said).lines().map_while(Result::ok) {
+                if let Some(made) = made_so_far(&line) {
+                    earliest.update(Moment::now(), made + delay);
+                }
+            }
+        });
+        start
+    }
+
+    /// At the moment `now`, the recording was `made` long.
+    fn update(&self, now: Moment, made: Duration) {
+        let mut earliest = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = now.plus_seconds(-made.as_secs_f64());
+        *earliest = Some(earliest.map_or(found, |earliest| earliest.min(found)));
+    }
+
+    /// The best answer so far, or `None` while the buffer `folder` has no finished piece, because
+    /// then there is nothing to save yet.
+    pub fn get(&self, folder: &Path) -> Option<Moment> {
+        let list = std::fs::metadata(folder.join(SEGMENT_LIST)).ok()?;
+        let earliest = *self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        earliest.filter(|_| list.len() > 0)
+    }
+}
+
+/// How much video FFmpeg has made, from a line like `out_time_us=1500000` (in millionths of a
+/// second). `None` for all the other things it says, and before the first picture.
+fn made_so_far(line: &str) -> Option<Duration> {
+    let time = line.trim().strip_prefix("out_time_us=")?.parse().ok()?;
+    (time > 0).then(|| Duration::from_micros(time))
 }
 
 /// Glues the newest pieces into `output`, with the `sounds` that belong to them if there are any.
@@ -845,5 +895,38 @@ mod tests {
         // Everything is too old, but there is always something to save.
         assert_eq!(recent_pieces(&pieces, |_| false), &pieces[2..]);
         assert_eq!(recent_pieces(&[], |_| false), []);
+    }
+
+    #[test]
+    fn the_earliest_start_is_the_best_one() {
+        let folder = std::env::temp_dir().join(format!("hermium-start-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (first, start) = (Moment::now(), StartTime::default());
+        let update = |now: f64, made| start.update(first.plus_seconds(now), made);
+        update(1.05, Duration::from_millis(1000));
+        update(1.11, Duration::from_millis(1100));
+        update(1.35, Duration::from_millis(1200)); // FFmpeg was slow for a moment
+
+        assert_eq!(start.get(&folder), None); // no finished piece yet
+        std::fs::write(folder.join(SEGMENT_LIST), "").unwrap();
+        assert_eq!(start.get(&folder), None);
+        std::fs::write(folder.join(SEGMENT_LIST), "seg0000.mkv,0.0,2.0\n").unwrap();
+        let late = start.get(&folder).unwrap().seconds_since(first);
+        assert!((late - 0.01).abs() < 1e-6);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn reads_how_much_is_made() {
+        let made = |line| made_so_far(line);
+        assert_eq!(
+            made("out_time_us=1500000"),
+            Some(Duration::from_millis(1500))
+        );
+        // Before the first picture, now is not when the recording started.
+        assert_eq!(made("out_time_us=N/A"), None);
+        assert_eq!(made("out_time_us=0"), None);
+        assert_eq!(made("out_time=00:00:01.500000"), None);
+        assert_eq!(made("progress=continue"), None);
     }
 }

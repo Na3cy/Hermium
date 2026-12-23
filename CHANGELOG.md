@@ -26,6 +26,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - Hermium starts on a clean Windows. Before, it only started if another program had already installed
   Microsoft's `VCRUNTIME140.dll`.
+- In a clip saved right after the recording started, the sound could be a bit early.
 
 ## [0.1.0-beta.3] - 2026-12-22
 
