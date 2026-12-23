@@ -436,8 +436,12 @@ impl SettingsWindow {
         ui.horizontal_wrapped(|ui| {
             if ui.button("Save").clicked() {
                 self.settings.extra_games = lines(&self.extra_games);
-                self.settings.output_folder = PathBuf::from(self.output_folder.trim());
-                self.message = match save(&self.settings, &Settings::file_path(), self.broken) {
+                let saved = full_path(&self.output_folder).and_then(|folder| {
+                    self.output_folder = folder.display().to_string();
+                    self.settings.output_folder = folder;
+                    save(&self.settings, &Settings::file_path(), self.broken)
+                });
+                self.message = match saved {
                     Ok(()) => {
                         self.broken = false;
                         "Saved. Hermium uses this in a few seconds.".to_string()
@@ -447,6 +451,21 @@ impl SettingsWindow {
             }
             ui.label(&self.message);
         });
+    }
+}
+
+/// The clips folder that someone typed or pasted. File Explorer copies a path with quotes, so
+/// those are taken off. It must be a full path, or clips would end up next to `hermium.exe` or in
+/// a folder of Windows. The folder doesn't have to be there yet.
+fn full_path(text: &str) -> Result<PathBuf, String> {
+    let text = text.trim_matches(|letter: char| letter == '"' || letter.is_whitespace());
+    let folder = PathBuf::from(text);
+    if folder.is_absolute() {
+        Ok(folder)
+    } else {
+        let help =
+            "\"Save clips in\" needs a full path, like D:\\Clips. Press Choose... to pick a folder";
+        Err(help.to_string())
     }
 }
 
@@ -534,6 +553,18 @@ mod tests {
         assert_eq!(window.extra_games, "");
         assert_eq!(Path::new(&window.output_folder), defaults.output_folder);
         assert!(window.message.contains("Press Save"));
+    }
+
+    #[test]
+    fn the_clips_folder_must_be_a_full_path() {
+        let folder = PathBuf::from("D:\\My clips");
+        for text in ["D:\\My clips", "  D:\\My clips ", "\"D:\\My clips\""] {
+            assert_eq!(full_path(text), Ok(folder.clone()), "{text}");
+        }
+        assert!(full_path("\\\\server\\clips").is_ok()); // a folder on another PC
+        for text in ["", "  ", "\"\"", "Clips", "..\\Clips", "\\Clips", "D:Clips"] {
+            assert!(full_path(text).is_err(), "{text}");
+        }
     }
 
     #[test]
