@@ -57,14 +57,17 @@ fn program_name(text: &str) -> Option<String> {
     (!name.is_empty()).then(|| format!("{name}.exe"))
 }
 
-/// The first game in `games` that is among the running programs, if any.
+/// The game called `playing` if it is still among the running programs, so a second game doesn't
+/// interrupt it. Otherwise the first game in `games` that is running, if any.
 /// Capital letters don't matter, just like in Windows.
-pub fn find_running<'a>(games: &'a [Game], running: &[String]) -> Option<&'a Game> {
-    games.iter().find(|game| {
+pub fn find_running<'a>(games: &'a [Game], running: &[String], playing: &str) -> Option<&'a Game> {
+    let runs = |game: &&Game| {
         game.programs
             .iter()
             .any(|program| running.iter().any(|r| r.eq_ignore_ascii_case(program)))
-    })
+    };
+    let still_playing = games.iter().filter(|game| game.name == playing).find(runs);
+    still_playing.or_else(|| games.iter().find(runs))
 }
 
 /// The name of the folder for the clips of a game. Windows doesn't allow every letter in it, so
@@ -142,7 +145,7 @@ mod tests {
     fn finds_a_running_game() {
         let games = list(&strings(&["MyGame.exe"])).unwrap();
         let find = |running: &[&str]| {
-            find_running(&games, &strings(running)).map(|game| game.name.as_str())
+            find_running(&games, &strings(running), "").map(|game| game.name.as_str())
         };
         assert_eq!(find(&["explorer.exe", "CS2.EXE"]), Some("Counter-Strike 2"));
         assert_eq!(find(&["mygame.exe"]), Some("MyGame.exe"));
@@ -159,7 +162,7 @@ mod tests {
             "\"C:/Games/MyGame.exe\"",
         ] {
             let games = list(&strings(&[text])).unwrap();
-            let found = find_running(&games, &strings(&["MyGame.exe"]));
+            let found = find_running(&games, &strings(&["MyGame.exe"]), "");
             let folder = found.map(|game| folder_name(&game.name).to_lowercase());
             assert_eq!(folder.as_deref(), Some("mygame"), "{text}");
         }
@@ -169,6 +172,20 @@ mod tests {
         for nothing in ["", "  ", "C:\\Games\\", ".exe"] {
             assert_eq!(program_name(nothing), None, "{nothing}");
         }
+    }
+
+    #[test]
+    fn a_second_game_only_counts_once_the_first_one_closes() {
+        let games = list(&strings(&["A.exe", "B.exe"])).unwrap();
+        let find = |running: &[&str], playing: &str| {
+            find_running(&games, &strings(running), playing).map(|game| game.name.as_str())
+        };
+        // Also if the second game is earlier in the list.
+        assert_eq!(find(&["A.exe", "B.exe"], "B.exe"), Some("B.exe"));
+        assert_eq!(find(&["A.exe", "B.exe"], "A.exe"), Some("A.exe"));
+        assert_eq!(find(&["A.exe"], "B.exe"), Some("A.exe"));
+        assert_eq!(find(&["A.exe", "B.exe"], "your screen"), Some("A.exe"));
+        assert_eq!(find(&["explorer.exe"], "A.exe"), None);
     }
 
     #[test]
