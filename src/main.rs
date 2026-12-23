@@ -657,7 +657,8 @@ fn record(
     let mut warned = false; // so a problem is reported once, not every 2 seconds
     let mut last_change = settings_changed_at();
     let mut screen = SizeWatch::default();
-    let mut what = String::new(); // what is being recorded, in words
+    let mut playing = String::new(); // the game that is being recorded, or "your screen"
+    let mut what = String::new(); // the same, with the name of the screen
     if games.is_some() {
         log::say("Waiting for a game to start...");
     }
@@ -676,9 +677,10 @@ fn record(
             restarting = true;
         }
 
-        match target(games.as_deref()) {
+        match target(games.as_deref(), &playing) {
             Ok(Some(target)) if ffmpeg.is_none() && !restarting => {
                 screen = SizeWatch::started(screens::size_now(settings.monitor));
+                playing = target.to_string();
                 what = with_screen(target, &settings);
                 started = Instant::now();
                 match start(&settings, target, buffer, recorded, &crashes) {
@@ -698,16 +700,18 @@ fn record(
                     say_game_closed(&settings);
                 }
             }
+            // The game closed while another one was already open, or game detection was turned on
+            // or off. Start again, so the next clips get the right name.
+            Ok(Some(target)) if ffmpeg.is_some() && target != playing => {
+                log::say(&format!(
+                    "Now it is {target} instead of {playing}, so the recording starts again."
+                ));
+                stop(&mut ffmpeg, recorded);
+                restarting = true;
+            }
             // Change nothing and ask again later, but say so the first time.
             Err(error) if !warned => {
-                log::problem(&format!(
-                    "warning: could not see which programs are running ({error}). Trying again."
-                ));
-                popup(
-                    &settings,
-                    "Can't see which programs are running. Trying again.",
-                    Ding::Never,
-                );
+                say_cant_see_programs(&settings, &error);
                 warned = true;
             }
             // Already doing the right thing, or already told about the problem.
@@ -779,6 +783,15 @@ fn say_game_closed(settings: &Settings) {
         "The game closed. You can still press {} to save its last {} seconds, until the next game starts.",
         settings.hotkey, settings.clip_seconds
     ));
+}
+
+/// Tells the person that Hermium can't look for games right now.
+fn say_cant_see_programs(settings: &Settings, error: &std::io::Error) {
+    log::problem(&format!(
+        "warning: could not see which programs are running ({error}). Trying again."
+    ));
+    let text = "Can't see which programs are running. Trying again.";
+    popup(settings, text, Ding::Never);
 }
 
 /// Whether the recording has to start over to use the `new` settings.
@@ -979,13 +992,13 @@ fn sources(settings: &Settings) -> Vec<Source> {
     sources
 }
 
-/// What should be recorded right now, or `None` for nothing.
-fn target(games: Option<&[Game]>) -> std::io::Result<Option<&str>> {
+/// What should be recorded right now, or `None` for nothing. `playing` is what was recorded last.
+fn target<'a>(games: Option<&'a [Game]>, playing: &str) -> std::io::Result<Option<&'a str>> {
     let Some(games) = games else {
         return Ok(Some("your screen"));
     };
     let running = games::running_programs()?;
-    Ok(games::find_running(games, &running).map(|game| game.name.as_str()))
+    Ok(games::find_running(games, &running, playing).map(|game| game.name.as_str()))
 }
 
 /// Stops the recording, if there is one. What was recorded can still be saved.
