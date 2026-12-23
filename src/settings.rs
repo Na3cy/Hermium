@@ -286,6 +286,9 @@ pub enum SettingsError {
         min: u32,
         max: u32,
     },
+    /// The clips folder is not a full path.
+    #[error("output_folder must be a full path, like D:\\Clips")]
+    RelativeFolder,
 }
 
 impl Settings {
@@ -399,6 +402,10 @@ impl Settings {
             if keys[..at].contains(key) {
                 return Err(SettingsError::SameHotkey);
             }
+        }
+        // Otherwise clips would end up next to `hermium.exe` or in a folder of Windows.
+        if !self.output_folder.is_absolute() {
+            return Err(SettingsError::RelativeFolder);
         }
         Ok(())
     }
@@ -554,6 +561,17 @@ mod tests {
     fn typos_give_a_friendly_error() {
         let error = Settings::from_json("{ fps: 60 ").unwrap_err();
         assert!(error.to_string().contains("typo"));
+    }
+
+    #[test]
+    fn the_clips_folder_must_be_a_full_path() {
+        let full = Settings::from_json(r#"{ "output_folder": "D:\\My clips" }"#).unwrap();
+        assert_eq!(full.output_folder, PathBuf::from("D:\\My clips"));
+        for folder in ["", "Clips", "..\\\\Clips", "\\\\Clips", "D:Clips"] {
+            let text = format!(r#"{{ "output_folder": "{folder}" }}"#);
+            let error = Settings::from_json(&text).unwrap_err();
+            assert!(matches!(error, SettingsError::RelativeFolder), "{folder}");
+        }
     }
 
     #[test]
