@@ -15,7 +15,8 @@ Thanks for wanting to help! Hermium is a beginner-friendly project, so questions
 1. Install [Rust](https://rustup.rs). On Windows this also needs the Microsoft C++ Build Tools,
    which the Rust installer offers to set up.
 2. Install FFmpeg 8.1 or newer, for example with `winget install Gyan.FFmpeg`.
-3. Clone the repository and run it:
+3. Install [Git](https://git-scm.com), for example with `winget install Git.Git`.
+4. Open a new terminal, so it can find what you just installed. Then clone the repository and run it:
 
    ```
    git clone https://github.com/Na3cy/Hermium.git
@@ -60,6 +61,8 @@ These keep Hermium light and safe:
   recording, saving, shrinking or a window, run `.\scripts\check-ram.ps1`. It records, saves a
   clip, shrinks one and opens the settings window, and fails if the total goes over the limit even
   for a moment. Add `-Processor` to test the processor instead of the NVIDIA card.
+  If Windows says that running scripts is disabled, use
+  `powershell -ExecutionPolicy Bypass -File .\scripts\check-ram.ps1`.
 - **No accounts, social features or uploads.**
 - **Keep it simple:** build what is needed now, not what might be needed later.
 

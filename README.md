@@ -66,7 +66,7 @@ Not tested yet:
 - A real ultrawide or 16:10 screen. We only tried such a size by changing the resolution in Windows
 - The other games in [games.json](games.json)
 - Playing a real game for an hour or more (an hour with a stand-in for a game worked), and saving clips longer than
-  two minutes
+  ten minutes. A clip of ten minutes from the desktop worked. Saving it took 14 seconds
 - A game at more than 120 frames per second. Recording at 144 and 240 worked on the desktop
 - Unplugging the microphone while recording, and Bluetooth headsets
 
@@ -79,6 +79,12 @@ Did you try one of these? Please tell us in the [beta test](https://github.com/N
 2. Run it. It installs for your user only and doesn't need admin rights.
 3. The installer isn't signed yet, so Windows may show "Windows protected your PC". Click
    **More info**, check that the file is the one you downloaded, then click **Run anyway**.
+4. Start Hermium from the Start menu. Its icon appears next to the clock, maybe behind the small arrow.
+5. Start a game from [games.json](games.json), play for a moment and press **Alt+F8**. That saves the last
+   30 seconds to `Videos\Hermium`, in a folder with the name of the game.
+
+Is your game not on the list? Right-click the icon, choose **Open settings**, add the game under **Games**
+and press **Save**.
 
 To check the download, compare its SHA-256 with `SHA256SUMS.txt` on the release page:
 
@@ -92,7 +98,8 @@ Uninstalling (Windows Settings, Apps) removes Hermium but never your clips.
 
 1. Install [Rust](https://rustup.rs). On Windows this also needs the Microsoft C++ Build Tools.
 2. Install [FFmpeg](https://ffmpeg.org) 8.1 or newer, for example `winget install Gyan.FFmpeg`.
-3. In a terminal, run:
+3. Install [Git](https://git-scm.com), for example with `winget install Git.Git`.
+4. Open a new terminal, so it can find what you just installed, and run:
 
    ```
    git clone https://github.com/Na3cy/Hermium.git
@@ -102,13 +109,13 @@ Uninstalling (Windows Settings, Apps) removes Hermium but never your clips.
 
 Hermium now waits for a game from [games.json](games.json) and records while it runs.
 If your game is not on the list, add it with the `extra_games` setting below. Press **Alt+F8** to save the last 30 seconds
-to `Videos\Hermium`. To quit, use the tray icon or press **Ctrl+C** in the terminal.
+to a folder for that game in `Videos\Hermium`. To quit, use the tray icon or press **Ctrl+C** in the terminal.
 
 Only `cargo run` keeps a terminal open. The release build (and so the installed Hermium) has no
 window of its own, and shows a message box if something makes it stop.
 
-While it runs, Hermium keeps only the last few seconds of video in small pieces in
-`%LOCALAPPDATA%\Hermium\buffer`, so it never fills up your disk.
+While it runs, Hermium keeps only enough video and sound for your longest clip in
+`%LOCALAPPDATA%\Hermium\buffer`. It throws the oldest part away, so that folder stops growing.
 
 ### Building the installer
 
@@ -120,8 +127,9 @@ It needs [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or newer. See [docs
 
 The first time you run Hermium it creates `%APPDATA%\Hermium\settings.json`.
 Right-click the tray icon and choose **Open settings** to change them in a window. You can also edit the
-file with Notepad. Hermium uses new settings within a few seconds. If you change the clip length or
-something about the video, the recording starts again, so the last seconds before that can't be saved.
+file with Notepad. Hermium uses new settings within a few seconds. If you change the clip length,
+the video, the PC's sound or the microphone, the recording starts again, so the last seconds before that
+can't be saved. Changing only the microphone volume doesn't do that.
 
 | Setting         | Default            | What it does                                         |
 | --------------- | ------------------ | ---------------------------------------------------- |
@@ -129,18 +137,18 @@ something about the video, the recording starts again, so the last seconds befor
 | `hotkey`        | `Alt+F8`           | Shortcut that saves a clip, like `Ctrl+Shift+S` or `F9` |
 | `hold_seconds`  | `0`                | Holding the clip hotkey for half a second saves this many seconds instead, for example `120` (up to 3600). Tapping it still saves `clip_seconds`. `0` turns this off. Like a long extra hotkey, it takes disk space, not RAM. Also in the settings window |
 | `screenshot_hotkey` | `Alt+F7`       | Shortcut that saves a PNG screenshot; `""` turns it off |
-| `extra_hotkeys` | `[]`               | More clip hotkeys, each with its own length, for example `[{ "hotkey": "Alt+F6", "seconds": 15 }]`. Hermium keeps enough recording for the longest one. That takes disk space, not RAM: an hour (`3600`) at Standard quality is about 5 GB. Avoid keys other apps already use, like Alt+F9 and Alt+F10 (NVIDIA's overlay). Also in the settings window |
+| `extra_hotkeys` | `[]`               | More clip hotkeys, each with its own length, for example `[{ "hotkey": "Alt+F6", "seconds": 15 }]`. Hermium keeps enough recording for the longest one. That takes disk space, not RAM: an hour (`3600`) at Standard quality is about 6 GB, or 7 GB with a microphone. Avoid keys other apps already use, like Alt+F9 and Alt+F10 (NVIDIA's overlay). Also in the settings window |
 | `game_detection` | `true`            | Record only while a listed game is running; `false` records all the time |
 | `extra_games`   | `[]`               | Your own games, by program name, like `["MyGame.exe"]` (see Task Manager, Details tab) |
 | `quality_preset` | `standard`        | `low` (720p, 30 fps, 5 Mbps), `standard` (1080p, 60 fps, 12 Mbps), `high` (screen size, 60 fps, 30 Mbps) or `custom` |
-| `resolution`    | `native`           | Custom only: how many pixels high, `native` (your screen's size), `720p`, `1080p`, `1440p` or `2160p` |
+| `resolution`    | `native`           | Custom only: how many pixels high, `native` (your screen's size), `720p`, `1080p`, `1440p` or `2160p`. With `h264`, a clip is at most 4096 pixels wide, so on a wider screen, like 5120 x 1440, it gets smaller but keeps its shape. `h265` and `av1` can be wider, on an NVIDIA card |
 | `aspect_ratio`  | `match`            | Shape of clips: `match` (your screen's shape, so no black bars; 1080p on a 3440 x 1440 screen is 2580 x 1080), `16:9` or `4:3`. A shape that isn't your screen's cuts the same amount off both sides, or off the top and the bottom |
 | `fps`           | `60`               | Custom only: frames per second (1 to 240)            |
 | `bitrate_mbps`  | `20`               | Custom only: megabits per second (1 to 200); more is sharper and bigger |
 | `frame_rate_mode` | `constant`       | `constant` (best for editing) or `variable` (smaller files when little moves) |
 | `show_cursor`   | `true`             | Show the mouse pointer in recordings                 |
 | `show_popups`   | `true`             | Show small popups, like "Clip saved", on the recorded screen. Windows' Do Not Disturb doesn't hide them; `false` turns them off. In a game in real (exclusive) fullscreen you only hear a ding when a clip or screenshot is saved, or the Windows error sound if saving failed, because a popup would minimize the game. They are left out of recordings |
-| `clip_sound`    | `true`             | Ding in a game in real fullscreen when a clip or screenshot is saved, because the popup can't be shown there. `false` turns the ding off. It needs `show_popups` on. The Windows error sound when saving failed always plays |
+| `clip_sound`    | `true`             | Ding in a game in real fullscreen when a clip or screenshot is saved, because the popup can't be shown there. `false` turns the ding off. It needs `show_popups` on. It doesn't change the Windows error sound, which plays there when saving failed |
 | `codec`         | `h264`             | Video format: `h264` (plays everywhere), `h265` (often smaller files; some Apple and older devices may not play it), `av1` (newest; needs RTX 40 or newer, and some apps can't play it yet) |
 | `game_sound`    | `true`             | Record the sound of your PC: the game, but also music and voice chat. `false` makes clips without sound |
 | `microphone`    | `""`               | Record your voice: `"default"` for the microphone Windows uses, `"calls"` for the one Windows uses for calls (it can be a different one), or its name. `""` means off. The first track of a clip then has everything together, and the PC and your microphone also get their own track |

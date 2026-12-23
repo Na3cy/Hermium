@@ -75,7 +75,7 @@ Version 1 is done when:
 
 - [x] Game list as a plain JSON file that anyone can add to
 - [x] Detect when a listed game starts and stops, and start or stop the buffer
-- [x] Add a game by hand (the `extra_games` setting; a button comes with the app window)
+- [x] Add a game by hand (under **Games** in the settings window, or the `extra_games` setting)
 
 ## After version 1
 
@@ -91,7 +91,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 
 - [x] Optional sound when a clip is saved
 - [x] Screenshot hotkey, with an on/off switch
-- [x] Extra clip hotkeys, each with its own length (15 seconds to 5 minutes, or custom)
+- [x] Extra clip hotkeys, each with its own length (1 second to 1 hour)
 - [x] Tap or hold: one key does two lengths
 - [ ] Mouse side buttons and controller buttons as hotkeys
 - [x] Clip names with the game, date and time
