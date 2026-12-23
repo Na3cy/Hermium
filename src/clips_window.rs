@@ -4,18 +4,19 @@
 
 use crate::clips::{self, Clip, Filter};
 use crate::settings::Settings;
-use crate::shrink::{self, Shrunk};
+use crate::shrink::{self, Progress, Shrunk};
 use crate::trim::{self, Picture};
 use crate::trim_window::TrimWindow;
 use crate::window::{self, Work};
 use crate::{file_name, shell};
 use eframe::egui::{
-    Button, CentralPanel, ComboBox, Context, Image, Key, Label, Panel, RichText, ScrollArea,
-    TextEdit, TextureHandle, Ui, Vec2,
+    Align, Button, CentralPanel, ComboBox, Context, Image, Key, Label, Layout, Panel, ProgressBar,
+    RichText, ScrollArea, TextEdit, TextureHandle, Ui, Vec2,
 };
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The space for the picture of a clip. Every row is as high as this.
@@ -24,6 +25,8 @@ const PICTURE: Vec2 = Vec2::new(160.0, 90.0);
 const PICTURE_AT: f64 = 1.0;
 /// How often to look for new clips.
 const LOOK_AGAIN: Duration = Duration::from_secs(2);
+/// How often to draw the progress bar again. Only while a clip is being shrunk.
+const MOVE_BAR: Duration = Duration::from_millis(200);
 
 /// The choice that shows the clips of every game.
 const ALL_GAMES: &str = "All games";
@@ -38,7 +41,7 @@ pub fn run() -> Result<(), String> {
     })?;
     // Closed while shrinking? Finish that first, or half a video would stay behind.
     if let Some(shrinking) = &clips.borrow().shrinking {
-        shrinking.wait();
+        shrinking.work.wait();
     }
     Ok(())
 }
@@ -58,12 +61,19 @@ struct ClipsWindow {
     loading: Option<(Clip, Work<Picture>)>,
     /// The clip to shrink as soon as no picture is being made.
     shrink_next: Option<PathBuf>,
-    shrinking: Option<Work<Shrunk>>,
+    shrinking: Option<Shrinking>,
     /// While you trim a clip, this is shown instead of the list.
     trimming: Option<TrimWindow>,
     renaming: Option<Renaming>,
     /// What to tell the person, at the bottom.
     message: String,
+}
+
+/// The clip that is being shrunk.
+struct Shrinking {
+    clip: PathBuf,
+    progress: Arc<Progress>,
+    work: Work<Shrunk>,
 }
 
 /// The clip that is getting another name.
@@ -109,7 +119,10 @@ impl ClipsWindow {
             self.filter.forget_empty_game(&self.clips);
             self.looked = Some(Instant::now());
         }
-        Panel::bottom("message").show(ui, |ui| ui.label(&self.message));
+        Panel::bottom("message").show(ui, |ui| {
+            self.show_shrinking(ui);
+            ui.label(&self.message);
+        });
         Panel::top("filter").show(ui, |ui| self.show_filter(ui));
         let mut visible = Vec::new();
         CentralPanel::default().show(ui, |ui| {
@@ -141,6 +154,37 @@ impl ClipsWindow {
         self.pictures.retain(|(clip, _)| visible.contains(clip));
         self.start_next(ui.ctx(), &visible);
         ui.ctx().request_repaint_after(LOOK_AGAIN);
+    }
+
+    /// Draws how far shrinking is, with a button to cancel it. Nothing if no clip is being shrunk.
+    fn show_shrinking(&mut self, ui: &mut Ui) {
+        // A clip that has to wait for a picture first is at 0%.
+        let (clip, done, stopping) = match (&self.shrinking, &self.shrink_next) {
+            (Some(Shrinking { clip, progress, .. }), _) => {
+                (clip, progress.done(), progress.is_cancelled())
+            }
+            (None, Some(clip)) => (clip, 0.0, false),
+            (None, None) => return,
+        };
+        ui.add(Label::new(format!("Shrinking {}", file_name(clip))).truncate());
+        // From right to left, so the bar gets all the space that Cancel leaves.
+        let from_the_right = Layout::right_to_left(Align::Center);
+        let cancel = ui.horizontal(|ui| {
+            ui.with_layout(from_the_right, |ui| {
+                let cancel = ui.add_enabled(!stopping, Button::new("Cancel"));
+                ui.add(ProgressBar::new(done).show_percentage());
+                cancel.clicked()
+            })
+        });
+        if cancel.inner.inner {
+            if let Some(shrinking) = &self.shrinking {
+                shrinking.progress.cancel(); // `use_results` says so when it has stopped
+            } else {
+                self.shrink_next = None;
+                self.message = "Not shrunk: you cancelled it.".to_string();
+            }
+        }
+        ui.ctx().request_repaint_after(MOVE_BAR);
     }
 
     /// Draws the search box and the list of games at the top.
@@ -206,7 +250,7 @@ impl ClipsWindow {
         }
         let shrink = ui.add_enabled(free, Button::new("Shrink for Discord"));
         if shrink.clicked() {
-            self.message = format!("Shrinking {}...", file_name(clip));
+            self.message.clear();
             self.shrink_next = Some(clip.to_path_buf());
         }
         if ui.button("Rename").clicked() {
@@ -272,7 +316,7 @@ impl ClipsWindow {
             self.pictures.push((clip.clone(), picture));
             self.loading = None;
         }
-        if let Some(result) = self.shrinking.as_ref().and_then(Work::finished) {
+        if let Some(result) = self.shrinking.as_ref().and_then(|s| s.work.finished()) {
             self.message = match result {
                 Ok(Shrunk::Made(file)) => format!("Ready to share: {}", file_name(&file)),
                 Ok(Shrunk::AlreadyFits(file)) => {
@@ -294,7 +338,16 @@ impl ClipsWindow {
         }
         if let Some(clip) = self.shrink_next.take() {
             let limit = self.settings.upload_limit_mb;
-            self.shrinking = Some(Work::start(window, move || shrink::shrink(&clip, limit)));
+            let progress = Arc::new(Progress::default());
+            let work = Work::start(window, {
+                let (clip, progress) = (clip.clone(), progress.clone());
+                move || shrink::shrink(&clip, limit, &progress)
+            });
+            self.shrinking = Some(Shrinking {
+                clip,
+                progress,
+                work,
+            });
             return;
         }
         let has_picture = |clip: &&Clip| self.pictures.iter().any(|(of, _)| of == *clip);

@@ -13,6 +13,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   clip. Off until you choose **Length when held** in the settings window, or `hold_seconds`.
 - Point at the tray icon to see what is recorded and how much is ready, for example "42 of 60 seconds ready". The
   tray menu shows it at the top too.
+- **Shrink for Discord** in **My clips...** shows how far it is, and you can cancel it. If you cancel, or if it
+  fails, an older small version of the clip stays.
 
 ### Changed
 
