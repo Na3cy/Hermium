@@ -130,8 +130,7 @@ fn run() -> Result<(), String> {
         "Settings file: {}",
         Settings::file_path().display()
     ));
-    let settings_file = format!("The settings are in {}", Settings::file_path().display());
-    let settings = Settings::load().map_err(|error| format!("{error}.\n\n{settings_file}"))?;
+    let (settings, settings_window) = load_settings()?;
     log::say(&format!(
         "Hermium {} started with {settings:?}",
         env!("CARGO_PKG_VERSION")
@@ -179,7 +178,7 @@ fn run() -> Result<(), String> {
         recorded,
         updates,
         clips_window: None,
-        settings_window: None,
+        settings_window,
         trim_window: None,
         shrinking: None,
     };
@@ -569,6 +568,31 @@ fn saved_ding(settings: &Settings) -> Ding {
 fn popup(settings: &Settings, text: &str, ding: Ding) {
     if settings.show_popups {
         popup_window::show(settings.monitor, text, ding);
+    }
+}
+
+/// Reads the settings. If the file is damaged, opens the settings window, which says what is wrong
+/// and can repair it, and waits until it is saved. Also returns that window, if it is open.
+fn load_settings() -> Result<(Settings, Option<Child>), String> {
+    let mut window = None;
+    loop {
+        let error = match Settings::load() {
+            Ok(settings) => return Ok((settings, window)),
+            Err(error) => error,
+        };
+        if window.is_none() {
+            log::problem(&error.to_string());
+            open_window(&mut window, SETTINGS_ARGUMENT);
+        }
+        // Closed without saving, or it didn't open at all.
+        if !matches!(window.as_mut().map(Child::try_wait), Some(Ok(None))) {
+            let file = Settings::file_path();
+            return Err(format!(
+                "{error}.\n\nThe settings are in {}",
+                file.display()
+            ));
+        }
+        std::thread::sleep(HALF_WRITTEN);
     }
 }
 

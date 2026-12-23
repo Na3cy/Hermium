@@ -549,6 +549,8 @@ mod tests {
         let saved = std::fs::read_to_string(&path).unwrap();
         assert_eq!(Settings::from_json(&saved).unwrap(), Settings::default());
 
+        assert!(!path.with_extension("json.new").exists());
+
         // A good file is simply replaced, so the copy stays what it was.
         save(&Settings::default(), &path, false).unwrap();
         assert_eq!(std::fs::read_to_string(&copy).unwrap(), "{ oops");
