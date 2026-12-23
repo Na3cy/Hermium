@@ -43,7 +43,7 @@ use encoder::Encoder;
 use games::Game;
 use hotkey::{Hotkey, HotkeyError};
 use popup_window::Ding;
-use replay::StartTime;
+use replay::{ReplayError, StartTime};
 use settings::Settings;
 use shrink::Shrunk;
 use sound::{Moment, Sound, Source};
@@ -330,7 +330,7 @@ impl App {
             start,
             &output,
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(|error| not_saved(&output, &error))?;
         // All in one popup, because a second one would replace the first before you see it.
         let problems: Vec<String> = sounds.iter().filter_map(Sound::problem).collect();
         let text = if problems.is_empty() {
@@ -532,6 +532,21 @@ fn file_name(file: &Path) -> String {
 fn place(file: &Path) -> String {
     let folder = file.parent().unwrap_or(file);
     format!("It is in {}", folder.display())
+}
+
+/// The number FFmpeg stops with if there is no space left on the disk.
+const DISK_FULL: i32 = -28;
+
+/// Why the clip `output` could not be saved, in words. Also removes what there is of it, because
+/// half a clip doesn't play.
+fn not_saved(output: &Path, error: &ReplayError) -> String {
+    let _ = std::fs::remove_file(output); // often there is nothing to remove
+    match error {
+        ReplayError::SaveFailed(status) if status.code() == Some(DISK_FULL) => {
+            "the disk with your clips is full. Make some room and try again".to_string()
+        }
+        _ => error.to_string(),
+    }
 }
 
 fn create_folder(folder: &Path) -> Result<(), String> {
@@ -974,6 +989,8 @@ fn first_word(game_folder: &str) -> &str {
 mod tests {
     use super::*;
     use settings::ExtraHotkey;
+    use std::os::windows::process::ExitStatusExt;
+    use std::process::ExitStatus;
 
     fn with_extra(clip_seconds: u32, extra: u32) -> Settings {
         Settings {
@@ -1015,6 +1032,18 @@ mod tests {
         assert!(crashes.try_again(short));
         assert!(crashes.try_again(short));
         assert!(!crashes.try_again(short));
+    }
+
+    #[test]
+    fn a_clip_that_could_not_be_saved_is_removed() {
+        let half = std::env::temp_dir().join(format!("hermium-half-{}.mp4", std::process::id()));
+        std::fs::write(&half, "half").unwrap();
+        let failed =
+            |code: i32| ReplayError::SaveFailed(ExitStatus::from_raw(code.cast_unsigned()));
+        assert!(not_saved(&half, &failed(DISK_FULL)).contains("is full"));
+        assert!(!half.exists());
+        // Nothing to remove is fine too.
+        assert!(not_saved(&half, &failed(1)).contains("saving the clip failed"));
     }
 
     #[test]
