@@ -24,6 +24,8 @@ pub enum TrimError {
     Start(#[source] std::io::Error),
     #[error("there is no picture at this moment of the clip")]
     NoPicture,
+    #[error("the disk with this clip is full. Make some room and try again")]
+    DiskFull,
     #[error("FFmpeg stopped with an error ({0})")]
     Failed(ExitStatus),
 }
@@ -112,7 +114,11 @@ pub fn cut(clip: &Path, start: f64, end: f64, sounds: &[Sound]) -> Result<PathBu
         return Ok(output);
     }
     let _ = std::fs::remove_file(&output); // don't leave half a clip behind
-    Err(TrimError::Failed(status))
+    Err(if ffmpeg::disk_was_full(status) {
+        TrimError::DiskFull
+    } else {
+        TrimError::Failed(status)
+    })
 }
 
 /// The instructions for FFmpeg. Kept separate so tests can check them.
