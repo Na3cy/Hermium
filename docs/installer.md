@@ -73,7 +73,9 @@ which runs `build.ps1` on a Windows machine.
   installer, the FFmpeg source code and `SHA256SUMS.txt` can be downloaded from the run's
   page for 7 days. Nothing is released.
 - **To make a release:**
-  1. Set the version in `Cargo.toml` (for example `0.1.0-beta.1`), in a pull request.
+  1. Set the version in `Cargo.toml` (for example `0.1.0-beta.1`), then run `cargo check`
+     so `Cargo.lock` gets the new version too. Commit both files in a pull request. CI
+     builds with `--locked`, so it fails if `Cargo.lock` still has the old version.
   2. After it is merged, tag that commit with the same version and a `v` in front, and push
      the tag:
 
