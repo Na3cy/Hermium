@@ -26,6 +26,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   so. Before, it quit at the start.
 - If nothing is recorded yet, the message now gives both possible reasons: Hermium has just started, or nothing has
   moved on the screen yet. Windows sends no new pictures while the screen stands still.
+- The settings window only accepts a full path for the clips folder, and takes the quotes off a path you pasted.
+  Before, it said "Saved", but clips could end up in the wrong place or could not be saved.
 
 ### Fixed
 
