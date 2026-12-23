@@ -33,11 +33,28 @@ pub struct Game {
 /// The known games plus the person's own (`extra_games` in settings.json).
 pub fn list(extra_games: &[String]) -> Result<Vec<Game>, serde_json::Error> {
     let mut games: Vec<Game> = serde_json::from_str(KNOWN_GAMES)?;
-    games.extend(extra_games.iter().map(|program| Game {
+    let own = extra_games.iter().filter_map(|text| program_name(text));
+    games.extend(own.map(|program| Game {
         name: program.clone(),
-        programs: vec![program.clone()],
+        programs: vec![program],
     }));
     Ok(games)
+}
+
+/// The name Windows shows for a program, however someone wrote it down: `MyGame`, `MyGame.EXE`
+/// and `"C:\Games\MyGame.exe"` all become `MyGame.exe`. `None` if there is no name in it.
+fn program_name(text: &str) -> Option<String> {
+    let file = text.rsplit(['\\', '/']).next()?; // what comes after the last folder
+    let file = file.trim_matches(|letter: char| letter == '"' || letter.is_whitespace());
+    let name = match file
+        .len()
+        .checked_sub(4)
+        .and_then(|at| file.split_at_checked(at))
+    {
+        Some((name, ending)) if ending.eq_ignore_ascii_case(".exe") => name,
+        _ => file,
+    };
+    (!name.is_empty()).then(|| format!("{name}.exe"))
 }
 
 /// The game called `playing` if it is still among the running programs, so a second game doesn't
@@ -133,6 +150,28 @@ mod tests {
         assert_eq!(find(&["explorer.exe", "CS2.EXE"]), Some("Counter-Strike 2"));
         assert_eq!(find(&["mygame.exe"]), Some("MyGame.exe"));
         assert_eq!(find(&["explorer.exe", "notcs2.exe"]), None);
+    }
+
+    #[test]
+    fn your_own_game_is_found_however_you_wrote_it() {
+        for text in [
+            "MyGame.exe",
+            "MyGame",
+            " mygame.EXE ",
+            "C:\\Games\\My Game\\MyGame.exe",
+            "\"C:/Games/MyGame.exe\"",
+        ] {
+            let games = list(&strings(&[text])).unwrap();
+            let found = find_running(&games, &strings(&["MyGame.exe"]), "");
+            let folder = found.map(|game| folder_name(&game.name).to_lowercase());
+            assert_eq!(folder.as_deref(), Some("mygame"), "{text}");
+        }
+        // Dots and other letters in the name are fine, and an empty line is no game.
+        assert_eq!(program_name("Game 2.0").as_deref(), Some("Game 2.0.exe"));
+        assert_eq!(program_name("ゲーム").as_deref(), Some("ゲーム.exe"));
+        for nothing in ["", "  ", "C:\\Games\\", ".exe"] {
+            assert_eq!(program_name(nothing), None, "{nothing}");
+        }
     }
 
     #[test]
