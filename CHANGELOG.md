@@ -33,6 +33,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Without an NVIDIA card, the sound was a bit late on some PCs.
 - Hermium starts on a clean Windows. Before, it only started if another program had already installed
   Microsoft's `VCRUNTIME140.dll`.
+- If Windows is too busy to show the tray icon, for example right after you sign in, Hermium keeps trying. Before, the
+  icon stayed away until you started Hermium again.
 - If `settings.json` is damaged, Hermium opens the settings window so you can repair it. Before, it quit. A power cut
   while saving the settings no longer damages the file.
 - In a clip saved right after the recording started, the sound could be a bit early.
