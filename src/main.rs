@@ -49,7 +49,7 @@ use shrink::Shrunk;
 use sound::{Moment, Sound, Source};
 use status::Status;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitCode};
+use std::process::{Child, Command, ExitCode, ExitStatus};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -541,6 +541,7 @@ fn place(file: &Path) -> String {
 
 /// The number FFmpeg stops with if there is no space left on the disk.
 const DISK_FULL: i32 = -28;
+const RECORDING_DISK_FULL: &str = "the disk with the recording is full";
 
 /// Why the clip `output` could not be saved, in words. Also removes what there is of it, because
 /// half a clip doesn't play.
@@ -669,7 +670,7 @@ fn record(
             && let Ok(Some(status)) = child.try_wait()
         {
             stop(&mut ffmpeg, recorded);
-            let problem = format!("FFmpeg stopped by itself ({status})");
+            let problem = why_stopped(status);
             if let Err(error) = after_crash(&settings, &problem, &mut crashes, started.elapsed()) {
                 return error;
             }
@@ -799,14 +800,39 @@ fn after_crash(
     lasted: Duration,
 ) -> Result<(), String> {
     log::problem(&format!("{problem}."));
+    let (popup, advice) = after_stopping(problem);
     if !crashes.try_again(lasted) {
         return Err(format!(
-            "the recording keeps stopping: {problem}.\n\
-             Please report it at https://github.com/Na3cy/Hermium/issues"
+            "the recording keeps stopping: {problem}.\n{advice}"
         ));
     }
-    warn(settings, "The recording stopped. Starting it again");
+    warn(settings, popup);
     Ok(())
+}
+
+/// Why FFmpeg stopped recording by itself, in words.
+fn why_stopped(status: ExitStatus) -> String {
+    if status.code() == Some(DISK_FULL) {
+        RECORDING_DISK_FULL.to_string()
+    } else {
+        format!("FFmpeg stopped by itself ({status})")
+    }
+}
+
+/// What to say if the recording stopped because of `problem`: the popup when it starts again, and
+/// the advice when Hermium gives up.
+fn after_stopping(problem: &str) -> (&'static str, &'static str) {
+    if problem == RECORDING_DISK_FULL {
+        (
+            "The disk with the recording is full. Starting it again. Make some room if this comes back",
+            "Make some room, then start Hermium again",
+        )
+    } else {
+        (
+            "The recording stopped. Starting it again",
+            "Please report it at https://github.com/Na3cy/Hermium/issues",
+        )
+    }
 }
 
 /// The recording couldn't start. Right after a crash, the graphics card may just need a moment
@@ -1020,7 +1046,6 @@ mod tests {
     use super::*;
     use settings::ExtraHotkey;
     use std::os::windows::process::ExitStatusExt;
-    use std::process::ExitStatus;
 
     fn with_extra(clip_seconds: u32, extra: u32) -> Settings {
         Settings {
@@ -1074,6 +1099,18 @@ mod tests {
         assert!(!half.exists());
         // Nothing to remove is fine too.
         assert!(not_saved(&half, &failed(1)).contains("saving the clip failed"));
+    }
+
+    #[test]
+    fn a_full_disk_asks_for_room_and_not_for_a_report() {
+        let stopped = |code: i32| why_stopped(ExitStatus::from_raw(code.cast_unsigned()));
+        let (popup, advice) = after_stopping(&stopped(DISK_FULL));
+        assert!(popup.contains("is full"));
+        assert!(advice.contains("Make some room"));
+
+        let (popup, advice) = after_stopping(&stopped(1));
+        assert!(!popup.contains("full"));
+        assert!(advice.contains("report it"));
     }
 
     #[test]
