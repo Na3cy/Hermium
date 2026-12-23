@@ -8,6 +8,8 @@
 
 use crate::hotkey::{Hotkey, HotkeyError};
 use serde::{Deserialize, Serialize};
+use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// The loudest you can make the microphone, in percent.
@@ -322,6 +324,7 @@ impl Settings {
     }
 
     /// Checks the settings and writes them to `path`, nicely spaced out so it is easy to read.
+    /// Writes a new file first and then swaps the two, so a power cut can't leave half a file.
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
         self.check()?;
         let io_error = |source| SettingsError::Io {
@@ -332,7 +335,12 @@ impl Settings {
             std::fs::create_dir_all(folder).map_err(io_error)?;
         }
         let text = serde_json::to_string_pretty(self)?;
-        std::fs::write(path, text).map_err(io_error)
+        let new = path.with_extension("json.new");
+        let mut file = File::create(&new).map_err(io_error)?;
+        file.write_all(text.as_bytes()).map_err(io_error)?;
+        file.sync_all().map_err(io_error)?; // wait until it is really on the disk
+        drop(file);
+        std::fs::rename(&new, path).map_err(io_error)
     }
 
     /// The resolution, fps and bitrate to record with: from the preset, or your own for "custom".
