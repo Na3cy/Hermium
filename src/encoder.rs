@@ -74,12 +74,14 @@ impl Encoder {
         args.iter().map(ToString::to_string).collect()
     }
 
-    /// How long after recording a picture this encoder gives it back. The one of Windows always
-    /// keeps the last 16 pictures to itself.
+    /// How long after recording a picture this encoder gives it back.
     pub fn delay(self, fps: u32) -> Duration {
         match self {
             Encoder::Nvidia => Duration::ZERO,
-            Encoder::Processor => Duration::from_secs(16) / fps.max(1),
+            Encoder::Processor => {
+                let processors = std::thread::available_parallelism().map_or(1, usize::from);
+                Duration::from_secs(1) * held_back(processors) / fps.max(1)
+            }
         }
     }
 
@@ -125,6 +127,12 @@ impl Encoder {
             Encoder::Nvidia => None,
         }
     }
+}
+
+/// How many pictures the encoder of Windows always keeps to itself, on a PC with this many logical
+/// `processors`. We measured 12 with 12 processors, and 16 with 28.
+fn held_back(processors: usize) -> u32 {
+    u32::try_from(processors).map_or(16, |processors| processors.min(16))
 }
 
 /// Picks the first encoder that works: NVIDIA in the format you want, NVIDIA in H.264, and then
@@ -222,7 +230,14 @@ mod tests {
             None
         );
         assert_eq!(Encoder::Nvidia.delay(60), Duration::ZERO);
-        assert_eq!(Encoder::Processor.delay(32), Duration::from_millis(500));
+        assert!(Encoder::Processor.delay(60) > Duration::ZERO);
+    }
+
+    #[test]
+    fn the_processor_keeps_some_pictures_to_itself() {
+        assert_eq!(held_back(4), 4);
+        assert_eq!(held_back(12), 12);
+        assert_eq!(held_back(28), 16);
     }
 
     #[test]
