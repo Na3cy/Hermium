@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{E_ACCESSDENIED, ERROR_NOT_FOUND};
 use windows::Win32::Media::Audio::{
@@ -155,12 +155,6 @@ impl Moment {
         }
         let units = i128::from(count) * 10_000_000 / i128::from(per_second.max(1));
         Moment(i64::try_from(units).unwrap_or(i64::MAX))
-    }
-
-    /// The same moment as `time`, which is how files remember when they were changed.
-    pub fn from_system_time(time: SystemTime) -> Moment {
-        let age = SystemTime::now().duration_since(time).unwrap_or_default();
-        Moment::now().plus_seconds(-age.as_secs_f64())
     }
 
     #[allow(clippy::cast_possible_truncation)] // fits for thousands of years
@@ -767,7 +761,5 @@ mod tests {
         let later = start.plus_seconds(1.5);
         assert_eq!(later.samples_since(start), 72_000);
         assert!((later.seconds_since(start) - 1.5).abs() < 1e-9);
-        let file_time = Moment::from_system_time(SystemTime::now());
-        assert!(Moment::now() >= file_time);
     }
 }

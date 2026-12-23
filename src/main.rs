@@ -43,6 +43,7 @@ use encoder::Encoder;
 use games::Game;
 use hotkey::{Hotkey, HotkeyError};
 use popup_window::Ding;
+use replay::StartTime;
 use settings::Settings;
 use shrink::Shrunk;
 use sound::{Moment, Sound, Source};
@@ -218,17 +219,8 @@ struct Recording {
     game_folder: String,
     /// The sounds that belong to it, unless they are turned off.
     sounds: Vec<Sound>,
-    /// When the first picture was recorded, as far as we know. Needed to add the right sound.
-    start: Option<Moment>,
-}
-
-impl Recording {
-    /// Looks again when the recording started. The earliest answer is the best one.
-    fn update_start(&mut self, buffer: &Path) {
-        let delay = self.encoder.delay(self.settings.video().fps);
-        let found = replay::recording_start(buffer, delay);
-        self.start = self.start.into_iter().chain(found).min();
-    }
+    /// When the first picture was recorded. Needed to add the right sound.
+    start: StartTime,
 }
 
 /// Everything the main thread needs to do what the hotkeys and the menu ask for.
@@ -315,16 +307,15 @@ impl App {
     /// Returns the new file, and what to tell the person about it.
     /// `seconds` is the length of the clip, or `None` for the usual length.
     fn save_clip(&self, seconds: Option<u32>) -> Result<(PathBuf, String), String> {
-        let mut recorded = lock(&self.recorded); // held until the clip is saved
-        let Some(recording) = recorded.as_mut() else {
+        let recorded = lock(&self.recorded); // held until the clip is saved
+        let Some(recording) = recorded.as_ref() else {
             return Err("no game has been recorded yet, so there is nothing to save".to_string());
         };
         let folder = self.settings.output_folder.join(&recording.game_folder);
         create_folder(&folder)?;
         let now = log::now_for_file_name();
         let output = replay::unique_path(&folder, first_word(&recording.game_folder), &now, "mp4");
-        recording.update_start(&self.buffer);
-        let (sounds, start) = (&recording.sounds, recording.start);
+        let (sounds, start) = (&recording.sounds, recording.start.get(&self.buffer));
         // Use the settings the buffer was recorded with. The current ones may be newer. Only the
         // volume can still be changed afterwards.
         let volume = self.settings.microphone_volume;
@@ -724,20 +715,16 @@ fn record(
     }
 }
 
-/// Looks again when the recording started, and changes what the tray icon says. `status` gets the
-/// time of the first picture, if there is one. Does nothing while a clip is being saved: there
-/// is always a next time.
+/// Changes what the tray icon says. `status` gets the time of the first picture, if there is
+/// something to save. Does nothing while a clip is being saved: there is always a next time.
 fn update_status<'a>(
     settings: &Settings,
     buffer: &Path,
     recorded: &Recorded,
     status: impl FnOnce(Option<Moment>) -> Status<'a>,
 ) {
-    if let Ok(mut recorded) = recorded.try_lock() {
-        if let Some(recording) = recorded.as_mut() {
-            recording.update_start(buffer);
-        }
-        let start = recorded.as_ref().and_then(|recording| recording.start);
+    if let Ok(recorded) = recorded.try_lock() {
+        let start = recorded.as_ref().and_then(|r| r.start.get(buffer));
         tray::show_status(&status(start).text(settings.clip_seconds));
     }
 }
@@ -879,7 +866,8 @@ fn start(
         // Starting empties the buffer, so wait here if a clip is being saved right now.
         let mut recorded = lock(recorded);
         *recorded = None; // lets go of the old sound file, so it can be removed
-        let ffmpeg = replay::start(&fitting, encoder, buffer).map_err(|e| e.to_string())?;
+        let (ffmpeg, start) =
+            replay::start(&fitting, encoder, buffer).map_err(|e| e.to_string())?;
         let sounds: Result<Vec<Sound>, _> = sources(settings)
             .into_iter()
             .map(|source| Sound::start(buffer, source, settings.longest_clip()))
@@ -894,7 +882,7 @@ fn start(
                 String::new()
             },
             sounds: sounds.map_err(|e| e.to_string())?,
-            start: None,
+            start,
         });
         ffmpeg
     };
