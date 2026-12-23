@@ -27,6 +27,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Without an NVIDIA card, the sound was a bit late on some PCs.
 - Hermium starts on a clean Windows. Before, it only started if another program had already installed
   Microsoft's `VCRUNTIME140.dll`.
 - In a clip saved right after the recording started, the sound could be a bit early.
