@@ -304,6 +304,7 @@ impl App {
     /// Returns the new file, and what to tell the person about it.
     fn take_screenshot(&self) -> Result<(PathBuf, String), String> {
         let folder = &self.settings.output_folder;
+        create_folder(folder)?; // its drive may have been plugged in after Hermium started
         let output = replay::unique_path(folder, "Screenshot", &log::now_for_file_name(), "png");
         screenshot::take(&self.settings, &output).map_err(|e| e.to_string())?;
         Ok((output, "Screenshot saved".to_string()))
