@@ -144,7 +144,6 @@ fn run() -> Result<(), String> {
     // If another program has the clip hotkey, keep going and say so once the popups work, so
     // it can be changed in the settings window. Save clip in the tray menu still works.
     let clip_key = claim(SAVE_CLIP, &settings.hotkey);
-    create_folder(&settings.output_folder)?;
 
     // The popups and the tray icon are a bonus: without them, the hotkeys still work. The
     // popups come early, so they can show the problems below.
@@ -191,6 +190,13 @@ fn run() -> Result<(), String> {
         Err(error) => app.warn(&format!(
             "The clip hotkey doesn't work: {error} in Settings. Until then, Save clip in the tray menu still works"
         )),
+    }
+    // Keep going without the clips folder too: it can be on a drive that isn't plugged in yet.
+    // Saving a clip tries to make it again.
+    if let Err(error) = create_folder(&app.settings.output_folder) {
+        app.warn(&format!(
+            "Clips can't be saved yet: {error}. Plug in the drive, or choose another folder in Settings"
+        ));
     }
     app.claim_screenshot_key();
     app.claim_extra_keys();
