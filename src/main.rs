@@ -48,7 +48,7 @@ use shrink::Shrunk;
 use sound::{Moment, Sound, Source};
 use status::Status;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitCode, ExitStatus};
+use std::process::{Child, Command, ExitCode};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -633,7 +633,8 @@ fn record(
             && let Ok(Some(status)) = child.try_wait()
         {
             stop(&mut ffmpeg, recorded);
-            if let Err(error) = after_crash(&settings, status, &mut crashes, started.elapsed()) {
+            let problem = format!("FFmpeg stopped by itself ({status})");
+            if let Err(error) = after_crash(&settings, &problem, &mut crashes, started.elapsed()) {
                 return error;
             }
             restarting = true;
@@ -643,14 +644,20 @@ fn record(
             Ok(Some(target)) if ffmpeg.is_none() && !restarting => {
                 screen = SizeWatch::started(screens::size_now(settings.monitor));
                 what = with_screen(target, &settings);
-                match start(&settings, target, buffer, recorded) {
-                    Ok(child) => ffmpeg = Some(child),
-                    Err(error) => return error,
-                }
                 started = Instant::now();
+                match start(&settings, target, buffer, recorded, &crashes) {
+                    Ok(child) => ffmpeg = Some(child),
+                    Err(error) => {
+                        if let Err(error) = after_failed_start(&settings, error, &mut crashes) {
+                            return error;
+                        }
+                        restarting = true;
+                    }
+                }
             }
             Ok(None) if ffmpeg.is_some() => {
                 stop(&mut ffmpeg, recorded);
+                crashes = Crashes::default();
                 log::say(&format!(
                     "The game closed. You can still press {} to save its last {} seconds, until the next game starts.",
                     settings.hotkey, settings.clip_seconds
@@ -709,12 +716,7 @@ fn record(
                 Ok(games) => games,
                 Err(error) => return error,
             };
-            // Only start over if something has to be recorded differently now.
-            let video = |settings: &Settings| {
-                let screen = screens::size(settings.monitor);
-                replay::buffer_args(settings, Encoder::Nvidia, screen)
-            };
-            if video(&settings) != video(&new) || sources(&settings) != sources(&new) {
+            if recorded_differently(&settings, &new) {
                 stop(&mut ffmpeg, recorded);
             }
             settings = new;
@@ -740,23 +742,45 @@ fn update_status<'a>(
     }
 }
 
-/// Tells the person that the recording stopped by itself after `lasted`. It starts again soon, or
-/// this returns the reason to give up.
+/// Whether the recording has to start over to use the `new` settings.
+fn recorded_differently(old: &Settings, new: &Settings) -> bool {
+    let video = |settings: &Settings| {
+        let screen = screens::size(settings.monitor);
+        replay::buffer_args(settings, Encoder::Nvidia, screen)
+    };
+    video(old) != video(new) || sources(old) != sources(new)
+}
+
+/// Tells the person that the recording stopped after `lasted`, because of `problem`. It starts
+/// again soon, or this returns the reason to give up.
 fn after_crash(
     settings: &Settings,
-    status: ExitStatus,
+    problem: &str,
     crashes: &mut Crashes,
     lasted: Duration,
 ) -> Result<(), String> {
-    log::problem(&format!("FFmpeg stopped by itself ({status})."));
+    log::problem(&format!("{problem}."));
     if !crashes.try_again(lasted) {
         return Err(format!(
-            "the recording keeps stopping unexpectedly ({status}).\n\
+            "the recording keeps stopping: {problem}.\n\
              Please report it at https://github.com/Na3cy/Hermium/issues"
         ));
     }
     warn(settings, "The recording stopped. Starting it again");
     Ok(())
+}
+
+/// The recording couldn't start. Right after a crash, the graphics card may just need a moment
+/// longer, so that counts as one more crash. Otherwise this returns the `error`.
+fn after_failed_start(
+    settings: &Settings,
+    error: String,
+    crashes: &mut Crashes,
+) -> Result<(), String> {
+    if !crashes.any() {
+        return Err(error);
+    }
+    after_crash(settings, &error, crashes, Duration::ZERO)
 }
 
 /// How many times in a row to start the recording again after it stopped by itself.
@@ -777,6 +801,21 @@ impl Crashes {
         }
         self.0 += 1;
         self.0 <= RETRIES
+    }
+
+    /// Whether the recording stopped by itself since the last time all was fine.
+    fn any(&self) -> bool {
+        self.0 > 0
+    }
+
+    /// Whether to wait for the encoder the recording had `before`, instead of using the `found`
+    /// one. After a crash, an NVIDIA card may need a few seconds, and until the next start the
+    /// processor would make smaller videos. Only the last try takes whatever works.
+    fn wait_for_nvidia(&self, before: Option<Encoder>, found: Encoder) -> bool {
+        self.any()
+            && self.0 < RETRIES
+            && before == Some(Encoder::Nvidia)
+            && found == Encoder::Processor
     }
 }
 
@@ -826,8 +865,13 @@ fn start(
     target: &str,
     buffer: &Path,
     recorded: &Recorded,
+    crashes: &Crashes,
 ) -> Result<Child, String> {
     let (encoder, fitting) = replay::find_encoder(settings).map_err(|e| e.to_string())?;
+    let before = lock(recorded).as_ref().map(|recording| recording.encoder);
+    if crashes.wait_for_nvidia(before, encoder) {
+        return Err("the NVIDIA graphics card doesn't answer yet".to_string());
+    }
     // The size the clips really have, which can be smaller than the chosen quality on a wide screen.
     let size = replay::clip_size(&fitting, encoder, screens::size(fitting.monitor));
     let note = encoder.note(settings.codec, &fitting, size);
@@ -976,6 +1020,18 @@ mod tests {
         assert!(crashes.try_again(short));
         assert!(crashes.try_again(short));
         assert!(!crashes.try_again(short));
+    }
+
+    #[test]
+    fn after_a_crash_the_nvidia_card_gets_two_chances() {
+        let (nvidia, processor) = (Encoder::Nvidia, Encoder::Processor);
+        let before = Some(nvidia);
+        assert!(!Crashes(0).wait_for_nvidia(before, processor)); // no crash, so a normal start
+        assert!(Crashes(1).wait_for_nvidia(before, processor));
+        assert!(Crashes(2).wait_for_nvidia(before, processor));
+        assert!(!Crashes(3).wait_for_nvidia(before, processor)); // better small than nothing
+        assert!(!Crashes(1).wait_for_nvidia(before, nvidia)); // it works again
+        assert!(!Crashes(1).wait_for_nvidia(Some(processor), processor)); // it never had NVIDIA
     }
 
     #[test]
