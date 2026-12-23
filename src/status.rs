@@ -8,9 +8,9 @@ use crate::sound::Moment;
 pub enum Status<'a> {
     /// No game runs. `clip` is whether the last game can still be saved.
     Waiting { clip: bool },
-    /// The recording stopped for a moment, to start again with the screen's new size.
+    /// The recording starts again in a moment, after a crash or with the screen's new size.
     Restarting,
-    /// The recording stopped by itself. Hermium quits after its error message is closed.
+    /// The recording can't go on. Hermium quits after its error message is closed.
     Stopped,
     /// Recording `what`. `seconds` is how much was recorded, or `None` if nothing can be saved yet.
     Recording { what: &'a str, seconds: Option<f64> },
