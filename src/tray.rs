@@ -11,6 +11,7 @@
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
+use crate::log;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -23,10 +24,10 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetCursorPos, GetMessageW, IDI_APPLICATION, LoadIconW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG,
-    PostMessageW, PostThreadMessageW, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow,
-    TPM_NONOTIFY, TPM_RETURNCMD, TrackPopupMenu, WM_APP, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP,
-    WNDCLASSW,
+    GetCursorPos, GetMessageW, IDI_APPLICATION, KillTimer, LoadIconW, MF_GRAYED, MF_SEPARATOR,
+    MF_STRING, MSG, PostMessageW, PostThreadMessageW, RegisterClassW, RegisterWindowMessageW,
+    SetForegroundWindow, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TrackPopupMenu, WM_APP,
+    WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
 };
 use windows_sys::core::{PCWSTR, w};
 
@@ -46,6 +47,9 @@ const MENU: [(i32, PCWSTR); 8] = [
 const ICON_CLICKED: u32 = WM_APP + 1;
 /// We send this message to the main thread when a menu item is chosen. `wParam` is the action's number.
 pub const MENU_CHOSEN: u32 = WM_APP + 2;
+/// Tries again to show the icon, if Windows refused.
+const ICON_TIMER: usize = 1;
+const ICON_RETRY_MS: u32 = 2000;
 /// The number of the main thread, which waits for hotkeys and menu choices.
 static MAIN_THREAD: AtomicU32 = AtomicU32::new(0);
 /// The number of the message Windows sends when the taskbar restarts (0 = not known yet).
@@ -77,13 +81,16 @@ impl Tray {
         let (report, result) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let window = create_window();
-            let failed = window.is_null() || !add_icon(window);
+            let failed = window.is_null();
             let _ = report.send(if failed {
                 Err(std::io::Error::last_os_error())
             } else {
                 Ok(window as usize) // a plain number, because a pointer can't change threads
             });
             if !failed {
+                if !show_icon(window) {
+                    log::problem("warning: Windows can't show the tray icon yet. Trying again.");
+                }
                 handle_messages();
             }
         });
@@ -221,7 +228,23 @@ fn icon_data(window: HWND) -> NOTIFYICONDATAW {
     }
 }
 
-/// Puts the icon next to the clock. Returns false if Windows refused.
+/// Puts the icon next to the clock. If Windows refuses, for example because it is too busy right
+/// after you sign in, this returns false and tries again in a moment.
+fn show_icon(window: HWND) -> bool {
+    let shown = add_icon(window);
+    // SAFETY: `window` is our own window, and the rest are plain numbers. Setting a timer that
+    // already runs only starts it over, and stopping one that doesn't run does nothing.
+    unsafe {
+        if shown {
+            KillTimer(window, ICON_TIMER);
+        } else {
+            SetTimer(window, ICON_TIMER, ICON_RETRY_MS, None);
+        }
+    }
+    shown
+}
+
+/// Asks Windows once to put the icon next to the clock. Returns false if it refused.
 fn add_icon(window: HWND) -> bool {
     let mut data = icon_data(window);
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
@@ -235,7 +258,10 @@ fn add_icon(window: HWND) -> bool {
         if data.hIcon.is_null() {
             data.hIcon = LoadIconW(null_mut(), IDI_APPLICATION); // built without our icon
         }
+        // If Windows was only slow to answer, the icon can be there already. It can't be added
+        // twice, but it can be changed.
         Shell_NotifyIconW(NIM_ADD, &raw const data) != 0
+            || Shell_NotifyIconW(NIM_MODIFY, &raw const data) != 0
     }
 }
 
@@ -253,9 +279,13 @@ unsafe extern "system" fn on_message(
         }
         return 0;
     }
+    if message == WM_TIMER && wparam == ICON_TIMER {
+        show_icon(window);
+        return 0;
+    }
     // The taskbar crashed and came back without our icon, so add it again.
     if message != 0 && message == TASKBAR_CREATED.load(Ordering::Relaxed) {
-        add_icon(window);
+        show_icon(window);
     }
     // SAFETY: passes on exactly what Windows gave us, for its normal handling.
     unsafe { DefWindowProcW(window, message, wparam, lparam) }

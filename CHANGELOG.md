@@ -32,6 +32,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - If the disk is full, Hermium says so when a clip can't be saved, and no longer leaves a broken clip behind. It also
   says so when the recording stops because of it, and when a trimmed clip can't be saved.
 - Without an NVIDIA card, the sound was a bit late on some PCs.
+- If Windows is too busy to show the tray icon, for example right after you sign in, Hermium keeps trying. Before, the
+  icon stayed away until you started Hermium again.
 - Hermium starts on a clean Windows. Before, it only started if another program had already installed
   Microsoft's `VCRUNTIME140.dll`.
 - Your own games are also found if you leave out `.exe`, or paste the full path of the game.
