@@ -41,6 +41,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Your own games are also found if you leave out `.exe`, or paste the full path of the game.
 - If `settings.json` is damaged, Hermium opens the settings window so you can repair it. Before, it quit. A power cut
   while saving the settings no longer damages the file.
+- If a window of Hermium is already open, choosing it in the tray menu brings it to the front. Before, nothing happened.
 - Screenshots work again if the clips folder was deleted while Hermium runs, or its drive was plugged in later.
 - In a clip saved right after the recording started, the sound could be a bit early.
 - If you close a game while another one is already open, clips of the second game get its own name and folder.
