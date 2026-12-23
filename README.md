@@ -67,7 +67,7 @@ Not tested yet:
 - The other games in [games.json](games.json)
 - Playing a real game for an hour or more (an hour with a stand-in for a game worked), and saving clips longer than
   two minutes
-- More than 120 frames per second
+- A game at more than 120 frames per second. Recording at 144 and 240 worked on the desktop
 - Unplugging the microphone while recording, and Bluetooth headsets
 
 Did you try one of these? Please tell us in the [beta test](https://github.com/Na3cy/Hermium/issues/55).
