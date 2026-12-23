@@ -48,11 +48,11 @@ use shrink::Shrunk;
 use sound::{Moment, Sound, Source};
 use status::Status;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitCode};
+use std::process::{Child, Command, ExitCode, ExitStatus};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 use tray::Tray;
 
 fn main() -> ExitCode {
@@ -512,10 +512,15 @@ impl App {
     }
 
     fn warn(&self, text: &str) {
-        log::problem(&format!("warning: {text}"));
-        if self.settings.show_popups {
-            popup_window::warn(self.settings.monitor, text);
-        }
+        warn(&self.settings, text);
+    }
+}
+
+/// Writes a problem that Hermium can go on with in the log, and shows it if popups are on.
+fn warn(settings: &Settings, text: &str) {
+    log::problem(&format!("warning: {text}"));
+    if settings.show_popups {
+        popup_window::warn(settings.monitor, text);
     }
 }
 
@@ -611,6 +616,8 @@ fn record(
         Err(error) => return error,
     };
     let mut ffmpeg: Option<Child> = None;
+    let mut started = Instant::now(); // when FFmpeg was last started
+    let mut crashes = Crashes::default();
     let mut warned = false; // so a problem is reported once, not every 2 seconds
     let mut last_change = settings_changed_at();
     let mut screen = SizeWatch::default();
@@ -619,25 +626,28 @@ fn record(
         log::say("Waiting for a game to start...");
     }
     loop {
-        // FFmpeg should only stop when we stop it.
+        let mut restarting = false;
+        // FFmpeg should only stop when we stop it. If it stops by itself, try again at the next
+        // check. Until then, what was recorded can still be saved.
         if let Some(child) = &mut ffmpeg
             && let Ok(Some(status)) = child.try_wait()
         {
             stop(&mut ffmpeg, recorded);
-            return format!(
-                "the recording stopped unexpectedly ({status}).\n\
-                 Please report it at https://github.com/Na3cy/Hermium/issues"
-            );
+            if let Err(error) = after_crash(&settings, status, &mut crashes, started.elapsed()) {
+                return error;
+            }
+            restarting = true;
         }
 
         match target(games.as_deref()) {
-            Ok(Some(target)) if ffmpeg.is_none() => {
+            Ok(Some(target)) if ffmpeg.is_none() && !restarting => {
                 screen = SizeWatch::started(screens::size_now(settings.monitor));
                 what = with_screen(target, &settings);
                 match start(&settings, target, buffer, recorded) {
                     Ok(child) => ffmpeg = Some(child),
                     Err(error) => return error,
                 }
+                started = Instant::now();
             }
             Ok(None) if ffmpeg.is_some() => {
                 stop(&mut ffmpeg, recorded);
@@ -674,21 +684,18 @@ fn record(
             log::say(&format!(
                 "The screen is {width} x {height} now, so the recording starts again with that size."
             ));
+            restarting = true;
         }
 
-        // Skip this while a clip is being saved. There is always a next time.
-        if let Ok(mut recorded) = recorded.try_lock() {
-            if let Some(recording) = recorded.as_mut() {
-                recording.update_start(buffer);
+        update_status(&settings, buffer, recorded, |start| {
+            if ffmpeg.is_some() {
+                Status::recording(&what, start)
+            } else if restarting {
+                Status::Restarting
+            } else {
+                Status::waiting(start)
             }
-            let start = recorded.as_ref().and_then(|recording| recording.start);
-            let status = match (&ffmpeg, new_size) {
-                (Some(_), _) => Status::recording(&what, start),
-                (None, Some(_)) => Status::Restarting,
-                (None, None) => Status::waiting(start),
-            };
-            tray::show_status(&status.text(settings.clip_seconds));
-        }
+        });
 
         // The main thread reads the new settings, because the hotkeys belong to it.
         let now = settings_changed_at();
@@ -712,6 +719,64 @@ fn record(
             }
             settings = new;
         }
+    }
+}
+
+/// Looks again when the recording started, and changes what the tray icon says. `status` gets the
+/// time of the first picture, if there is one. Does nothing while a clip is being saved: there
+/// is always a next time.
+fn update_status<'a>(
+    settings: &Settings,
+    buffer: &Path,
+    recorded: &Recorded,
+    status: impl FnOnce(Option<Moment>) -> Status<'a>,
+) {
+    if let Ok(mut recorded) = recorded.try_lock() {
+        if let Some(recording) = recorded.as_mut() {
+            recording.update_start(buffer);
+        }
+        let start = recorded.as_ref().and_then(|recording| recording.start);
+        tray::show_status(&status(start).text(settings.clip_seconds));
+    }
+}
+
+/// Tells the person that the recording stopped by itself after `lasted`. It starts again soon, or
+/// this returns the reason to give up.
+fn after_crash(
+    settings: &Settings,
+    status: ExitStatus,
+    crashes: &mut Crashes,
+    lasted: Duration,
+) -> Result<(), String> {
+    log::problem(&format!("FFmpeg stopped by itself ({status})."));
+    if !crashes.try_again(lasted) {
+        return Err(format!(
+            "the recording keeps stopping unexpectedly ({status}).\n\
+             Please report it at https://github.com/Na3cy/Hermium/issues"
+        ));
+    }
+    warn(settings, "The recording stopped. Starting it again");
+    Ok(())
+}
+
+/// How many times in a row to start the recording again after it stopped by itself.
+const RETRIES: u32 = 3;
+
+/// A recording that lasted this long was fine, so the next crash is the first one again.
+const FINE_AFTER: Duration = Duration::from_secs(60);
+
+/// Counts how many times in a row the recording stopped by itself.
+#[derive(Debug, Default)]
+struct Crashes(u32);
+
+impl Crashes {
+    /// The recording stopped by itself after `lasted`. Returns whether to start it again.
+    fn try_again(&mut self, lasted: Duration) -> bool {
+        if lasted >= FINE_AFTER {
+            self.0 = 0;
+        }
+        self.0 += 1;
+        self.0 <= RETRIES
     }
 }
 
@@ -889,6 +954,28 @@ mod tests {
         assert_eq!(clip_length(None, &settings, &settings), 30);
         // The buffer's size (and the loop of piece names) still comes from the longest one.
         assert_eq!(settings.longest_clip(), 30);
+    }
+
+    #[test]
+    fn a_recording_that_keeps_crashing_is_given_up() {
+        let mut crashes = Crashes::default();
+        let short = Duration::from_secs(5);
+        assert!(crashes.try_again(short));
+        assert!(crashes.try_again(short));
+        assert!(crashes.try_again(short));
+        assert!(!crashes.try_again(short)); // the fourth time in a row
+    }
+
+    #[test]
+    fn a_crash_after_a_long_recording_counts_as_the_first() {
+        let mut crashes = Crashes::default();
+        for _ in 0..10 {
+            assert!(crashes.try_again(FINE_AFTER));
+        }
+        let short = Duration::from_secs(5);
+        assert!(crashes.try_again(short));
+        assert!(crashes.try_again(short));
+        assert!(!crashes.try_again(short));
     }
 
     #[test]

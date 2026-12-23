@@ -16,6 +16,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- If the recording stops by itself, for example because FFmpeg crashed, Hermium starts it again and says so. Before,
+  it quit. If it stops four times in a row, each time within a minute, Hermium still shows an error and quits.
 - If nothing is recorded yet, the message now gives both possible reasons: Hermium has just started, or nothing has
   moved on the screen yet. Windows sends no new pictures while the screen stands still.
 
