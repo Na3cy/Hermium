@@ -6,8 +6,16 @@
 
 use crate::log;
 use std::os::windows::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+
+/// The number FFmpeg stops with if there is no space left on the disk.
+pub const DISK_FULL: i32 = -28;
+
+/// Whether FFmpeg stopped because there is no space left on the disk it writes to.
+pub fn disk_was_full(status: ExitStatus) -> bool {
+    status.code() == Some(DISK_FULL)
+}
 
 /// FFmpeg without a window and without keyboard input. What it says goes to the log. The caller
 /// adds what it should do.
