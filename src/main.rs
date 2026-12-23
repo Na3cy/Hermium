@@ -655,13 +655,12 @@ fn record(
                     }
                 }
             }
-            Ok(None) if ffmpeg.is_some() => {
-                stop(&mut ffmpeg, recorded);
-                crashes = Crashes::default();
-                log::say(&format!(
-                    "The game closed. You can still press {} to save its last {} seconds, until the next game starts.",
-                    settings.hotkey, settings.clip_seconds
-                ));
+            Ok(None) => {
+                crashes = Crashes::default(); // also if it closed before starting again
+                if ffmpeg.is_some() {
+                    stop(&mut ffmpeg, recorded);
+                    say_game_closed(&settings);
+                }
             }
             // Change nothing and ask again later, but say so the first time.
             Err(error) if !warned => {
@@ -676,7 +675,7 @@ fn record(
                 warned = true;
             }
             // Already doing the right thing, or already told about the problem.
-            Ok(_) | Err(_) => {}
+            Ok(Some(_)) | Err(_) => {}
         }
 
         // A game changed the screen's resolution or shape. The picture was worked out for the
@@ -740,6 +739,14 @@ fn update_status<'a>(
         let start = recorded.as_ref().and_then(|recording| recording.start);
         tray::show_status(&status(start).text(settings.clip_seconds));
     }
+}
+
+/// Writes in the log that the game closed, and that its last seconds can still be saved.
+fn say_game_closed(settings: &Settings) {
+    log::say(&format!(
+        "The game closed. You can still press {} to save its last {} seconds, until the next game starts.",
+        settings.hotkey, settings.clip_seconds
+    ));
 }
 
 /// Whether the recording has to start over to use the `new` settings.
