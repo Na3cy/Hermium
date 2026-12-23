@@ -21,6 +21,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - If the recording stops by itself, for example because FFmpeg crashed, Hermium starts it again and says so. Before,
   it quit. If it stops four times in a row, each time within a minute, Hermium still shows an error and quits.
   Closing the game starts the count over.
+- If the clips folder can't be used, for example because its drive isn't plugged in, Hermium keeps running and says
+  so. Before, it quit at the start.
   The graphics card gets a few seconds to come back, before the processor takes over with a smaller video.
 - If nothing is recorded yet, the message now gives both possible reasons: Hermium has just started, or nothing has
   moved on the screen yet. Windows sends no new pictures while the screen stands still.
