@@ -19,7 +19,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - If the recording stops by itself, for example because FFmpeg crashed, Hermium starts it again and says so. Before,
-  it quit. If it stops four times in a row, each time within a minute, Hermium still shows an error and quits.
+  it quit. If it stops four times in a row, each time within a minute, Hermium tries again every 30 seconds, for
+  example until your screen is back on. It only shows an error and quits if the recording never worked.
   Closing the game starts the count over.
   The graphics card gets a few seconds to come back, before the processor takes over with a smaller video.
 - If the clips folder can't be used, for example because its drive isn't plugged in, Hermium keeps running and says

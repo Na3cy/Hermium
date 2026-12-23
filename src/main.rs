@@ -665,7 +665,7 @@ fn record(
         log::say("Waiting for a game to start...");
     }
     loop {
-        let mut restarting = false;
+        let mut restarting = crashes.waiting();
         // FFmpeg should only stop when we stop it. If it stops by itself, try again at the next
         // check. Until then, what was recorded can still be saved.
         if let Some(child) = &mut ffmpeg
@@ -696,7 +696,7 @@ fn record(
                 }
             }
             Ok(None) => {
-                crashes = Crashes::default(); // also if it closed before starting again
+                crashes.start_over(); // also if it closed before starting again
                 if ffmpeg.is_some() {
                     stop(&mut ffmpeg, recorded);
                     say_game_closed(&settings);
@@ -815,12 +815,19 @@ fn after_crash(
 ) -> Result<(), String> {
     log::problem(&format!("{problem}."));
     let (popup, advice) = after_stopping(problem);
-    if !crashes.try_again(lasted) {
-        return Err(format!(
-            "the recording keeps stopping: {problem}.\n{advice}"
-        ));
+    match crashes.next(lasted) {
+        Next::Soon => warn(settings, popup),
+        Next::Later if crashes.count == RETRIES + 1 => warn(
+            settings,
+            "The recording keeps stopping. Trying again every 30 seconds",
+        ),
+        Next::Later => {} // already said so
+        Next::GiveUp => {
+            return Err(format!(
+                "the recording keeps stopping: {problem}.\n{advice}"
+            ));
+        }
     }
-    warn(settings, popup);
     Ok(())
 }
 
@@ -862,29 +869,72 @@ fn after_failed_start(
     after_crash(settings, &error, crashes, Duration::ZERO)
 }
 
-/// How many times in a row to start the recording again after it stopped by itself.
+/// How many times in a row to start the recording again right after it stopped by itself.
 const RETRIES: u32 = 3;
+
+/// How long to wait between tries after that.
+const LONG_WAIT: Duration = Duration::from_secs(30);
 
 /// A recording that lasted this long was fine, so the next crash is the first one again.
 const FINE_AFTER: Duration = Duration::from_secs(60);
 
+/// A recording that lasted this long really worked. One that can't work stops much sooner.
+const WORKED_AFTER: Duration = Duration::from_secs(5);
+
+/// What to do after the recording stopped by itself.
+#[derive(Debug, PartialEq, Eq)]
+enum Next {
+    /// Start it again at the next check.
+    Soon,
+    /// Start it again after `LONG_WAIT`.
+    Later,
+    /// It never worked, so trying again won't help.
+    GiveUp,
+}
+
 /// Counts how many times in a row the recording stopped by itself.
 #[derive(Debug, Default)]
-struct Crashes(u32);
+struct Crashes {
+    count: u32,
+    /// Whether a recording worked since Hermium started. Then it can work again, for example once
+    /// the screen is back on.
+    worked: bool,
+    /// When to try again, if that isn't at the next check.
+    wait_until: Option<Instant>,
+}
 
 impl Crashes {
-    /// The recording stopped by itself after `lasted`. Returns whether to start it again.
-    fn try_again(&mut self, lasted: Duration) -> bool {
+    /// The recording stopped by itself after `lasted`. Returns what to do now.
+    fn next(&mut self, lasted: Duration) -> Next {
         if lasted >= FINE_AFTER {
-            self.0 = 0;
+            self.start_over();
         }
-        self.0 += 1;
-        self.0 <= RETRIES
+        self.worked |= lasted >= WORKED_AFTER;
+        self.count += 1;
+        if self.count <= RETRIES {
+            Next::Soon
+        } else if self.worked {
+            self.wait_until = Some(Instant::now() + LONG_WAIT);
+            Next::Later
+        } else {
+            Next::GiveUp
+        }
+    }
+
+    /// The next crash is the first one again.
+    fn start_over(&mut self) {
+        self.count = 0;
+        self.wait_until = None;
+    }
+
+    /// Whether it is too early to try again.
+    fn waiting(&self) -> bool {
+        self.wait_until.is_some_and(|until| Instant::now() < until)
     }
 
     /// Whether the recording stopped by itself since the last time all was fine.
     fn any(&self) -> bool {
-        self.0 > 0
+        self.count > 0
     }
 
     /// Whether to wait for the encoder the recording had `before`, instead of using the `found`
@@ -892,7 +942,7 @@ impl Crashes {
     /// processor would make smaller videos. Only the last try takes whatever works.
     fn wait_for_nvidia(&self, before: Option<Encoder>, found: Encoder) -> bool {
         self.any()
-            && self.0 < RETRIES
+            && self.count < RETRIES
             && before == Some(Encoder::Nvidia)
             && found == Encoder::Processor
     }
@@ -984,7 +1034,10 @@ fn start(
         log::say(&format!("{note}."));
         text = format!("{text}\n{note}");
     }
-    popup(settings, &text, Ding::Never);
+    // After many crashes this may well stop again, so don't promise anything every 30 seconds.
+    if crashes.count <= RETRIES {
+        popup(settings, &text, Ding::Never);
+    }
     Ok(ffmpeg)
 }
 
@@ -1081,26 +1134,45 @@ mod tests {
         assert_eq!(settings.longest_clip(), 30);
     }
 
+    /// A recording that stopped right after it started.
+    const AT_ONCE: Duration = Duration::from_secs(2);
+
     #[test]
-    fn a_recording_that_keeps_crashing_is_given_up() {
+    fn a_recording_that_never_worked_is_given_up() {
         let mut crashes = Crashes::default();
-        let short = Duration::from_secs(5);
-        assert!(crashes.try_again(short));
-        assert!(crashes.try_again(short));
-        assert!(crashes.try_again(short));
-        assert!(!crashes.try_again(short)); // the fourth time in a row
+        for _ in 0..RETRIES {
+            assert_eq!(crashes.next(AT_ONCE), Next::Soon);
+        }
+        assert_eq!(crashes.next(AT_ONCE), Next::GiveUp); // the fourth time in a row
+    }
+
+    #[test]
+    fn a_recording_that_worked_before_is_never_given_up() {
+        let mut crashes = Crashes::default();
+        assert_eq!(crashes.next(WORKED_AFTER), Next::Soon);
+        assert_eq!(crashes.next(AT_ONCE), Next::Soon);
+        assert_eq!(crashes.next(AT_ONCE), Next::Soon);
+        assert!(!crashes.waiting());
+        for _ in 0..10 {
+            assert_eq!(crashes.next(AT_ONCE), Next::Later);
+            assert!(crashes.waiting());
+        }
+        // Closing the game starts the count over, but Hermium still knows that it can work.
+        crashes.start_over();
+        assert!(!crashes.waiting());
+        assert_eq!(crashes.next(AT_ONCE), Next::Soon);
+        assert!(crashes.worked);
     }
 
     #[test]
     fn a_crash_after_a_long_recording_counts_as_the_first() {
         let mut crashes = Crashes::default();
         for _ in 0..10 {
-            assert!(crashes.try_again(FINE_AFTER));
+            assert_eq!(crashes.next(FINE_AFTER), Next::Soon);
         }
-        let short = Duration::from_secs(5);
-        assert!(crashes.try_again(short));
-        assert!(crashes.try_again(short));
-        assert!(!crashes.try_again(short));
+        assert_eq!(crashes.next(AT_ONCE), Next::Soon);
+        assert_eq!(crashes.next(AT_ONCE), Next::Soon);
+        assert_eq!(crashes.next(AT_ONCE), Next::Later);
     }
 
     #[test]
@@ -1131,12 +1203,16 @@ mod tests {
     fn after_a_crash_the_nvidia_card_gets_two_chances() {
         let (nvidia, processor) = (Encoder::Nvidia, Encoder::Processor);
         let before = Some(nvidia);
-        assert!(!Crashes(0).wait_for_nvidia(before, processor)); // no crash, so a normal start
-        assert!(Crashes(1).wait_for_nvidia(before, processor));
-        assert!(Crashes(2).wait_for_nvidia(before, processor));
-        assert!(!Crashes(3).wait_for_nvidia(before, processor)); // better small than nothing
-        assert!(!Crashes(1).wait_for_nvidia(before, nvidia)); // it works again
-        assert!(!Crashes(1).wait_for_nvidia(Some(processor), processor)); // it never had NVIDIA
+        let after = |count| Crashes {
+            count,
+            ..Crashes::default()
+        };
+        assert!(!after(0).wait_for_nvidia(before, processor)); // no crash, so a normal start
+        assert!(after(1).wait_for_nvidia(before, processor));
+        assert!(after(2).wait_for_nvidia(before, processor));
+        assert!(!after(3).wait_for_nvidia(before, processor)); // better small than nothing
+        assert!(!after(1).wait_for_nvidia(before, nvidia)); // it works again
+        assert!(!after(1).wait_for_nvidia(Some(processor), processor)); // it never had NVIDIA
     }
 
     #[test]
