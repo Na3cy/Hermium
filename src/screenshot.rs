@@ -50,7 +50,7 @@ fn grab(settings: &Settings, output: &Path) -> Result<(), ScreenshotError> {
         .spawn()
         .map_err(ScreenshotError::Start)?;
     // If Hermium closes while this runs, this FFmpeg stops too.
-    crate::job::stop_with_hermium(&ffmpeg)?;
+    crate::job::stop_with_hermium(&mut ffmpeg)?;
 
     // FFmpeg writes the picture right away, but when the screen is still it can then
     // hang while closing Windows Graphics Capture, until something on screen moves.
