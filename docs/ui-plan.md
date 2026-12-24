@@ -1,7 +1,7 @@
 # Front-end plan (draft)
 
-**Status:** a draft for N, A and Y to agree on. Nothing here is built yet. The colors are
-chosen (see [Colors](#colors)).
+**Status:** a draft for N, A and Y to agree on. The colors are chosen (see [Colors](#colors)), and the
+three windows use the default look (`src/style.rs`). The rest isn't built yet.
 
 This plan says how Hermium's windows should look, feel and fit together, so every window we
 build from now on looks like the same app. It is based on what Medal's app does well, on

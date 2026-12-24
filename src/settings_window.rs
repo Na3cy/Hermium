@@ -9,7 +9,7 @@ use crate::hotkey::Hotkey;
 use crate::settings::{
     AspectRatio, Codec, ExtraHotkey, FrameRateMode, MAX_VOLUME, QualityPreset, Resolution, Settings,
 };
-use crate::{log, screens, shell, sound, window};
+use crate::{log, screens, shell, sound, style, window};
 use eframe::egui::{
     self, Button, Checkbox, ComboBox, DragValue, Grid, ScrollArea, Slider, TextEdit, Ui,
 };
@@ -438,7 +438,7 @@ impl SettingsWindow {
 
     fn save_row(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Save").clicked() {
+            if ui.add(style::main_button("Save")).clicked() {
                 self.settings.extra_games = lines(&self.extra_games);
                 let saved = full_path(&self.output_folder).and_then(|folder| {
                     self.output_folder = folder.display().to_string();

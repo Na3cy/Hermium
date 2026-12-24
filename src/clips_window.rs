@@ -8,7 +8,7 @@ use crate::shrink::{self, Progress, Shrunk};
 use crate::trim::{self, Picture};
 use crate::trim_window::TrimWindow;
 use crate::window::{self, Work};
-use crate::{file_name, shell};
+use crate::{file_name, shell, style};
 use eframe::egui::{
     Align, Button, CentralPanel, ComboBox, Context, Image, Key, Label, Layout, Panel, ProgressBar,
     RichText, ScrollArea, TextEdit, TextureHandle, Ui, Vec2,
@@ -184,7 +184,9 @@ impl ClipsWindow {
         let cancel = ui.horizontal(|ui| {
             ui.with_layout(from_the_right, |ui| {
                 let cancel = ui.add_enabled(!stopping, Button::new("Cancel"));
-                ui.add(ProgressBar::new(done).show_percentage());
+                // Next to the bar, because no text color is easy to read on both of its colors.
+                ui.label(format!("{:.0}%", (done * 100.0).floor()));
+                ui.add(ProgressBar::new(done));
                 cancel.clicked()
             })
         });
@@ -273,7 +275,7 @@ impl ClipsWindow {
                 is_new: true,
             });
         }
-        let delete = ui.button("Delete");
+        let delete = ui.button(style::danger("Delete"));
         if delete
             .on_hover_text("Moves it to the Recycle Bin")
             .clicked()

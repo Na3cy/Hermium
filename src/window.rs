@@ -3,7 +3,7 @@
 //! Every window runs as its own program (like `hermium.exe --settings`), opened from the tray
 //! menu. That way, all the memory a window needs is given back as soon as it closes.
 
-use crate::memory;
+use crate::{memory, style};
 use eframe::egui::{Context, Ui, ViewportBuilder};
 use std::fmt::Display;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -24,6 +24,9 @@ pub fn run(
         ..Default::default()
     };
     eframe::run_ui_native(title, options, move |ui, _| {
+        if ui.ctx().cumulative_frame_nr() == 0 {
+            style::apply(ui);
+        }
         draw(ui);
         // Getting ready to draw takes a lot of memory, above all the first time after an
         // update. The graphics driver keeps it, but doesn't need it once the window is there.

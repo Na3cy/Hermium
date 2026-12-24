@@ -34,6 +34,7 @@ mod shrink; // the code in shrink.rs
 mod sound; // the code in sound.rs
 mod startup; // the code in startup.rs
 mod status; // the code in status.rs
+mod style; // the code in style.rs
 mod tray; // the code in tray.rs
 mod trim; // the code in trim.rs
 mod trim_window; // the code in trim_window.rs
