@@ -363,18 +363,19 @@ pub fn save_clip(
         return Err(ReplayError::NothingRecorded);
     };
     // Also take the piece being recorded right now, so the clip ends at the moment you pressed the key.
-    let current = piece_after(&newest.name, loop_size(settings.longest_clip()))
-        .filter(|current| folder.join(current).exists());
-    let current_start = current
-        .as_ref()
-        .and_then(|current| first_picture(&folder.join(current)));
+    let current = piece_after(&newest.name, loop_size(settings.longest_clip())).and_then(|name| {
+        let start = first_picture(&folder.join(&name))?;
+        // FFmpeg may not have recorded over the old piece with this name yet.
+        (start > newest.start).then_some((name, start))
+    });
+    let current_start = current.as_ref().map(|&(_, start)| start);
     // While waiting, a new piece may have started. Then the clip needs one more from before.
     let count = pieces_per_clip(clip_seconds) + u32::from(!delay.is_zero());
     let end = times.map(|(start, end)| end.seconds_since(start));
     let part = choose_part(finished, current_start, count, clip_seconds, end);
 
     let concat_path = folder.join("clip-list.txt");
-    let concat = concat_list(&part.pieces, current.as_deref());
+    let concat = concat_list(&part.pieces, current);
     std::fs::write(&concat_path, concat).map_err(io_error)?;
 
     let mut save = crate::ffmpeg::command();
@@ -490,6 +491,8 @@ struct Piece {
     name: String,
     start: f64,
     end: f64,
+    /// The same as `start`, unless a clip uses less of this piece.
+    first_picture: f64,
 }
 
 /// Reads FFmpeg's list of finished pieces (oldest first). Each line looks like
@@ -501,7 +504,12 @@ fn parse_piece_list(text: &str) -> Vec<Piece> {
             let name = parts.next()?.to_string();
             let start = parts.next()?.parse().ok()?;
             let end = parts.next()?.parse().ok()?;
-            Some(Piece { name, start, end })
+            Some(Piece {
+                name,
+                start,
+                end,
+                first_picture: start,
+            })
         })
         .collect()
 }
@@ -595,24 +603,37 @@ fn with_still_moments(mut pieces: Vec<Piece>) -> Vec<Piece> {
     pieces
 }
 
+/// FFmpeg starts at the last full picture before a moment. The times in a piece are rounded to
+/// milliseconds, so this makes sure that the first picture really is before it. In seconds.
+const JUST_AFTER: f64 = 0.0005;
+
 /// The small text file FFmpeg's "concat" reads: which pieces to glue, in order.
 ///
 /// Each finished piece gets its real length: from its start to the start of the next
 /// piece (or to its own end, for the newest one). With a variable frame rate, a piece
 /// where nothing moved may hold only a frame or two, and without these lengths FFmpeg
 /// would squeeze the still moments out or stretch them, and the clip would play wrong.
-fn concat_list(finished: &[Piece], current: Option<&str>) -> String {
+///
+/// FFmpeg also has to know when the first picture of a piece was made. It can't find out by itself
+/// if there are only one or two. `current` is the name of the piece being recorded right now, and
+/// when it started.
+fn concat_list(finished: &[Piece], current: Option<(String, f64)>) -> String {
     let mut lines: Vec<String> = finished
         .iter()
         .enumerate()
         .map(|(i, piece)| {
             let until = finished.get(i + 1).map_or(piece.end, |next| next.start);
             let seconds = (until - piece.start).max(0.0);
-            format!("file '{}'\nduration {seconds:.6}\n", piece.name)
+            let first = piece.first_picture + JUST_AFTER;
+            format!(
+                "file '{}'\ninpoint {first:.6}\nduration {seconds:.6}\n",
+                piece.name
+            )
         })
         .collect();
-    if let Some(piece) = current {
-        lines.push(format!("file '{piece}'\n")); // still growing, so no fixed length
+    if let Some((name, start)) = current {
+        let first = start + JUST_AFTER;
+        lines.push(format!("file '{name}'\ninpoint {first:.6}\n")); // still growing, so no fixed length
     }
     lines.concat()
 }
@@ -681,6 +702,7 @@ mod tests {
             name: name.to_string(),
             start,
             end,
+            first_picture: start,
         }
     }
 
@@ -726,15 +748,15 @@ mod tests {
             piece("seg0003.mkv", 9.0, 11.016),
         ];
         assert_eq!(
-            concat_list(&finished, Some("seg0004.mkv")),
-            "file 'seg0001.mkv'\nduration 2.000000\n\
-             file 'seg0002.mkv'\nduration 7.000000\n\
-             file 'seg0003.mkv'\nduration 2.016000\n\
-             file 'seg0004.mkv'\n"
+            concat_list(&finished, Some(("seg0004.mkv".to_string(), 11.016))),
+            "file 'seg0001.mkv'\ninpoint 0.000500\nduration 2.000000\n\
+             file 'seg0002.mkv'\ninpoint 2.000500\nduration 7.000000\n\
+             file 'seg0003.mkv'\ninpoint 9.000500\nduration 2.016000\n\
+             file 'seg0004.mkv'\ninpoint 11.016500\n"
         );
         assert_eq!(
             concat_list(&finished[..1], None),
-            "file 'seg0001.mkv'\nduration 2.000000\n"
+            "file 'seg0001.mkv'\ninpoint 0.000500\nduration 2.000000\n"
         );
     }
 
@@ -1070,6 +1092,7 @@ mod tests {
         let skipped = |start: f64, end: f64, earliest: f64| {
             let mut piece = piece("seg0001.mkv", start, end);
             skip_still_moment(&mut piece, earliest);
+            assert!((piece.first_picture - start).abs() < 0.001); // its pictures stay the same
             piece.start
         };
         // Nothing moved from second 12 to second 600, and the clip may start at second 576.
