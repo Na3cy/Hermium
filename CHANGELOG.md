@@ -49,6 +49,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - If another program has `settings.json` open just when it changes, Hermium uses the new settings as soon as it can
   read them. Before, it skipped them.
 - If another program has the old log open, Hermium keeps writing in its log.
+- If Hermium or the PC stops while a clip is being saved, no clip that doesn't play stays behind.
 - Half-made clips that a crash or a power cut left in the clips folder are deleted when Hermium starts.
   They weren't in **My clips...**, but took up room.
 

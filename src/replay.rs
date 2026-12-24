@@ -16,12 +16,13 @@ use crate::encoder::{Encoder, NO_ENCODER};
 use crate::memory;
 use crate::picture::{Limits, Picture, picture};
 use crate::settings::{Codec, FrameRateMode, Settings};
+use crate::shrink;
 use crate::sound::{self, Moment, Sound};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Length of one piece of video, in seconds.
 const SEGMENT_SECONDS: u32 = 2;
@@ -32,6 +33,10 @@ const H264_MAX_WIDTH: u64 = 4096;
 /// The most memory FFmpeg gets when the processor makes the video, in megabytes. The encoder of
 /// Windows fills up to 450 MB, but hardly uses most of it.
 const PROCESSOR_MEMORY_MB: usize = 75;
+
+/// How long to keep trying to give a new clip its name, and how long to wait in between.
+const NAME_TIME: Duration = Duration::from_secs(2);
+const NAME_WAIT: Duration = Duration::from_millis(50);
 
 /// What can go wrong with the replay buffer.
 #[derive(Debug, thiserror::Error)]
@@ -62,6 +67,8 @@ pub enum ReplayError {
     NothingRecorded,
     #[error("saving the clip failed ({0})")]
     SaveFailed(std::process::ExitStatus),
+    #[error("could not give the new clip its name: {0}")]
+    Name(#[source] std::io::Error),
 }
 
 /// Where the pieces of video are kept: `%LOCALAPPDATA%\Hermium\buffer`.
@@ -330,6 +337,9 @@ fn made_so_far(line: &str) -> Option<Duration> {
 /// `settings` and `encoder` are what they were recorded with. `clip_seconds` is the length of
 /// this clip, at most `settings.longest_clip()`. `microphone_volume` is in percent.
 /// `start` is the moment the first picture was recorded. Takes about a second.
+///
+/// Until the clip is done, the file has another name. So if Hermium or the PC stops while saving,
+/// there is no clip that doesn't play.
 #[allow(clippy::too_many_arguments)] // each one is a different thing the clip needs
 pub fn save_clip(
     folder: &Path,
@@ -410,15 +420,34 @@ pub fn save_clip(
     if let Some(tag) = settings.codec.mp4_tag() {
         save.args(["-tag:v", tag]);
     }
-    let mut ffmpeg = save.arg(output).spawn().map_err(start_error)?;
+    let unfinished = shrink::unfinished_name(output);
+    save.args(["-f", "mp4"]).arg(&unfinished); // its name doesn't tell FFmpeg what to make
+    let mut ffmpeg = save.spawn().map_err(start_error)?;
     // If Hermium closes while saving, this FFmpeg stops too.
     crate::job::stop_with_hermium(&ffmpeg)?;
     let status = ffmpeg.wait().map_err(io_error)?;
 
-    if status.success() && output.exists() {
-        Ok(())
+    let saved = if status.success() {
+        give_name(&unfinished, output).map_err(ReplayError::Name)
     } else {
         Err(ReplayError::SaveFailed(status))
+    };
+    if saved.is_err() {
+        let _ = std::fs::remove_file(&unfinished); // often there is nothing to remove
+    }
+    saved
+}
+
+/// Gives the `unfinished` file its real name. A virus scanner may look at a new file for a moment,
+/// and then it can't get another name. A clip is too important for that, so this tries again.
+fn give_name(unfinished: &Path, output: &Path) -> std::io::Result<()> {
+    let started = Instant::now();
+    loop {
+        let named = std::fs::rename(unfinished, output);
+        if named.is_ok() || started.elapsed() >= NAME_TIME {
+            return named;
+        }
+        std::thread::sleep(NAME_WAIT);
     }
 }
 
@@ -528,11 +557,11 @@ fn concat_list(finished: &[Piece], current: Option<&str>) -> String {
 
 /// A file name in `folder` that is not taken yet, like `VALORANT 2026-12-22 14-20-55.mp4` for
 /// `first_word` VALORANT, or `VALORANT 2026-12-22 14-20-55-2.mp4` when two are saved in the same
-/// second. `time` is from `log::now_for_file_name`.
+/// second. `time` is from `log::now_for_file_name`. A file that is not finished yet has its name too.
 pub fn unique_path(folder: &Path, first_word: &str, time: &str, extension: &str) -> PathBuf {
     let mut path = folder.join(format!("{first_word} {time}.{extension}"));
     let mut number = 2;
-    while path.exists() {
+    while path.exists() || shrink::unfinished_name(&path).exists() {
         path = folder.join(format!("{first_word} {time}-{number}.{extension}"));
         number += 1;
     }
@@ -567,6 +596,8 @@ fn piece_after(name: &str, wrap: u32) -> Option<String> {
 mod tests {
     use super::*;
     use crate::settings::{AspectRatio, QualityPreset, Resolution};
+    use std::fs::File;
+    use std::os::windows::fs::OpenOptionsExt;
 
     /// A 16:9 screen.
     const WIDE: (u32, u32) = (2560, 1440);
@@ -652,10 +683,32 @@ mod tests {
 
         let second = unique_path(&folder, "VALORANT", time, "mp4");
         assert!(second.ends_with("VALORANT 2026-12-22 14-20-55-2.mp4"));
-        std::fs::write(&second, b"").unwrap();
+        std::fs::write(shrink::unfinished_name(&second), b"").unwrap(); // being saved right now
 
         let third = unique_path(&folder, "VALORANT", time, "mp4");
         assert!(third.ends_with("VALORANT 2026-12-22 14-20-55-3.mp4"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_new_clip_gets_its_name_when_the_virus_scanner_lets_go() {
+        let folder = std::env::temp_dir().join(format!("hermium-name-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let output = folder.join("clip.mp4");
+        let unfinished = shrink::unfinished_name(&output);
+        std::fs::write(&unfinished, "video").unwrap();
+
+        // share_mode 1: others can read it, but not give it another name.
+        let scanner = File::options().read(true).share_mode(1).open(&unfinished);
+        let scanner = scanner.unwrap();
+        let scanning = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(scanner);
+        });
+        assert!(std::fs::rename(&unfinished, &output).is_err());
+        give_name(&unfinished, &output).unwrap();
+        scanning.join().unwrap();
+        assert!(output.exists() && !unfinished.exists());
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

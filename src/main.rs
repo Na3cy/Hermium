@@ -350,7 +350,7 @@ impl App {
             start,
             &output,
         )
-        .map_err(|error| not_saved(&output, &error))?;
+        .map_err(|error| not_saved(&error))?;
         // All in one popup, because a second one would replace the first before you see it.
         let problems: Vec<String> = sounds.iter().filter_map(Sound::problem).collect();
         let text = if problems.is_empty() {
@@ -551,10 +551,8 @@ fn place(file: &Path) -> String {
 /// Why the recording stopped, if its disk is full.
 const RECORDING_DISK_FULL: &str = "the disk with the recording is full";
 
-/// Why the clip `output` could not be saved, in words. Also removes what there is of it, because
-/// half a clip doesn't play.
-fn not_saved(output: &Path, error: &ReplayError) -> String {
-    let _ = std::fs::remove_file(output); // often there is nothing to remove
+/// Why a clip could not be saved, in words.
+fn not_saved(error: &ReplayError) -> String {
     match error {
         ReplayError::SaveFailed(status) if ffmpeg::disk_was_full(*status) => {
             "the disk with your clips is full. Make some room and try again".to_string()
@@ -1467,18 +1465,12 @@ mod tests {
     }
 
     #[test]
-    fn a_clip_that_could_not_be_saved_is_removed() {
-        let half = std::env::temp_dir().join(format!("hermium-half-{}.mp4", std::process::id()));
-        std::fs::write(&half, "half").unwrap();
+    fn a_clip_that_could_not_be_saved_says_why() {
         let failed =
             |code: i32| ReplayError::SaveFailed(ExitStatus::from_raw(code.cast_unsigned()));
-        assert!(not_saved(&half, &failed(ffmpeg::DISK_FULL)).contains("is full"));
-        assert!(
-            not_saved(&half, &failed(ffmpeg::NOT_ALLOWED)).contains("doesn't let Hermium write")
-        );
-        assert!(!half.exists());
-        // Nothing to remove is fine too.
-        assert!(not_saved(&half, &failed(1)).contains("saving the clip failed"));
+        assert!(not_saved(&failed(ffmpeg::DISK_FULL)).contains("is full"));
+        assert!(not_saved(&failed(ffmpeg::NOT_ALLOWED)).contains("doesn't let Hermium write"));
+        assert!(not_saved(&failed(1)).contains("saving the clip failed"));
     }
 
     #[test]
