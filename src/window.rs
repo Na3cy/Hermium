@@ -7,7 +7,7 @@
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
-use crate::{memory, style};
+use crate::memory;
 use eframe::egui::{Context, Rect, Ui, Vec2, ViewportBuilder, pos2, vec2};
 use std::fmt::Display;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -44,9 +44,6 @@ pub fn run(
         ..Default::default()
     };
     eframe::run_ui_native(title, options, move |ui, _| {
-        if ui.ctx().cumulative_frame_nr() == 0 {
-            style::apply(ui);
-        }
         draw(ui);
         // Getting ready to draw takes a lot of memory, above all the first time after an
         // update. The graphics driver keeps it, but doesn't need it once the window is there.

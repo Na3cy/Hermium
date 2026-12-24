@@ -109,6 +109,7 @@ impl ClipsWindow {
     /// Draws the window. Runs again every time something changes.
     fn show(&mut self, ui: &mut Ui) {
         self.use_results(ui.ctx());
+        style::apply(ui, self.settings.look);
         if let Some(trimming) = &mut self.trimming {
             // Going back forgets the trim window, so not while it is still saving.
             let back = Button::new("Back to all clips");
@@ -275,7 +276,7 @@ impl ClipsWindow {
                 is_new: true,
             });
         }
-        let delete = ui.button(style::danger("Delete"));
+        let delete = ui.button(style::danger(ui, "Delete"));
         if delete
             .on_hover_text("Moves it to the Recycle Bin")
             .clicked()

@@ -24,6 +24,7 @@ pub fn run() -> Result<(), String> {
     let window = Rc::new(RefCell::new(TrimWindow::open(clip)?));
     let drawn = window.clone();
     window::run("Trim clip", [700.0, 355.0], move |ui| {
+        style::apply(ui, settings.look);
         drawn.borrow_mut().show(ui);
     })?;
     window.borrow().finish_saving();
@@ -124,7 +125,7 @@ impl TrimWindow {
                 });
             }
             ui.horizontal_wrapped(|ui| {
-                let save = style::main_button("Save as new clip");
+                let save = style::main_button(ui, "Save as new clip");
                 if ui.add_enabled(self.saving.is_none(), save).clicked() {
                     let (clip, start, end) = (self.clip.clone(), self.start.at, self.end.at);
                     self.message = "Saving...".to_string();
