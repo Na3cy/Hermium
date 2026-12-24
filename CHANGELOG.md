@@ -21,6 +21,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - **My clips...** uses new settings right away. Before, it kept the old clips folder and upload size
   until you closed it.
+- If you save the settings while Hermium is still starting, it uses them. Before, it could miss them.
 - Shrinking the same clip from the tray menu and from **My clips...** at the same time no longer
   writes to the same file twice. The second one says that the clip is already being shrunk.
 - If no screen is on, for example because Hermium starts with Windows before you switch it on, Hermium waits for it.
