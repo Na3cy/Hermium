@@ -560,7 +560,7 @@ fn not_saved(output: &Path, error: &ReplayError) -> String {
             "the disk with your clips is full. Make some room and try again".to_string()
         }
         ReplayError::SaveFailed(status) if ffmpeg::was_not_allowed(*status) => {
-            screenshot::ScreenshotError::NotAllowed.to_string()
+            ffmpeg::CLIPS_FOLDER_NOT_ALLOWED.to_string()
         }
         _ => error.to_string(),
     }

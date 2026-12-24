@@ -20,6 +20,10 @@ pub fn disk_was_full(status: ExitStatus) -> bool {
 /// The number FFmpeg stops with if Windows doesn't let it write the file.
 pub const NOT_ALLOWED: i32 = -13;
 
+/// What to say if that happens in the clips folder.
+pub const CLIPS_FOLDER_NOT_ALLOWED: &str =
+    "Windows doesn't let Hermium write to your clips folder. Choose another one in the settings";
+
 /// Whether FFmpeg stopped because Windows doesn't let it write to the folder, for example a
 /// folder of another user.
 pub fn was_not_allowed(status: ExitStatus) -> bool {
