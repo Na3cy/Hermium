@@ -7,6 +7,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- If the disk is full, taking a screenshot and **Shrink for Discord** say so too. A failed screenshot no longer
+  leaves a broken picture behind.
+
 ## [0.1.0-beta.4] - 2026-12-24
 
 The fourth test version. It starts on a clean Windows, which beta 3 didn't. Also new: a clip hotkey you can tap or
