@@ -35,6 +35,8 @@ pub enum RenameError {
     Taken,
     #[error("there still is a small version of an older clip with that name")]
     SmallTaken,
+    #[error("the small version of the clip {0} gets that name")]
+    ForSmall(String),
     #[error("{0}")]
     Windows(#[from] std::io::Error),
 }
@@ -227,8 +229,16 @@ pub fn allowed_in_name(letter: char) -> bool {
     !letter.is_control() && !"\\/:*?\"<>|".contains(letter)
 }
 
+/// The name of the clip that `small` is the small version of, or `None` if its name doesn't end with
+/// `-small`, in capitals or not.
+fn big_name(small: &str) -> Option<&str> {
+    let (big, ending) = small.split_at_checked(small.len().checked_sub("-small".len())?)?;
+    ending.eq_ignore_ascii_case("-small").then_some(big)
+}
+
 /// Gives a clip another name. Never replaces another file, and never takes the name of a deleted
-/// clip if its small version is still there: shrinking this clip would replace that one.
+/// clip if its small version is still there: shrinking this clip would replace that one. For the
+/// same reason, it doesn't take the name that the small version of another clip gets.
 pub fn rename(clip: &Path, new: &str) -> Result<(), RenameError> {
     let new = new.trim();
     if new.is_empty() || new.ends_with('.') || !new.chars().all(allowed_in_name) {
@@ -242,6 +252,12 @@ pub fn rename(clip: &Path, new: &str) -> Result<(), RenameError> {
     }
     if !same_file && shrink::small_name(&path).exists() {
         return Err(RenameError::SmallTaken);
+    }
+    if let Some(big) = big_name(new)
+        && !same_file
+        && clip.with_file_name(format!("{big}.mp4")).exists()
+    {
+        return Err(RenameError::ForSmall(big.to_string()));
     }
     Ok(std::fs::rename(clip, path)?)
 }
@@ -484,6 +500,10 @@ mod tests {
         // A clip that has a small version of its own can still get another capital letter.
         std::fs::write(folder.join("Ace-small.mp4"), "four").unwrap();
         rename(&folder.join("Ace.mp4"), "ACE").unwrap();
+        // Shrinking "1v5, wow" would replace a clip with this name.
+        let error = rename(&folder.join("ACE.mp4"), "1V5, wow-SMALL").unwrap_err();
+        assert!(matches!(error, RenameError::ForSmall(big) if big == "1V5, wow"));
+        rename(&folder.join("ACE.mp4"), "nobody-small").unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

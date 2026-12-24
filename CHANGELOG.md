@@ -30,6 +30,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   and then starts recording by itself. Before, it stopped recording until you started Hermium again.
 - If the driver of your graphics card hangs when Hermium starts, Hermium records with the processor after a while.
   Before, it recorded nothing and didn't say so.
+- You can't give a clip the name that the small version of another clip gets, like `ace-small` if there is an `ace`.
+  Before, shrinking `ace` replaced that clip.
 - If the disk is full, taking a screenshot and **Shrink for Discord** say so too. A failed screenshot no longer
   leaves a broken picture behind.
 - Screenshots work if the name of your clips folder has `%d` in it, like `50%done`.
