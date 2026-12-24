@@ -22,6 +22,8 @@ pub enum ScreenshotError {
     Job(#[from] crate::job::JobError),
     #[error("the disk with your clips folder is full. Make some room and try again")]
     DiskFull,
+    #[error("{}", ffmpeg::CLIPS_FOLDER_NOT_ALLOWED)]
+    NotAllowed,
     #[error("taking the screenshot failed ({0})")]
     Failed(std::process::ExitStatus),
     #[error("the screenshot took longer than 5 seconds, so it was stopped")]
@@ -60,6 +62,8 @@ fn grab(settings: &Settings, output: &Path) -> Result<(), ScreenshotError> {
                 Ok(())
             } else if ffmpeg::disk_was_full(status) {
                 Err(ScreenshotError::DiskFull)
+            } else if ffmpeg::was_not_allowed(status) {
+                Err(ScreenshotError::NotAllowed)
             } else {
                 Err(ScreenshotError::Failed(status))
             };

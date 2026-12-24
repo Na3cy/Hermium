@@ -33,6 +33,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - In **My clips...**, you can't give a clip the name of a deleted clip whose small version is still there. Shrinking the
   renamed clip would have replaced that small version.
 - On a small screen, like many laptops, the **Save** button of the settings window is no longer behind the taskbar.
+- If Windows doesn't let Hermium write to the clips folder, the message says so. Before, it only gave a code.
 - Half-made clips that a crash or a power cut left in the clips folder are deleted when Hermium starts.
   They weren't in **My clips...**, but took up room.
 
