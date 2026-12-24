@@ -28,6 +28,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   Before, it gave up after a few seconds. Recording also starts sooner after your screen comes back.
 - If another program has a piece of the last recording open, for example a video player or a backup, Hermium waits
   and then starts recording by itself. Before, it stopped recording until you started Hermium again.
+- If the driver of your graphics card hangs when Hermium starts, Hermium records with the processor after a while.
+  Before, it recorded nothing and didn't say so.
 - If the disk is full, taking a screenshot and **Shrink for Discord** say so too. A failed screenshot no longer
   leaves a broken picture behind.
 - Screenshots work if the name of your clips folder has `%d` in it, like `50%done`.
