@@ -255,6 +255,7 @@ pub fn rename(clip: &Path, new: &str) -> Result<(), RenameError> {
     }
     if let Some(big) = big_name(new)
         && !same_file
+        && big.to_lowercase() != name(clip).to_lowercase()
         && clip.with_file_name(format!("{big}.mp4")).exists()
     {
         return Err(RenameError::ForSmall(big.to_string()));
@@ -504,6 +505,7 @@ mod tests {
         let error = rename(&folder.join("ACE.mp4"), "1V5, wow-SMALL").unwrap_err();
         assert!(matches!(error, RenameError::ForSmall(big) if big == "1V5, wow"));
         rename(&folder.join("ACE.mp4"), "nobody-small").unwrap();
+        rename(&folder.join("1v5, wow.mp4"), "1v5, wow-small").unwrap(); // then there is no big one
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
