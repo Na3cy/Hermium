@@ -148,7 +148,7 @@ can't be saved. Changing only the microphone volume doesn't do that.
 | `bitrate_mbps`  | `20`               | Custom only: megabits per second (1 to 200); more is sharper and bigger |
 | `frame_rate_mode` | `constant`       | `constant` (best for editing) or `variable` (smaller files when little moves) |
 | `show_cursor`   | `true`             | Show the mouse pointer in recordings                 |
-| `look`          | `ink`              | The colors of Hermium's windows: `ink` (ink blue and wing green), `pine` (deep pine and white wing), `black` (deep black and wing green) or `plum` (plum and honey) |
+| `look`          | `ink`              | The colors of Hermium's windows and popups: `ink` (ink blue and wing green), `pine` (deep pine and white wing), `black` (deep black and wing green) or `plum` (plum and honey) |
 | `show_popups`   | `true`             | Show small popups, like "Clip saved", on the recorded screen. Windows' Do Not Disturb doesn't hide them; `false` turns them off. In a game in real (exclusive) fullscreen you only hear a ding when a clip or screenshot is saved, or the Windows error sound if saving failed, because a popup would minimize the game. They are left out of recordings |
 | `clip_sound`    | `true`             | Ding in a game in real fullscreen when a clip or screenshot is saved, because the popup can't be shown there. `false` turns the ding off. It needs `show_popups` on. It doesn't change the Windows error sound, which plays there when saving failed |
 | `codec`         | `h264`             | Video format: `h264` (plays everywhere), `h265` (often smaller files; some Apple and older devices may not play it), `av1` (newest; needs RTX 40 or newer, and some apps can't play it yet) |

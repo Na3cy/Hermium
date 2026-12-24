@@ -1,4 +1,4 @@
-//! How Hermium's windows look. Every window uses this file, so a change here changes them all.
+//! How Hermium's windows and popups look. They all use this file, so a change here changes them all.
 //!
 //! The colors come from `docs/ui-plan.md`. Every color has a role, like "the main button".
 
@@ -11,23 +11,23 @@ use eframe::egui::{
 const CORNERS: CornerRadius = CornerRadius::same(6);
 
 /// One color for every role.
-struct Colors {
+pub struct Colors {
     /// The page behind everything.
-    background: Color32,
+    pub background: Color32,
     /// Buttons, fields and menus, a little lighter than the background.
-    card: Color32,
+    pub card: Color32,
     /// What the mouse is on, a little lighter again.
-    raised: Color32,
+    pub raised: Color32,
     /// Borders and dividers.
-    line: Color32,
-    text: Color32,
+    pub line: Color32,
+    pub text: Color32,
     /// Hints and descriptions.
-    quiet_text: Color32,
+    pub quiet_text: Color32,
     /// The main button and what is chosen. Used sparingly, so it stands out.
-    accent: Color32,
-    text_on_accent: Color32,
+    pub accent: Color32,
+    pub text_on_accent: Color32,
     /// Deleting, and problems.
-    danger: Color32,
+    pub danger: Color32,
 }
 
 /// Ink blue and wing green.
@@ -83,7 +83,7 @@ const PLUM: Colors = Colors {
 };
 
 /// The colors of this look.
-fn colors(look: Look) -> &'static Colors {
+pub fn colors(look: Look) -> &'static Colors {
     match look {
         Look::Ink => &INK,
         Look::Pine => &PINE,
@@ -179,6 +179,7 @@ mod tests {
                 (look.quiet_text, look.background),
                 (look.quiet_text, look.card),
                 (look.text_on_accent, look.accent),
+                (look.accent, look.card), // the title of a popup
                 (look.danger, look.background),
                 (look.danger, look.card),
                 (look.danger, look.raised),

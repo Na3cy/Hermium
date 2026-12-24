@@ -147,6 +147,7 @@ fn run() -> Result<(), String> {
 
     // The popups and the tray icon are a bonus: without them, the hotkeys still work. The
     // popups come early, so they can show the problems below.
+    popup_window::use_look(settings.look);
     if let Err(error) = popup_window::start() {
         log::problem(&format!("warning: {error}."));
     }
@@ -445,6 +446,7 @@ impl App {
         {
             self.warn(&error.to_string());
         }
+        popup_window::use_look(new.look);
         if let Err(error) = create_folder(&new.output_folder) {
             self.warn(&format!("Kept the old clips folder: {error}"));
             new.output_folder.clone_from(&self.settings.output_folder);

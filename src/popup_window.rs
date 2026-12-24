@@ -14,6 +14,9 @@
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
+use crate::settings::Look;
+use crate::style;
+use eframe::egui::Color32;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -52,11 +55,6 @@ const TITLE_HEIGHT: i32 = 20;
 const FONT_SIZE: i32 = 15;
 /// The space between the popup and the edges of the screen.
 const MARGIN: i32 = 16;
-
-// Colors are written as blue, green, red.
-const BACKGROUND: COLORREF = 0x0020_1E1B;
-const TITLE_COLOR: COLORREF = 0x009A_D45B;
-const TEXT_COLOR: COLORREF = 0x00F0_F0F0;
 
 /// We send the window this message when there is new text to show.
 const NEW_TEXT: u32 = WM_APP + 1;
@@ -98,6 +96,8 @@ struct Popup {
     /// Stay until the next popup, instead of going away after a few seconds.
     stays: bool,
     ding: Ding,
+    /// Which colors it has.
+    look: Look,
     /// The last warning, and when it came.
     warning: Option<(String, Instant)>,
 }
@@ -107,6 +107,7 @@ static POPUP: Mutex<Popup> = Mutex::new(Popup {
     monitor: 0,
     stays: false,
     ding: Ding::Never,
+    look: Look::Ink,
     warning: None,
 });
 /// Our window as a plain number, so any thread can show a popup (0 = no window).
@@ -139,6 +140,11 @@ pub fn start() -> Result<(), PopupError> {
         .map_err(PopupError)?;
     WINDOW.store(window, Ordering::Relaxed);
     Ok(())
+}
+
+/// Gives the popups the colors of `look`, from the next one on.
+pub fn use_look(look: Look) {
+    POPUP.lock().unwrap_or_else(PoisonError::into_inner).look = look;
 }
 
 /// Shows `text` for a few seconds on the screen that is recorded. Replaces the popup that is
@@ -180,6 +186,7 @@ fn replace(monitor: u32, text: &str, stays: bool, ding: Ding, warns: bool) {
         monitor,
         stays,
         ding,
+        look: popup.look,
     };
     drop(popup);
     // SAFETY: only sends plain numbers to our own window.
@@ -295,7 +302,16 @@ fn show_window(window: HWND) {
         SetWindowTextW(window, text.as_ptr());
         let area = GetDC(window);
         let mut needed = text_area(dpi, scaled(WIDTH, dpi));
-        draw_text(area, &popup.text, &mut needed, TEXT_COLOR, dpi, DT_CALCRECT);
+        // Only measures, so the color doesn't matter.
+        draw_text(
+            area,
+            &popup.text,
+            &mut needed,
+            0,
+            FW_NORMAL,
+            dpi,
+            DT_CALCRECT,
+        );
         ReleaseDC(window, area);
 
         let width = scaled(WIDTH, dpi);
@@ -341,6 +357,7 @@ fn play(ding: Ding) {
 fn paint(window: HWND) {
     let popup = POPUP.lock().unwrap_or_else(PoisonError::into_inner);
     let dpi = dpi(window);
+    let colors = style::colors(popup.look);
     let mut work = PAINTSTRUCT::default();
     let mut all = RECT::default();
     // SAFETY: `work` and `all` are valid places for Windows to write to, and everything made
@@ -349,7 +366,7 @@ fn paint(window: HWND) {
     unsafe {
         let area = BeginPaint(window, &raw mut work);
         GetClientRect(window, &raw mut all);
-        let background = CreateSolidBrush(BACKGROUND);
+        let background = CreateSolidBrush(for_windows(colors.card));
         FillRect(area, &raw const all, background);
         DeleteObject(background);
 
@@ -373,9 +390,11 @@ fn paint(window: HWND) {
             bottom: text.top,
             ..text
         };
-        draw_text(area, "Hermium", &mut title, TITLE_COLOR, dpi, 0);
+        let color = for_windows(colors.accent);
+        draw_text(area, "Hermium", &mut title, color, FW_SEMIBOLD, dpi, 0);
         text.bottom = all.bottom;
-        draw_text(area, &popup.text, &mut text, TEXT_COLOR, dpi, 0);
+        let color = for_windows(colors.text);
+        draw_text(area, &popup.text, &mut text, color, FW_NORMAL, dpi, 0);
         EndPaint(window, &raw const work);
     }
 }
@@ -394,12 +413,15 @@ fn text_area(dpi: i32, width: i32) -> RECT {
 
 /// Draws `text` inside `place`. With `DT_CALCRECT` as `extra` it draws nothing, and makes
 /// `place` as high as the text needs.
-fn draw_text(area: HDC, text: &str, place: &mut RECT, color: COLORREF, dpi: i32, extra: u32) {
-    let weight = if color == TITLE_COLOR {
-        FW_SEMIBOLD
-    } else {
-        FW_NORMAL
-    };
+fn draw_text(
+    area: HDC,
+    text: &str,
+    place: &mut RECT,
+    color: COLORREF,
+    weight: u32,
+    dpi: i32,
+    extra: u32,
+) {
     let text = wide(text);
     // SAFETY: `text` ends with a zero (-1 means "read until the zero"), `place` is valid, and
     // the font is put back and deleted before the function ends.
@@ -429,6 +451,11 @@ fn draw_text(area: HDC, text: &str, place: &mut RECT, color: COLORREF, dpi: i32,
         SelectObject(area, old_font);
         DeleteObject(font);
     }
+}
+
+/// The same color the way Windows writes it: blue, green, red.
+fn for_windows(color: Color32) -> COLORREF {
+    COLORREF::from_le_bytes([color.r(), color.g(), color.b(), 0])
 }
 
 /// How sharp the screen is: 96 at 100% scaling, 144 at 150%, and so on.
@@ -475,6 +502,13 @@ fn wide(text: &str) -> Vec<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_gets_the_right_color() {
+        // Red is the lowest byte for Windows, so the codes look turned around.
+        let color = Color32::from_rgb(0x1F, 0xC2, 0x8E);
+        assert_eq!(for_windows(color), 0x008E_C21F);
+    }
 
     #[test]
     fn popup_sits_in_the_bottom_right_corner() {
