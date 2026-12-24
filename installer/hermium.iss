@@ -55,6 +55,8 @@ Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"
 Source: "build\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "build\FFmpeg-LICENSE.txt"; DestDir: "{app}"
 Source: "build\FFmpeg-NOTICE.txt"; DestDir: "{app}"
+Source: "build\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"
+Source: "build\Rust-LICENSES.html"; DestDir: "{app}"
 
 [Icons]
 Name: "{autoprograms}\Hermium"; Filename: "{app}\hermium.exe"

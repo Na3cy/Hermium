@@ -12,6 +12,9 @@ install FFmpeg or Rust themselves.
 - Adds Hermium to the Start menu, and optionally to the desktop.
 - Asks you to close Hermium first if it is running, also when uninstalling, so no file is
   still in use.
+- Includes `THIRD-PARTY-LICENSES.txt` with the licences of the code and fonts inside
+  `hermium.exe`, made from `Cargo.lock` during every build (see below), and
+  `Rust-LICENSES.html` with the licences of Rust's standard library, copied from the toolchain.
 - Bundles an **LGPL build of FFmpeg** (`ffmpeg.exe`) from BtbN/FFmpeg-Builds, checked
   against a fixed SHA-256, next to `hermium.exe`, with its
   licence (`FFmpeg-LICENSE.txt`) and a notice with a link to its source code
@@ -26,9 +29,10 @@ and keeps `settings.json`, so reinstalling keeps your settings.
 
 ## Building it
 
-You need Rust and Inno Setup 6.3 or newer:
+You need Rust, cargo-about and Inno Setup 6.3 or newer:
 
 ```
+cargo install cargo-about --version 0.9.3 --locked --features cli
 winget install JRSoftware.InnoSetup
 ```
 
@@ -41,9 +45,14 @@ Then, from the repository folder:
 If Windows says running scripts is disabled on this system, run it like this instead:
 `powershell -ExecutionPolicy Bypass -File .\installer\build.ps1`
 
-The script builds `hermium.exe`, downloads the LGPL FFmpeg build and checks that it has
-no GPL or non-free parts and supports screen capture (`gfxcapture`), NVIDIA encoding
-(`h264_nvenc`) and the encoder of Windows (`h264_mf`). It then downloads the matching FFmpeg source code and compiles the
+The script builds `hermium.exe`, copies `Rust-LICENSES.html` from the toolchain and writes
+`THIRD-PARTY-LICENSES.txt` with cargo-about. That stops the build if a package has a licence
+that isn't accepted in `about.toml`, or if one of the font texts listed there changed: then
+read the new text and update its checksum.
+
+It then downloads the LGPL FFmpeg build and checks that it has no GPL or non-free parts and
+supports screen capture (`gfxcapture`), NVIDIA encoding (`h264_nvenc`) and the encoder of
+Windows (`h264_mf`). It then downloads the matching FFmpeg source code and compiles the
 installer. The result is in `installer\Output\hermium-<version>-setup.exe`.
 
 Downloads are kept in `installer\build`, so a second build is fast. The FFmpeg zip's
