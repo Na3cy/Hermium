@@ -199,6 +199,9 @@ fn run() -> Result<(), String> {
             "Clips can't be saved yet: {error}. Plug in the drive, or choose another folder in Settings"
         ));
     }
+    // In the background, so a slow drive doesn't hold up the start.
+    let folder = app.settings.output_folder.clone();
+    std::thread::spawn(move || clips::remove_leftovers(&folder));
     app.claim_screenshot_key();
     app.claim_extra_keys();
     log::say(&format!(
