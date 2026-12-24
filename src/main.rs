@@ -696,10 +696,6 @@ fn record(
         match target(games.as_deref(), &playing) {
             Ok(Some(target)) if ffmpeg.is_none() && !restarting => {
                 screen = SizeWatch::started(screens::size_now(settings.monitor));
-                // A new game is checked again, the same one after a crash is not: it warns once.
-                if target != playing {
-                    game_place = ScreenWatch::default();
-                }
                 playing = target.to_string();
                 what = with_screen(target, &settings);
                 started = Instant::now();
@@ -718,7 +714,6 @@ fn record(
                 if ffmpeg.is_some() {
                     stop(&mut ffmpeg, recorded);
                     say_game_closed(&settings);
-                    game_place = ScreenWatch::default(); // the next time it may be elsewhere
                 }
             }
             // The game closed while another one was already open, or game detection was turned on
@@ -754,21 +749,7 @@ fn record(
             restarting = true;
         }
 
-        // Say once if the game is on another screen than the recorded one. It is only a warning:
-        // the settings stay as they are, and the recording goes on.
-        if ffmpeg.is_some()
-            && !game_place.done
-            && let Some((game, recorded_screen)) = game_place.check(
-                game_screen(games.as_deref(), &playing),
-                screens::number_of(screens::monitor(settings.monitor)),
-            )
-        {
-            let text = on_other_screen(&playing, game, recorded_screen);
-            log::problem(&format!("warning: {text}"));
-            if settings.show_popups {
-                popup_window::warn(game, &text); // on the game's screen, where the person looks
-            }
-        }
+        game_place.watch(ffmpeg.is_some(), games.as_deref(), &playing, &settings);
 
         update_status(&settings, buffer, recorded, |start| {
             if ffmpeg.is_some() {
@@ -780,12 +761,7 @@ fn record(
             }
         });
 
-        // The main thread reads the new settings, because the hotkeys belong to it.
-        let now = settings_changed_at();
-        if now != last_change {
-            last_change = now;
-            tray::send_to_main(RELOAD);
-        }
+        say_if_settings_changed(&mut last_change);
         // Wait until the next check, or until new settings come in.
         if let Ok(new) = new_settings.recv_timeout(GAME_CHECK) {
             games = match game_list(&new) {
@@ -1040,9 +1016,11 @@ impl SizeWatch {
 /// first.
 const SCREEN_CHECKS: u32 = 3;
 
-/// Notices once if the game is on another screen than the recorded one.
+/// Notices once per game if it is on another screen than the recorded one.
 #[derive(Default)]
 struct ScreenWatch {
+    /// The game it is about. Another game is checked again, the same one after a crash is not.
+    game: String,
     /// The screen the game's window was on, and at how many checks in a row.
     seen: Option<(u32, u32)>,
     /// Whether it is decided for this game: it was on the recorded screen, or Hermium said where
@@ -1051,6 +1029,40 @@ struct ScreenWatch {
 }
 
 impl ScreenWatch {
+    /// While `playing` is recorded, checks which screen its window is on, and warns once if that
+    /// isn't the recorded one. It is only a warning: the settings stay as they are, and the
+    /// recording goes on.
+    fn watch(
+        &mut self,
+        recording: bool,
+        games: Option<&[Game]>,
+        playing: &str,
+        settings: &Settings,
+    ) {
+        self.about(playing);
+        if !recording || self.done {
+            return;
+        }
+        let recorded = screens::number_of(screens::monitor(settings.monitor));
+        if let Some((game, recorded)) = self.check(game_screen(games, playing), recorded) {
+            let text = on_other_screen(playing, game, recorded);
+            log::problem(&format!("warning: {text}"));
+            if settings.show_popups {
+                popup_window::warn(game, &text); // on the game's screen, where the person looks
+            }
+        }
+    }
+
+    /// Starts over if `playing` is another game than the one watched so far.
+    fn about(&mut self, playing: &str) {
+        if self.game != playing {
+            *self = ScreenWatch {
+                game: playing.to_string(),
+                ..ScreenWatch::default()
+            };
+        }
+    }
+
     /// `game` is the screen the game's window is on now, and `recorded` the recorded one. Returns
     /// both once, when the game has been on another screen for `SCREEN_CHECKS` checks in a row.
     fn check(&mut self, game: Option<u32>, recorded: Option<u32>) -> Option<(u32, u32)> {
@@ -1194,6 +1206,16 @@ fn stop(ffmpeg: &mut Option<Child>, recorded: &Recorded) {
     }
 }
 
+/// Tells the main thread if settings.json changed since `last_change`. The main thread reads the
+/// new settings, because the hotkeys belong to it.
+fn say_if_settings_changed(last_change: &mut Option<SystemTime>) {
+    let now = settings_changed_at();
+    if now != *last_change {
+        *last_change = now;
+        tray::send_to_main(RELOAD);
+    }
+}
+
 /// When settings.json was last changed, or `None` if it can't be read right now.
 fn settings_changed_at() -> Option<SystemTime> {
     std::fs::metadata(Settings::file_path())
@@ -1286,6 +1308,20 @@ mod tests {
         assert_eq!(place.check(Some(1), Some(0)), None);
         assert_eq!(place.check(Some(1), Some(0)), Some((1, 0)));
         assert_eq!(place.check(Some(1), Some(0)), None); // only once
+    }
+
+    #[test]
+    fn another_game_is_checked_again() {
+        let mut place = ScreenWatch::default();
+        place.about("VALORANT");
+        for _ in 0..SCREEN_CHECKS {
+            place.check(Some(1), Some(0));
+        }
+        assert!(place.done);
+        place.about("VALORANT"); // the same game, started again after a crash
+        assert!(place.done);
+        place.about("Counter-Strike 2");
+        assert!(!place.done);
     }
 
     #[test]
