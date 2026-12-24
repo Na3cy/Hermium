@@ -11,12 +11,18 @@
 use crate::encoder::{Encoder, NO_ENCODER, SMALLEST};
 use crate::settings::Codec;
 use crate::{clips, ffmpeg, job, memory};
-use std::io::{BufRead, BufReader};
+use std::fs::File;
+use std::io::{BufRead, BufReader, ErrorKind};
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::time::Duration;
+use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
+/// What Windows calls `FILE_SHARE_READ` and `FILE_SHARE_WRITE` together: other programs may read a
+/// file and write to it while it is open, but not remove it.
+const READ_AND_WRITE_ONLY: u32 = 1 | 2;
 /// Below this many kilobits per second, a video looks too bad to be useful.
 const WORST_BITRATE: u64 = 300;
 /// Kilobits per second for the sound.
@@ -52,10 +58,14 @@ pub enum ShrinkError {
     Job(#[from] job::JobError),
     #[error("{NO_ENCODER}")]
     NoEncoder,
+    #[error("the disk with this clip is full. Make some room and try again")]
+    DiskFull,
     #[error("FFmpeg stopped with an error ({0})")]
     Failed(ExitStatus),
     #[error("you cancelled it")]
     Cancelled,
+    #[error("this clip is already being shrunk")]
+    Busy,
 }
 
 /// How far shrinking is, and whether to stop it. The window and the thread that shrinks share it.
@@ -121,7 +131,9 @@ pub fn shrink(clip: &Path, limit_mb: u32, progress: &Progress) -> Result<Shrunk,
     }
     let output = small_name(clip);
     let unfinished = unfinished_name(&output);
+    let claimed = claim(&unfinished)?;
     let made = make(clip, limit_mb, length, &unfinished, progress);
+    drop(claimed); // an open file can't get its real name
     finish(made, &unfinished, &output)?;
     Ok(Shrunk::Made(output))
 }
@@ -290,6 +302,8 @@ fn run(
     })?;
     if status.success() {
         Ok(())
+    } else if ffmpeg::disk_was_full(status) {
+        Err(ShrinkError::DiskFull)
     } else {
         Err(ShrinkError::Failed(status))
     }
@@ -358,6 +372,28 @@ fn small_name(clip: &Path) -> PathBuf {
 fn unfinished_name(output: &Path) -> PathBuf {
     let name = output.file_name().unwrap_or_default().to_string_lossy();
     output.with_file_name(format!("{name}.unfinished"))
+}
+
+/// Makes an empty `unfinished` file and keeps it open. FFmpeg can still write to it, but nobody can
+/// remove it. So if the tray menu and **My clips...** shrink the same clip at the same time, the
+/// second one notices. A file that was left behind isn't open anymore, so it is replaced.
+fn claim(unfinished: &Path) -> Result<File, ShrinkError> {
+    let claimed = match std::fs::remove_file(unfinished) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => File::options()
+            .write(true)
+            .create_new(true)
+            .share_mode(READ_AND_WRITE_ONLY)
+            .open(unfinished),
+    };
+    claimed.map_err(|error| {
+        let in_use = error.raw_os_error() == Some(ERROR_SHARING_VIOLATION.cast_signed());
+        if in_use || error.kind() == ErrorKind::AlreadyExists {
+            ShrinkError::Busy
+        } else {
+            ShrinkError::Clip(error)
+        }
+    })
 }
 
 fn size(file: &Path) -> Result<u64, ShrinkError> {
@@ -506,5 +542,19 @@ mod tests {
         assert!(!unfinished.exists());
         assert_eq!(std::fs::read_to_string(&output).unwrap(), "new");
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_clip_is_only_shrunk_once_at_the_same_time() {
+        let name = format!("hermium-claim-{}.unfinished", std::process::id());
+        let unfinished = std::env::temp_dir().join(name);
+        std::fs::write(&unfinished, "left behind").unwrap();
+        let claimed = claim(&unfinished).unwrap();
+        assert_eq!(size(&unfinished).unwrap(), 0); // a new file
+        assert!(matches!(claim(&unfinished), Err(ShrinkError::Busy)));
+        std::fs::write(&unfinished, "from FFmpeg").unwrap(); // still possible
+        drop(claimed);
+        assert!(claim(&unfinished).is_ok());
+        std::fs::remove_file(&unfinished).unwrap();
     }
 }

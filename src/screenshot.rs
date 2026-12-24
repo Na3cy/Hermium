@@ -4,8 +4,14 @@
 //! touches the game. It grabs a single frame and copies it from the graphics card
 //! into a PNG file. That takes about a quarter of a second.
 
+use crate::ffmpeg;
 use crate::settings::Settings;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
+
+/// The last bytes of every complete PNG file.
+const PNG_END: &[u8; 8] = b"IEND\xaeB`\x82";
 
 /// What can go wrong while taking a screenshot.
 #[derive(Debug, thiserror::Error)]
@@ -14,20 +20,29 @@ pub enum ScreenshotError {
     Start(#[source] std::io::Error),
     #[error(transparent)]
     Job(#[from] crate::job::JobError),
+    #[error("the disk with your clips folder is full. Make some room and try again")]
+    DiskFull,
     #[error("taking the screenshot failed ({0})")]
     Failed(std::process::ExitStatus),
     #[error("the screenshot took longer than 5 seconds, so it was stopped")]
     TimedOut,
 }
 
-/// Saves a picture of the screen chosen in the settings to `output`.
+/// Saves a picture of the screen chosen in the settings to `output`, which must be a new file. If
+/// that fails, no half picture stays behind.
 pub fn take(settings: &Settings, output: &Path) -> Result<(), ScreenshotError> {
+    grab(settings, output).inspect_err(|_| {
+        let _ = std::fs::remove_file(output); // there may be none
+    })
+}
+
+fn grab(settings: &Settings, output: &Path) -> Result<(), ScreenshotError> {
     // FFmpeg counts the screens in Windows' order, Hermium with the main screen first.
     let screen = Settings {
         monitor: crate::screens::capture_index(settings.monitor),
         ..settings.clone()
     };
-    let mut ffmpeg = crate::ffmpeg::command()
+    let mut ffmpeg = ffmpeg::command()
         .args(screenshot_args(&screen))
         .arg(output)
         .spawn()
@@ -38,28 +53,39 @@ pub fn take(settings: &Settings, output: &Path) -> Result<(), ScreenshotError> {
     // FFmpeg writes the picture right away, but when the screen is still it can then
     // hang while closing Windows Graphics Capture, until something on screen moves.
     // So we watch for the finished picture ourselves and stop FFmpeg once it is there.
-    let mut last_size = 0;
     for _ in 0..100 {
         // Check every 50 ms, for at most 5 seconds.
         if let Some(status) = ffmpeg.try_wait().map_err(ScreenshotError::Start)? {
             return if status.success() && output.exists() {
                 Ok(())
+            } else if ffmpeg::disk_was_full(status) {
+                Err(ScreenshotError::DiskFull)
             } else {
                 Err(ScreenshotError::Failed(status))
             };
         }
-        let size = std::fs::metadata(output).map_or(0, |m| m.len());
-        if size > 0 && size == last_size {
-            // The picture has stopped growing, so it is complete.
+        if is_complete(output) {
             let _ = ffmpeg.kill(); // it may have just exited on its own, which is fine
             let _ = ffmpeg.wait();
             return Ok(());
         }
-        last_size = size;
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     let _ = ffmpeg.kill();
+    let _ = ffmpeg.wait(); // so it lets go of the file
     Err(ScreenshotError::TimedOut)
+}
+
+/// Whether all of the PNG file `picture` is there.
+fn is_complete(picture: &Path) -> bool {
+    let end = || -> std::io::Result<[u8; PNG_END.len()]> {
+        let mut file = File::open(picture)?;
+        let mut end = [0; PNG_END.len()];
+        file.seek(SeekFrom::End(-8))?;
+        file.read_exact(&mut end)?;
+        Ok(end)
+    };
+    end().is_ok_and(|end| end == *PNG_END)
 }
 
 /// The instructions for FFmpeg. Kept separate so tests can check them.
@@ -110,5 +136,20 @@ mod tests {
         ));
         assert!(args.windows(2).any(|pair| pair == ["-frames:v", "1"]));
         assert!(args.windows(2).any(|pair| pair == ["-threads", "1"]));
+    }
+
+    #[test]
+    fn a_half_picture_is_not_complete() {
+        let picture = std::env::temp_dir().join(format!("hermium-half-{}.png", std::process::id()));
+        assert!(!is_complete(&picture)); // not there yet
+        for (dots, complete) in [
+            (&b"PNG"[..], false),
+            (b"PNG and half of the dots", false),
+            (b"PNG and all dots IEND\xaeB`\x82", true),
+        ] {
+            std::fs::write(&picture, dots).unwrap();
+            assert_eq!(is_complete(&picture), complete);
+        }
+        std::fs::remove_file(&picture).unwrap();
     }
 }
