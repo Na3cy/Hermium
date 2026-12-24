@@ -27,6 +27,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   Before, it gave up after a few seconds. Recording also starts sooner after your screen comes back.
 - If the disk is full, taking a screenshot and **Shrink for Discord** say so too. A failed screenshot no longer
   leaves a broken picture behind.
+- Screenshots work if the name of your clips folder has `%d` in it, like `50%done`.
 - If you trim a clip, shrink it and keep only the small version, trimming and shrinking the same clip again no longer
   replaces that small version.
 - While a long clip is being trimmed, **Open last clip** and **Shrink last clip for Discord** no longer take the
@@ -37,7 +38,6 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - If your clips folder is a whole drive like `E:\` or a network folder, and it isn't there, Hermium says so. Before,
   you only got a code when saving a clip.
 - Every clip and screenshot left something small open in Windows until Hermium was closed. Now nothing is left.
-- Screenshots work if the name of your clips folder has `%d` in it, like `50%done`.
 - If Windows doesn't let Hermium write to the clips folder, the message says so. Before, it only gave a code.
 - Half-made clips that a crash or a power cut left in the clips folder are deleted when Hermium starts.
   They weren't in **My clips...**, but took up room.
