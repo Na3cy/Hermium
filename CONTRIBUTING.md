@@ -33,16 +33,20 @@ New to Git? Follow the [Git guide for beginners](docs/git-guide.md), which expla
    or `fix/settings-typo`. Never commit straight to `main`.
 3. Make your change in small commits. Write commit messages in the imperative mood,
    for example "Add hotkey to save a clip".
-4. Before you push, run exactly the checks CI runs. All four must pass:
+4. Before you push, run exactly the checks CI runs. All five must pass:
 
    ```
    cargo fmt --all --check
    cargo clippy --workspace --all-targets --locked -- -D warnings
    cargo build --workspace --locked
    cargo test --workspace --locked
+   cargo about generate --locked installer/third-party-licenses.hbs --output-file target/THIRD-PARTY-LICENSES.txt
    ```
 
-   If the first one fails, run `cargo fmt --all` to fix the formatting for you.
+   If the first one fails, run `cargo fmt --all` to fix the formatting for you. The last one needs
+   cargo-about once: `cargo install cargo-about --version 0.9.3 --locked --features cli`. It fails
+   if a package has a licence that isn't accepted in [about.toml](about.toml). Then we agree on
+   that licence in an issue first.
 
 5. If users will notice the change, add a line to [CHANGELOG.md](CHANGELOG.md) under "Unreleased".
 6. Push your branch and open one small pull request per change. Fill in the template, and wait for CI to pass

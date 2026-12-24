@@ -43,3 +43,12 @@ jobs:
 
       - name: Run tests
         run: cargo test --workspace --locked
+
+      # A new package with a licence that isn't accepted in about.toml fails here, not only when
+      # the installer is built.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+
+      - name: Check the licences
+        run: cargo about generate --locked installer/third-party-licenses.hbs --output-file target/THIRD-PARTY-LICENSES.txt

@@ -45,6 +45,11 @@ jobs:
             throw "The tag is $env:GITHUB_REF_NAME, but Cargo.toml says $version. Tag v$version instead, or change the version first."
           }
 
+      # Writes the licences of the code and fonts inside hermium.exe, in build.ps1.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+
       - name: Install Inno Setup
         shell: pwsh
         run: |

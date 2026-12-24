@@ -1,0 +1,13 @@
+Hermium includes code and fonts made by other people. This file lists them, with their
+licences. Hermium itself is under the MIT license (LICENSE.txt). FFmpeg is a separate program
+with its own files (FFmpeg-LICENSE.txt and FFmpeg-NOTICE.txt).
+
+{{#each licenses}}
+================================================================================
+{{name}}
+
+Used by: {{#each used_by}}{{crate.name}} {{crate.version}}{{#unless @last}}, {{/unless}}{{/each}}
+
+{{{text}}}
+
+{{/each}}

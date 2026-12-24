@@ -2,9 +2,11 @@
 #
 #     .\installer\build.ps1
 #
-# It needs Rust and Inno Setup 6.3 or newer (winget install JRSoftware.InnoSetup).
+# It needs Rust, cargo-about (cargo install cargo-about --version 0.9.3 --locked --features cli)
+# and Inno Setup 6.3 or newer (winget install JRSoftware.InnoSetup).
 # What it does:
-#   1. Builds hermium.exe (release build).
+#   1. Builds hermium.exe (release build), and writes the licences of the code and fonts inside it
+#      to THIRD-PARTY-LICENSES.txt.
 #   2. Downloads one exact LGPL build of FFmpeg from BtbN/FFmpeg-Builds, checks its SHA-256,
 #      checks it has what Hermium needs and no GPL or non-free parts, and writes FFmpeg's
 #      licence and source notice.
@@ -33,6 +35,10 @@ Push-Location $root
 try {
     cargo build --release --locked
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed." }
+    # Stops if a package has a licence that isn't accepted in about.toml.
+    $licenses = Join-Path $build "THIRD-PARTY-LICENSES.txt"
+    cargo about generate --locked installer\third-party-licenses.hbs --output-file $licenses
+    if ($LASTEXITCODE -ne 0) { throw "cargo about could not write THIRD-PARTY-LICENSES.txt. Is it installed, and are all licences accepted in about.toml?" }
     $appVersion = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
 }
 finally {
