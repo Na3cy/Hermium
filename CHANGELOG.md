@@ -97,7 +97,7 @@ full.
 - If a window of Hermium is already open, choosing it in the tray menu brings it to the front. Before, nothing happened.
 - Screenshots work again if the clips folder was deleted while Hermium runs, or its drive was plugged in later.
 - After a long moment in which nothing moves on the screen, a clip is no longer much longer than you asked for,
-  or too short.
+  or too short. With a variable frame rate, its sound no longer slips away from the picture either.
 - In a clip saved right after the recording started, the sound could be a bit early.
 - If you close a game while another one is already open, clips of the second game get its own name and folder.
 

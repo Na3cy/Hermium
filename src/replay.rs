@@ -17,7 +17,7 @@ use crate::memory;
 use crate::picture::{Limits, Picture, picture};
 use crate::settings::{Codec, FrameRateMode, Settings};
 use crate::sound::{self, Moment, Sound};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -267,8 +267,6 @@ pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) ->
         "csv", // each line: file name, start time, end time
         "-segment_list_size",
         &list_size,
-        "-reset_timestamps",
-        "1",
         "-segment_format",
         "matroska", // MKV: works for every format, including AV1
         // Write every frame to disk right away (and close MKV "clusters" every 0.1 s),
@@ -360,29 +358,24 @@ pub fn save_clip(
         }
         Err(e) => return Err(io_error(e)),
     };
-    let finished = with_still_moments(parse_piece_list(&list));
-    // While waiting, a new piece may have started. Then the clip needs one more from before.
-    let count = pieces_per_clip(clip_seconds) + u32::from(!delay.is_zero());
+    let finished = parse_piece_list(&list);
     let Some(newest) = finished.last() else {
         return Err(ReplayError::NothingRecorded);
     };
-    // The moment the clip ends, in seconds since the recording began.
-    let clip_end = times.map_or(newest.end, |(start, end)| end.seconds_since(start));
-    let mut pieces = recent_pieces(
-        newest_pieces(&finished, count),
-        clip_end - f64::from(clip_seconds),
-    )
-    .to_vec();
-    let earliest = clip_end - f64::from(clip_seconds + LONGER_CLIP);
-    if let Some(oldest) = pieces.first_mut() {
-        skip_still_moment(oldest, earliest);
-    }
     // Also take the piece being recorded right now, so the clip ends at the moment you pressed the key.
     let current = piece_after(&newest.name, loop_size(settings.longest_clip()))
         .filter(|current| folder.join(current).exists());
+    let current_start = current
+        .as_ref()
+        .and_then(|current| first_picture(&folder.join(current)));
+    // While waiting, a new piece may have started. Then the clip needs one more from before.
+    let count = pieces_per_clip(clip_seconds) + u32::from(!delay.is_zero());
+    let end = times.map(|(start, end)| end.seconds_since(start));
+    let part = choose_part(finished, current_start, count, clip_seconds, end);
 
     let concat_path = folder.join("clip-list.txt");
-    std::fs::write(&concat_path, concat_list(&pieces, current.as_deref())).map_err(io_error)?;
+    let concat = concat_list(&part.pieces, current.as_deref());
+    std::fs::write(&concat_path, concat).map_err(io_error)?;
 
     let mut save = crate::ffmpeg::command();
     save
@@ -390,9 +383,8 @@ pub fn save_clip(
         .args(["-nostdin", "-n", "-hide_banner", "-loglevel", "fatal"])
         .args(["-f", "concat", "-i"])
         .arg(&concat_path);
-    if let (Some((start, end)), Some(first)) = (times, pieces.first()) {
-        // If nothing moved for a while, even the newest piece can be too old.
-        let clip_start = start.plus_seconds(first.start.max(earliest));
+    if let Some((start, end)) = times {
+        let clip_start = start.plus_seconds(part.start);
         let (rate, channels) = (sound::RATE.to_string(), sound::CHANNELS.to_string());
         for sound in sounds {
             let sound_path = folder.join(sound.clip_file_name());
@@ -514,6 +506,85 @@ fn parse_piece_list(text: &str) -> Vec<Piece> {
         .collect()
 }
 
+/// When the first picture in the video `piece` was made, in seconds since recording began. `None`
+/// if there is no picture on the disk yet.
+fn first_picture(piece: &Path) -> Option<f64> {
+    let mut start = Vec::new();
+    let file = std::fs::File::open(piece).ok()?;
+    file.take(4096).read_to_end(&mut start).ok()?; // the first picture is far before that
+    first_cluster_time(&start)
+}
+
+/// The time in seconds of the first "cluster" in the `video`, which is what MKV calls a few
+/// pictures that belong together. It looks like this, where every length is a number too:
+/// `1F 43 B6 75`, length, maybe a checksum (`BF`, length, 4 bytes), `E7`, length, milliseconds.
+fn first_cluster_time(video: &[u8]) -> Option<f64> {
+    const CLUSTER: [u8; 4] = [0x1F, 0x43, 0xB6, 0x75];
+    const CHECKSUM: u8 = 0xBF;
+    const TIME: u8 = 0xE7;
+    let at = video.windows(4).position(|bytes| bytes == CLUSTER)? + CLUSTER.len();
+    // The zeros at the start of a length tell how many bytes the length itself has.
+    let length_bytes = usize::try_from(video.get(at)?.leading_zeros()).ok()? + 1;
+    let mut rest = video.get(at + length_bytes..)?;
+    if rest.first() == Some(&CHECKSUM) {
+        rest = rest.get(6..)?;
+    }
+    let [TIME, length, rest @ ..] = rest else {
+        return None;
+    };
+    let time = rest.get(..usize::from(length & 0x7F))?;
+    let time = time.iter().try_fold(0_u32, |time, byte| {
+        Some(time.checked_mul(256)? + u32::from(*byte))
+    })?;
+    Some(f64::from(time) / 1000.0)
+}
+
+/// The part of the recording that becomes a clip.
+#[derive(Debug, PartialEq)]
+struct Part {
+    /// The finished pieces in it. The one being recorded right now comes after them.
+    pieces: Vec<Piece>,
+    /// When it starts, in seconds since recording began.
+    start: f64,
+}
+
+/// Chooses the newest `clip_seconds` from the `finished` pieces, which are at most `count` of them.
+/// `current` is when the piece being recorded right now started, if we know it. `end` is when the
+/// clip ends, or `None` if there is no sound that has to fit.
+///
+/// While nothing moves, no pictures come and no piece ends. So one piece can last for minutes, and
+/// then only its end belongs in the clip.
+fn choose_part(
+    mut finished: Vec<Piece>,
+    current: Option<f64>,
+    count: u32,
+    clip_seconds: u32,
+    end: Option<f64>,
+) -> Part {
+    if let (Some(newest), Some(current)) = (finished.last_mut(), current) {
+        newest.end = newest.end.max(current);
+    }
+    let finished = with_still_moments(finished);
+    let end = end.or(finished.last().map(|newest| newest.end));
+    let end = end.unwrap_or_default();
+    let earliest = end - f64::from(clip_seconds + LONGER_CLIP);
+
+    let pieces = newest_pieces(&finished, count);
+    let mut recent = recent_pieces(pieces, end - f64::from(clip_seconds));
+    if recent.is_empty() && current.is_none() {
+        recent = newest_pieces(pieces, 1); // there may be no other picture
+    }
+    let mut pieces = recent.to_vec();
+    if let Some(oldest) = pieces.first_mut() {
+        skip_still_moment(oldest, earliest);
+    }
+    let start = pieces.first().map(|oldest| oldest.start).or(current);
+    // Only a piece in which nothing moves anymore can be older than this. The sound has to start
+    // later then, and the picture is the same anyway.
+    let start = start.unwrap_or_default().max(earliest);
+    Part { pieces, start }
+}
+
 /// Makes every piece last until the next one starts. FFmpeg says a piece ends at its last picture,
 /// but if nothing moved after that, the same picture stayed on the screen.
 fn with_still_moments(mut pieces: Vec<Piece>) -> Vec<Piece> {
@@ -565,11 +636,11 @@ fn newest_pieces(finished: &[Piece], count: u32) -> &[Piece] {
     &finished[finished.len().saturating_sub(count)..]
 }
 
-/// `pieces` without the ones that ended before `earliest`, but always with the newest one. After
-/// a still moment a piece can be much longer than normal, and then fewer pieces are enough.
+/// `pieces` without the ones that ended before `earliest`. After a still moment a piece can be much
+/// longer than normal, and then fewer pieces are enough.
 fn recent_pieces(pieces: &[Piece], earliest: f64) -> &[Piece] {
     let first = pieces.iter().position(|piece| piece.end >= earliest);
-    &pieces[first.unwrap_or(pieces.len().saturating_sub(1))..]
+    &pieces[first.unwrap_or(pieces.len())..]
 }
 
 /// Makes a `piece` that began before `earliest` shorter, if nothing moved in most of it. All its
@@ -916,8 +987,7 @@ mod tests {
         let pieces = parse_piece_list("seg0000.mkv,0,2\nseg0001.mkv,2,20\nseg0002.mkv,20,22\n");
         // A clip of 5 seconds, saved at 23: it starts at 18, inside the second piece.
         assert_eq!(recent_pieces(&pieces, 18.0), &pieces[1..]);
-        // Everything is too old, but there is always something to save.
-        assert_eq!(recent_pieces(&pieces, 1000.0), &pieces[2..]);
+        assert_eq!(recent_pieces(&pieces, 1000.0), []);
         assert_eq!(recent_pieces(&[], 0.0), []);
     }
 
@@ -935,6 +1005,64 @@ mod tests {
         );
         // A clip that starts at 18 needs the still picture from the second piece.
         assert_eq!(recent_pieces(&pieces, 18.0), &pieces[1..]);
+    }
+
+    /// The names of the chosen pieces, when the first one starts in the clip, and when the clip starts.
+    fn chosen(
+        list: &str,
+        current: Option<f64>,
+        seconds: u32,
+        end: Option<f64>,
+    ) -> (String, Option<f64>, f64) {
+        let count = pieces_per_clip(seconds);
+        let part = choose_part(parse_piece_list(list), current, count, seconds, end);
+        let names: Vec<&str> = part
+            .pieces
+            .iter()
+            .map(|piece| piece.name.as_str())
+            .collect();
+        let first = part.pieces.first().map(|piece| piece.start);
+        (names.join(" "), first, part.start)
+    }
+
+    #[test]
+    fn a_clip_has_the_newest_pieces() {
+        let list = "a,0,2\nb,2,4\nc,4,6\nd,6,8\n";
+        let normal = ("b c d".to_string(), Some(2.0), 2.0);
+        assert_eq!(chosen(list, Some(8.0), 6, Some(9.0)), normal);
+        assert_eq!(chosen(list, None, 6, Some(9.0)), normal);
+        assert_eq!(chosen(list, None, 6, None), normal);
+    }
+
+    #[test]
+    fn a_clip_after_a_still_moment_has_the_right_length() {
+        // Nothing moved from second 12.1 on, and the clip is saved at 600.
+        let list = "a,8,10\nb,10,12\n";
+        let only_sound = (String::new(), None, 590.0);
+        assert_eq!(chosen(list, Some(12.0), 6, Some(600.0)), only_sound);
+        // The same, but we don't know when the newest piece started. It may have no picture yet.
+        let with_newest = ("b".to_string(), Some(10.0), 590.0);
+        assert_eq!(chosen(list, None, 6, Some(600.0)), with_newest);
+
+        // It moved again at 597. The picture before that has to last from 590 until then.
+        let moved_again = ("b".to_string(), Some(590.0), 590.0);
+        assert_eq!(chosen(list, Some(597.0), 6, Some(600.0)), moved_again);
+        // It moved again at 592, so the piece from then on is long enough.
+        let long_enough = (String::new(), None, 592.0);
+        assert_eq!(chosen(list, Some(592.0), 6, Some(600.0)), long_enough);
+    }
+
+    #[test]
+    fn reads_when_a_piece_started() {
+        // From a finished piece: with a checksum, and 2000 milliseconds.
+        let finished = b"MKV\x1F\x43\xB6\x75\x60\x61\xBF\x84\xE7\x81\xE0\xD5\xE7\x82\x07\xD0\xA3";
+        assert_eq!(first_cluster_time(finished), Some(2.0));
+        // From one that is still growing, so its length isn't known yet.
+        let growing = b"\x1F\x43\xB6\x75\x01\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xE7\x83\x01\x00\x00\xA3";
+        assert_eq!(first_cluster_time(growing), Some(65.536));
+        assert_eq!(first_cluster_time(&growing[..14]), None);
+        assert_eq!(first_cluster_time(b"MKV"), None);
+        assert_eq!(first_cluster_time(b""), None);
     }
 
     #[test]
