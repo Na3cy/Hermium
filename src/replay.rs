@@ -378,6 +378,10 @@ pub fn save_clip(
         Some((name, start))
     });
     let current_start = current.as_ref().map(|&(_, start)| start);
+    let finished = without_gaps(finished, |piece| folder.join(&piece.name).exists());
+    if finished.is_empty() && current_start.is_none() {
+        return Err(ReplayError::NothingRecorded);
+    }
     // While waiting, a new piece may have started. Then the clip needs one more from before.
     let count = pieces_per_clip(clip_seconds) + u32::from(!delay.is_zero());
     let end = times.map(|(start, end)| end.seconds_since(start));
@@ -662,6 +666,14 @@ fn choose_part(
     // later then, and the picture is the same anyway.
     let start = start.unwrap_or_default().max(earliest);
     Part { pieces, start }
+}
+
+/// The newest `pieces` that are all there. A cleaning program may have deleted some. FFmpeg can't
+/// glue those, and a clip with a hole in it would be strange, so only what comes after them is left.
+fn without_gaps(mut pieces: Vec<Piece>, is_there: impl Fn(&Piece) -> bool) -> Vec<Piece> {
+    let newest_missing = pieces.iter().rposition(|piece| !is_there(piece));
+    pieces.drain(..newest_missing.map_or(0, |missing| missing + 1));
+    pieces
 }
 
 /// Makes every piece last until the next one starts. FFmpeg says a piece ends at its last picture,
@@ -1173,6 +1185,25 @@ mod tests {
         // It moved again at 592, so the piece from then on is long enough.
         let long_enough = (String::new(), None, 592.0);
         assert_eq!(chosen(list, Some(592.0), 6, Some(600.0)), long_enough);
+    }
+
+    #[test]
+    fn missing_pieces_make_a_clip_shorter() {
+        let left = |missing: &[&str]| {
+            let pieces = parse_piece_list("a,0,2\nb,2,4\nc,4,6\nd,6,8\n");
+            let pieces = without_gaps(pieces, |piece| !missing.contains(&piece.name.as_str()));
+            let names: Vec<&str> = pieces.iter().map(|piece| piece.name.as_str()).collect();
+            names.join(" ")
+        };
+        assert_eq!(left(&[]), "a b c d");
+        assert_eq!(left(&["a"]), "b c d");
+        assert_eq!(left(&["a", "c"]), "d");
+        assert_eq!(left(&["a", "b", "c", "d"]), "");
+        // Only the piece being recorded right now is left.
+        assert_eq!(
+            chosen("", Some(8.0), 6, Some(9.0)),
+            (String::new(), None, 8.0)
+        );
     }
 
     #[test]

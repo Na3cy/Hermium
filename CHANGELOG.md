@@ -51,6 +51,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - If Windows doesn't let Hermium write to the clips folder, the message says so. Before, it only gave a code.
 - If another program has `settings.json` open just when it changes, Hermium uses the new settings as soon as it can
   read them. Before, it skipped them.
+- If a cleaning program deletes pieces of the recording, Hermium still saves the newest seconds that are left. Before,
+  it couldn't save anything for a while.
 - If another program has the old log open, Hermium keeps writing in its log.
 - If Hermium or the PC stops while a clip is being saved, no clip that doesn't play stays behind.
 - Half-made clips that a crash or a power cut left in the clips folder are deleted when Hermium starts.
