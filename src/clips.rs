@@ -2,8 +2,14 @@
 
 use crate::{log, shrink};
 use std::collections::BTreeSet;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
+
+/// How the name of a clip or a small version ends while it is still being made, see
+/// `shrink::unfinished_name`.
+const UNFINISHED: &str = ".mp4.unfinished";
 
 /// The first word of the name of a clip that is not from a game.
 pub const NO_GAME: &str = "Clip";
@@ -118,6 +124,40 @@ pub fn make_room(folder: &Path, limit: u64) {
             Err(error) => log::problem(&format!("warning: could not delete {name}: {error}")),
         }
     }
+}
+
+/// Deletes the half-made clips that a crash or a power cut left in `folder` and in the folders of
+/// the games. They aren't in **My clips...**, but they take up room. One that is still being made
+/// stays: Windows doesn't let anyone delete a file while FFmpeg or Hermium has it open.
+pub fn remove_leftovers(folder: &Path) {
+    for file in leftovers(folder) {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        match std::fs::remove_file(&file) {
+            Ok(()) => log::say(&format!("Deleted {name}, which was left half made.")),
+            // Still being made, or gone already.
+            Err(error)
+                if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION.cast_signed())
+                    || error.kind() == ErrorKind::NotFound => {}
+            Err(error) => log::problem(&format!("warning: could not delete {name}: {error}")),
+        }
+    }
+}
+
+/// The half-made clips in `folder` and in the folders of the games.
+fn leftovers(folder: &Path) -> Vec<PathBuf> {
+    let files_in = |folder: PathBuf| {
+        let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        files.map(|file| file.path())
+    };
+    let games = files_in(folder.to_path_buf()).filter(|path| path.is_dir());
+    std::iter::once(folder.to_path_buf())
+        .chain(games)
+        .flat_map(files_in)
+        .filter(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            path.is_file() && name.to_lowercase().ends_with(UNFINISHED)
+        })
+        .collect()
 }
 
 /// The oldest clips that have to go, so the others are at most `limit` bytes together. `clips` has
@@ -432,6 +472,41 @@ mod tests {
         // A clip that has a small version of its own can still get another capital letter.
         std::fs::write(folder.join("Ace-small.mp4"), "four").unwrap();
         rename(&folder.join("Ace.mp4"), "ACE").unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn half_made_clips_are_deleted_unless_they_are_still_being_made() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let folder = folder("leftovers");
+        std::fs::create_dir(folder.join("VALORANT")).unwrap();
+        let (trimmed, small) = (
+            folder.join("ace-trimmed.mp4.unfinished"),
+            folder.join("VALORANT").join("ace-small.mp4.unfinished"),
+        );
+        for file in [&trimmed, &small] {
+            std::fs::write(file, "half").unwrap();
+        }
+        let kept = [folder.join("ace.mp4"), folder.join("notes.unfinished")];
+        for file in &kept {
+            std::fs::write(file, "keep").unwrap();
+        }
+
+        // FFmpeg is still writing the small version. It lets others read and write, not delete.
+        let writing = std::fs::File::options()
+            .write(true)
+            .share_mode(1 | 2)
+            .open(&small)
+            .unwrap();
+        remove_leftovers(&folder);
+        assert!(!trimmed.exists());
+        assert!(small.exists());
+
+        drop(writing); // then Hermium crashed
+        remove_leftovers(&folder);
+        assert!(!small.exists());
+        assert!(kept.iter().all(|file| file.exists()));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }
