@@ -57,6 +57,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   it couldn't save anything for a while.
 - If another program has the old log open, Hermium keeps writing in its log.
 - If Hermium or the PC stops while a clip is being saved, no clip that doesn't play stays behind.
+- After your PC slept, or nothing moved for a long time, clips have the right picture again within a few seconds.
+  Before, that could take several minutes.
 - Half-made clips that a crash or a power cut left in the clips folder are deleted when Hermium starts.
   They weren't in **My clips...**, but took up room.
 
