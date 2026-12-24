@@ -18,7 +18,7 @@ use crate::picture::{Limits, Picture, picture};
 use crate::settings::{Codec, FrameRateMode, Settings};
 use crate::shrink;
 use crate::sound::{self, Moment, Sound};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -440,9 +440,13 @@ pub fn save_clip(
 
 /// Gives the `unfinished` file its real name. A virus scanner may look at a new file for a moment,
 /// and then it can't get another name. A clip is too important for that, so this tries again.
+/// Windows would replace a file that already has the name, so it never does that.
 fn give_name(unfinished: &Path, output: &Path) -> std::io::Result<()> {
     let started = Instant::now();
     loop {
+        if output.exists() {
+            return Err(ErrorKind::AlreadyExists.into());
+        }
         let named = std::fs::rename(unfinished, output);
         if named.is_ok() || started.elapsed() >= NAME_TIME {
             return named;
@@ -709,6 +713,12 @@ mod tests {
         give_name(&unfinished, &output).unwrap();
         scanning.join().unwrap();
         assert!(output.exists() && !unfinished.exists());
+
+        // A file that already has the name stays as it is.
+        std::fs::write(&unfinished, "another video").unwrap();
+        let error = give_name(&unfinished, &output).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&output).unwrap(), b"video");
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
