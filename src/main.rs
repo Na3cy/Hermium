@@ -454,33 +454,26 @@ impl App {
             self.warn(&format!("Kept the old clips folder: {error}"));
             new.output_folder.clone_from(&self.settings.output_folder);
         }
-        let old_keys = (&self.settings.hotkey, &self.settings.screenshot_hotkey);
-        let keys_changed = old_keys != (&new.hotkey, &new.screenshot_hotkey);
-        let extras_changed = self.settings.extra_hotkeys != new.extra_hotkeys;
-        if extras_changed || keys_changed {
-            // First, so a key can also move between the normal and an extra hotkey.
-            self.release_extra_keys();
+        // Give all keys back and ask for them again, so they can also swap places. Also if they
+        // didn't change: one that another program had before can be free now.
+        self.release_extra_keys();
+        hotkey::release(SAVE_CLIP);
+        hotkey::release(TAKE_SCREENSHOT);
+        let mut clip_key = claim(SAVE_CLIP, &new.hotkey);
+        if let Err(error) = &clip_key
+            && new.hotkey != self.settings.hotkey
+        {
+            self.warn(&format!("Kept {}: {error}", self.settings.hotkey));
+            new.hotkey.clone_from(&self.settings.hotkey);
+            // Another program could have taken the old one in the meantime.
+            clip_key = claim(SAVE_CLIP, &new.hotkey);
         }
-        if keys_changed {
-            // Give both back first, so the two can also swap places.
-            hotkey::release(SAVE_CLIP);
-            hotkey::release(TAKE_SCREENSHOT);
-            if let Err(error) = claim(SAVE_CLIP, &new.hotkey) {
-                self.warn(&format!("Kept {}: {error}", self.settings.hotkey));
-                new.hotkey.clone_from(&self.settings.hotkey);
-                // Another program could have taken the old one in the meantime.
-                if let Err(error) = claim(SAVE_CLIP, &new.hotkey) {
-                    self.warn(&format!("No clip hotkey works right now: {error}"));
-                }
-            }
+        if let Err(error) = clip_key {
+            self.warn(&format!("No clip hotkey works right now: {error}"));
         }
         self.settings = new;
-        if keys_changed {
-            self.claim_screenshot_key();
-        }
-        if extras_changed || keys_changed {
-            self.claim_extra_keys();
-        }
+        self.claim_screenshot_key();
+        self.claim_extra_keys();
         // This only fails if the recording thread is gone, and then Hermium stops anyway.
         let _ = self.updates.send(self.settings.clone());
         log::say(&format!("Using the new settings: {:?}", self.settings));
