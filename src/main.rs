@@ -563,8 +563,13 @@ fn not_saved(output: &Path, error: &ReplayError) -> String {
     }
 }
 
+/// Makes `folder` if it isn't there yet.
 fn create_folder(folder: &Path) -> Result<(), String> {
     std::fs::create_dir_all(folder)
+        // For a whole drive like `E:\` or a network folder, the line above also says it went well
+        // if it isn't there. Looking at it tells the truth.
+        .and_then(|()| std::fs::metadata(folder))
+        .map(|_| ())
         .map_err(|e| format!("could not create {}: {e}", folder.display()))
 }
 
@@ -1348,6 +1353,15 @@ mod tests {
         assert_eq!(crashes.next(AT_ONCE), Next::Soon);
         assert_eq!(crashes.next(AT_ONCE), Next::Soon);
         assert_eq!(crashes.next(AT_ONCE), Next::Later);
+    }
+
+    #[test]
+    fn a_drive_that_is_not_there_is_no_folder() {
+        let mut drives = ('D'..='Z').map(|letter| PathBuf::from(format!(r"{letter}:\")));
+        let missing = drives.find(|drive| !drive.exists()).unwrap();
+        assert!(create_folder(&missing).is_err());
+        assert!(create_folder(&missing.join("Clips")).is_err());
+        assert!(create_folder(&std::env::temp_dir()).is_ok());
     }
 
     #[test]
