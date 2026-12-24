@@ -1,6 +1,6 @@
 //! The clips on your PC: finding them in the clips folder, and giving them another name.
 
-use crate::log;
+use crate::{log, shrink};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -27,6 +27,8 @@ pub enum RenameError {
     BadName,
     #[error("there already is a clip with that name")]
     Taken,
+    #[error("there still is a small version of an older clip with that name")]
+    SmallTaken,
     #[error("{0}")]
     Windows(#[from] std::io::Error),
 }
@@ -183,7 +185,8 @@ pub fn allowed_in_name(letter: char) -> bool {
     !letter.is_control() && !"\\/:*?\"<>|".contains(letter)
 }
 
-/// Gives a clip another name. Never replaces another file.
+/// Gives a clip another name. Never replaces another file, and never takes the name of a deleted
+/// clip if its small version is still there: shrinking this clip would replace that one.
 pub fn rename(clip: &Path, new: &str) -> Result<(), RenameError> {
     let new = new.trim();
     if new.is_empty() || new.ends_with('.') || !new.chars().all(allowed_in_name) {
@@ -194,6 +197,9 @@ pub fn rename(clip: &Path, new: &str) -> Result<(), RenameError> {
     let same_file = name(clip).to_lowercase() == new.to_lowercase();
     if !same_file && path.exists() {
         return Err(RenameError::Taken);
+    }
+    if !same_file && shrink::small_name(&path).exists() {
+        return Err(RenameError::SmallTaken);
     }
     Ok(std::fs::rename(clip, path)?)
 }
@@ -417,6 +423,15 @@ mod tests {
         assert_eq!(std::fs::read(folder.join("1v5, wow.mp4")).unwrap(), b"one");
         rename(&folder.join("ace.mp4"), "Ace").unwrap(); // only the capital letter changes
         assert_eq!(std::fs::read(folder.join("Ace.mp4")).unwrap(), b"two");
+
+        // The big clip is gone, but its small version is still there.
+        let clip = folder.join("1v5, wow.mp4");
+        std::fs::write(folder.join("win-small.mp4"), "three").unwrap();
+        assert!(matches!(rename(&clip, "win"), Err(RenameError::SmallTaken)));
+        assert!(clip.exists());
+        // A clip that has a small version of its own can still get another capital letter.
+        std::fs::write(folder.join("Ace-small.mp4"), "four").unwrap();
+        rename(&folder.join("Ace.mp4"), "ACE").unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }
