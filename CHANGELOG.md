@@ -7,6 +7,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The settings window tells you if a hotkey is just a letter or a number, like `S`. You can't type that key in other
+  programs while Hermium runs.
+
 ### Fixed
 
 - **My clips...** uses new settings right away. Before, it kept the old clips folder and upload size

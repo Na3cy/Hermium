@@ -65,6 +65,13 @@ impl Hotkey {
         })
     }
 
+    /// Whether this is a key you type with, like `S` or `Shift+5`. Windows gives it only to Hermium
+    /// then, so you can't type it anywhere else.
+    pub fn stops_typing(self) -> bool {
+        let is_letter_or_digit = self.key <= u32::from(b'Z'); // F1 to F24 come after the letters
+        is_letter_or_digit && self.modifiers & (MOD_CONTROL | MOD_ALT | MOD_WIN) == 0
+    }
+
     /// Asks Windows to send this program a message whenever the hotkey is pressed.
     /// Fails if another program (or another Hermium) already uses it.
     /// `id` is a number we pick; `wait_for_presses` hands it back so we know which hotkey it was.
@@ -161,6 +168,23 @@ mod tests {
 
         assert_eq!(Hotkey::parse("F24").unwrap().key, 0x87);
         assert_eq!(Hotkey::parse("Win+5").unwrap().key, u32::from('5'));
+    }
+
+    #[test]
+    fn a_letter_needs_ctrl_alt_or_win() {
+        for (text, stops_typing) in [
+            ("S", true),
+            ("Shift+5", true),
+            ("Z", true),
+            ("Alt+S", false),
+            ("Ctrl+Shift+S", false),
+            ("Win+5", false),
+            ("F9", false),
+            ("Shift+F1", false),
+        ] {
+            let hotkey = Hotkey::parse(text).unwrap();
+            assert_eq!(hotkey.stops_typing(), stops_typing, "{text}");
+        }
     }
 
     #[test]
