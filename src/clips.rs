@@ -181,7 +181,8 @@ fn over_limit(clips: &[Clip], limit: u64) -> Vec<&Clip> {
 /// Whether Hermium made up the name of this clip, like `VALORANT 2026-12-22 14-20-55`, with
 /// `-2`, `-trimmed` or `-small` after it. The first word must be the clip's game folder, or `Clip`
 /// outside a game folder. Capital letters don't matter, just like in Windows. Names from older
-/// versions, like `clip-123`, count too.
+/// versions, like `clip-1797720636`, count too. They always have 10 digits, so `clip-1` is a name
+/// you gave it.
 fn has_our_name(clip: &Clip) -> bool {
     let name = name(&clip.path);
     let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
@@ -190,9 +191,10 @@ fn has_our_name(clip: &Clip) -> bool {
             .split('-')
             .all(|part| number(part) || part == "trimmed" || part == "small")
     };
-    // Older versions: `clip-123`, `clip-123-2`, `clip-123-trimmed-small`.
+    // Older versions: `clip-1797720636`, `clip-1797720636-2`, `clip-1797720636-trimmed-small`.
     if let Some(rest) = name.strip_prefix("clip-") {
-        return endings_are_ours(rest);
+        let seconds = rest.split('-').next().unwrap_or_default();
+        return seconds.len() == 10 && number(seconds) && endings_are_ours(rest);
     }
     let first_word = clip.game.as_deref().unwrap_or(NO_GAME);
     let Some(rest) = name
@@ -359,11 +361,11 @@ mod tests {
     #[test]
     fn only_the_oldest_clips_over_the_limit_have_to_go() {
         let clips = [
-            "clip-5",
-            "clip-4-small",
+            "clip-1797720605",
+            "clip-1797720604-small",
             "my ace",
-            "clip-4-trimmed-2",
-            "clip-3",
+            "clip-1797720604-trimmed-2",
+            "clip-1797720603",
         ]
         .map(clip);
         let names = |limit| -> Vec<String> {
@@ -371,9 +373,16 @@ mod tests {
             clips.iter().map(|clip| name(&clip.path)).collect()
         };
         assert_eq!(names(40), [""; 0]); // exactly full is fine, and "my ace" doesn't count
-        assert_eq!(names(39), ["clip-3"]);
-        assert_eq!(names(20), ["clip-4-trimmed-2", "clip-3"]);
-        assert_eq!(names(1), ["clip-4-small", "clip-4-trimmed-2", "clip-3"]); // keeps the newest
+        assert_eq!(names(39), ["clip-1797720603"]);
+        assert_eq!(names(20), ["clip-1797720604-trimmed-2", "clip-1797720603"]);
+        assert_eq!(
+            names(1),
+            [
+                "clip-1797720604-small",
+                "clip-1797720604-trimmed-2",
+                "clip-1797720603"
+            ]
+        ); // keeps the newest
     }
 
     #[test]
@@ -382,10 +391,10 @@ mod tests {
         let game = folder.join("VALORANT");
         std::fs::create_dir(&game).unwrap();
         let files = [
-            game.join("my ace.mp4"), // older than all others, but renamed
-            game.join("clip-1.mp4"), // from an older version
+            game.join("my ace.mp4"),          // older than all others, but renamed
+            game.join("clip-1797720601.mp4"), // from an older version
             game.join("VALORANT 2026-12-22 14-20-55.mp4"),
-            folder.join("clip-3.mp4"),
+            folder.join("clip-1797720603.mp4"),
             folder.join("screenshot-1.png"),
         ];
         for (seconds, path) in (100..).zip(&files) {
@@ -405,9 +414,9 @@ mod tests {
     #[test]
     fn knows_which_names_hermium_made() {
         for ours in [
-            "clip-12",
-            "clip-12-2",
-            "clip-12-trimmed-3-small",
+            "clip-1797720612",
+            "clip-1797720612-2",
+            "clip-1797720612-trimmed-3-small",
             "Clip 2026-12-22 14-20-55",
             "Clip 2026-12-22 14-20-55-2",
             "Clip 2026-12-22 14-20-55-trimmed-small",
@@ -418,8 +427,11 @@ mod tests {
             "clip",
             "clip-",
             "clip-ace",
-            "clip-12-ace",
-            "clip-12 ",
+            "clip-1", // a name you gave it, old names have 10 digits
+            "clip-2-small",
+            "clip-17977206360",
+            "clip-1797720612-ace",
+            "clip-1797720612 ",
             "clip--1",
             "Movie",
             "Clip",
@@ -440,7 +452,7 @@ mod tests {
         )));
         // The folder was already there, with other capital letters.
         assert!(has_our_name(&valorant_clip("Valorant 2026-12-22 14-20-55")));
-        assert!(has_our_name(&valorant_clip("clip-12")));
+        assert!(has_our_name(&valorant_clip("clip-1797720612")));
         assert!(!has_our_name(&valorant_clip("Clip 2026-12-22 14-20-55")));
         assert!(!has_our_name(&valorant_clip(
             "my VALORANT 2026-12-22 14-20-55"

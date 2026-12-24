@@ -132,7 +132,7 @@ fn run() -> Result<(), String> {
         "Settings file: {}",
         Settings::file_path().display()
     ));
-    let (settings, settings_window) = load_settings()?;
+    let (settings, settings_changed, settings_window) = load_settings()?;
     log::say(&format!(
         "Hermium {} started with {settings:?}",
         env!("CARGO_PKG_VERSION")
@@ -164,7 +164,13 @@ fn run() -> Result<(), String> {
         let (settings, buffer, recorded) = (settings.clone(), buffer.clone(), recorded.clone());
         move || {
             // Without the recording there is nothing to save, so if it fails, stop Hermium too.
-            let error = record(settings.clone(), &new_settings, &buffer, &recorded);
+            let error = record(
+                settings.clone(),
+                settings_changed,
+                &new_settings,
+                &buffer,
+                &recorded,
+            );
             log::problem(&error);
             tray::show_status(&Status::Stopped.text(settings.clip_seconds));
             popup(&settings, "Hermium stopped recording", Ding::Never); // easier to notice during a game
@@ -612,11 +618,14 @@ fn popup(settings: &Settings, text: &str, ding: Ding) {
 
 /// Reads the settings. If the file is damaged, opens the settings window, which says what is wrong
 /// and can repair it, and waits until it is saved. Also returns that window, if it is open.
-fn load_settings() -> Result<(Settings, Option<Child>), String> {
+fn load_settings() -> Result<(Settings, Option<SystemTime>, Option<Child>), String> {
     let mut window = None;
     loop {
+        // Asked before reading, so a change while Hermium is still starting isn't missed. The first
+        // time there is no file yet, because reading the settings makes it.
+        let changed = settings_changed_at();
         let error = match Settings::load() {
-            Ok(settings) => return Ok((settings, window)),
+            Ok(settings) => return Ok((settings, changed.or_else(settings_changed_at), window)),
             Err(error) => error,
         };
         if window.is_none() {
@@ -666,10 +675,12 @@ fn open_with(program: &str, path: &Path) {
 }
 
 /// Keeps the replay buffer recording while a game runs, or all the time if game detection is
-/// off. Switches to newer settings as they come in through `new_settings`.
+/// off. Switches to newer settings as they come in through `new_settings`. `last_change` is when
+/// settings.json was last changed before `settings` were read.
 /// Only returns if something goes wrong, with the reason.
 fn record(
     mut settings: Settings,
+    mut last_change: Option<SystemTime>,
     new_settings: &Receiver<Settings>,
     buffer: &Path,
     recorded: &Recorded,
@@ -682,7 +693,6 @@ fn record(
     let mut started = Instant::now(); // when FFmpeg was last started
     let mut crashes = Crashes::default();
     let mut warned = false; // so a problem is reported once, not every 2 seconds
-    let mut last_change = settings_changed_at();
     let mut screen = SizeWatch::default();
     let mut game_place = ScreenWatch::default();
     let mut playing = String::new(); // the game that is being recorded, or "your screen"
@@ -1272,13 +1282,20 @@ fn stop(ffmpeg: &mut Option<Child>, recorded: &Recorded) {
 }
 
 /// Tells the main thread if settings.json changed since `last_change`. The main thread reads the
-/// new settings, because the hotkeys belong to it.
+/// new settings, because the hotkeys belong to it. While another program keeps the file to itself, it
+/// can't be read, so this waits for the next check.
 fn say_if_settings_changed(last_change: &mut Option<SystemTime>) {
     let now = settings_changed_at();
-    if now != *last_change {
+    if now != *last_change && !in_use(&Settings::file_path()) {
         *last_change = now;
         tray::send_to_main(RELOAD);
     }
+}
+
+/// Whether another program has `file` open and lets nobody else read it.
+fn in_use(file: &Path) -> bool {
+    std::fs::File::open(file)
+        .is_err_and(|error| error.raw_os_error() == Some(ERROR_SHARING_VIOLATION.cast_signed()))
 }
 
 /// When settings.json was last changed, or `None` if it can't be read right now.
@@ -1430,6 +1447,21 @@ mod tests {
         assert!(!crashes.any()); // it isn't a crash
         crashes.start_over();
         assert!(crashes.busy_again());
+    }
+
+    #[test]
+    fn a_file_is_in_use_until_the_other_program_lets_go() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let file = std::env::temp_dir().join(format!("hermium-in-use-{}", std::process::id()));
+        assert!(!in_use(&file)); // not there
+        let mut alone = std::fs::File::options();
+        let writing = alone.write(true).create(true).truncate(true).share_mode(0);
+        let writing = writing.open(&file).unwrap();
+        assert!(in_use(&file));
+        drop(writing);
+        assert!(!in_use(&file));
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]

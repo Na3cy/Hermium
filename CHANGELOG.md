@@ -21,6 +21,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - **My clips...** uses new settings right away. Before, it kept the old clips folder and upload size
   until you closed it.
+- If you save the settings while Hermium is still starting, it uses them. Before, it could miss them.
 - Shrinking the same clip from the tray menu and from **My clips...** at the same time no longer
   writes to the same file twice. The second one says that the clip is already being shrunk.
 - If no screen is on, for example because Hermium starts with Windows before you switch it on, Hermium waits for it.
@@ -29,6 +30,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   and then starts recording by itself. Before, it stopped recording until you started Hermium again.
 - If the disk is full, taking a screenshot and **Shrink for Discord** say so too. A failed screenshot no longer
   leaves a broken picture behind.
+- Screenshots work if the name of your clips folder has `%d` in it, like `50%done`.
 - If you trim a clip, shrink it and keep only the small version, trimming and shrinking the same clip again no longer
   replaces that small version.
 - While a long clip is being trimmed, **Open last clip** and **Shrink last clip for Discord** no longer take the
@@ -39,7 +41,12 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - If your clips folder is a whole drive like `E:\` or a network folder, and it isn't there, Hermium says so. Before,
   you only got a code when saving a clip.
 - Every clip and screenshot left something small open in Windows until Hermium was closed. Now nothing is left.
+- A clip you named `clip-1` or `clip-2` yourself is never deleted by the storage limit. Before, Hermium thought that
+  it had made up that name.
 - If Windows doesn't let Hermium write to the clips folder, the message says so. Before, it only gave a code.
+- If another program has `settings.json` open just when it changes, Hermium uses the new settings as soon as it can
+  read them. Before, it skipped them.
+- If another program has the old log open, Hermium keeps writing in its log.
 - Half-made clips that a crash or a power cut left in the clips folder are deleted when Hermium starts.
   They weren't in **My clips...**, but took up room.
 
