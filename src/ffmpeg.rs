@@ -17,6 +17,15 @@ pub fn disk_was_full(status: ExitStatus) -> bool {
     status.code() == Some(DISK_FULL)
 }
 
+/// The number FFmpeg stops with if Windows doesn't let it write the file.
+pub const NOT_ALLOWED: i32 = -13;
+
+/// Whether FFmpeg stopped because Windows doesn't let it write to the folder, for example a
+/// folder of another user.
+pub fn was_not_allowed(status: ExitStatus) -> bool {
+    status.code() == Some(NOT_ALLOWED)
+}
+
 /// FFmpeg without a window and without keyboard input. What it says goes to the log. The caller
 /// adds what it should do.
 pub fn command() -> Command {

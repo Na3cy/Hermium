@@ -60,6 +60,8 @@ pub enum ShrinkError {
     NoEncoder,
     #[error("the disk with this clip is full. Make some room and try again")]
     DiskFull,
+    #[error("Windows doesn't let Hermium write to the folder of this clip")]
+    NotAllowed,
     #[error("FFmpeg stopped with an error ({0})")]
     Failed(ExitStatus),
     #[error("you cancelled it")]
@@ -304,6 +306,8 @@ fn run(
         Ok(())
     } else if ffmpeg::disk_was_full(status) {
         Err(ShrinkError::DiskFull)
+    } else if ffmpeg::was_not_allowed(status) {
+        Err(ShrinkError::NotAllowed)
     } else {
         Err(ShrinkError::Failed(status))
     }
