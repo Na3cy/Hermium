@@ -5,8 +5,8 @@
 //! record one every 2 seconds). If you start in between, the new file also has the pictures
 //! from just before your start, with a note that tells players to skip them.
 
-use crate::ffmpeg;
 use crate::replay::ALL_SOUNDS;
+use crate::{ffmpeg, shrink};
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -166,12 +166,13 @@ fn kept_tracks(sounds: &[Sound]) -> Vec<String> {
 }
 
 /// `VALORANT 2026-12-22 14-20-55-trimmed.mp4` for `VALORANT 2026-12-22 14-20-55.mp4`, or with a
-/// number if that already exists.
+/// number if that already exists. Also if only its small version is left: shrinking the new clip
+/// would replace that one.
 fn trimmed_name(clip: &Path) -> PathBuf {
     let name = clip.file_stem().unwrap_or_default().to_string_lossy();
     let mut path = clip.with_file_name(format!("{name}-trimmed.mp4"));
     let mut number = 2;
-    while path.exists() {
+    while path.exists() || shrink::small_name(&path).exists() {
         path = clip.with_file_name(format!("{name}-trimmed-{number}.mp4"));
         number += 1;
     }
@@ -244,6 +245,11 @@ At least one output file must be specified";
         assert_eq!(trimmed_name(&clip), trimmed);
         std::fs::write(&trimmed, "").unwrap();
         let second = folder.join("Clip 2026-12-22 14-20-55-trimmed-2.mp4");
+        assert_eq!(trimmed_name(&clip), second);
+
+        // The first one is deleted, but its small version is still there.
+        let small = folder.join("Clip 2026-12-22 14-20-55-trimmed-small.mp4");
+        std::fs::rename(&trimmed, small).unwrap();
         assert_eq!(trimmed_name(&clip), second);
         std::fs::remove_dir_all(&folder).unwrap();
     }
