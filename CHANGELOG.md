@@ -9,8 +9,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Hermium's windows have their own colors: ink blue, with wing green for the main button. They are always dark, also if
-  Windows is in light mode. **Look** in the settings has three other looks to choose from.
+- Hermium's windows and popups have their own colors: ink blue, with wing green for the main button. They are always
+  dark, also if Windows is in light mode. **Look** in the settings has three other looks to choose from.
 - The settings window tells you if a hotkey is just a letter or a number, like `S`. You can't type that key in other
   programs while Hermium runs.
 

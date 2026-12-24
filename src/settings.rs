@@ -53,7 +53,7 @@ pub struct Settings {
     pub frame_rate_mode: FrameRateMode,
     /// Show the mouse pointer in recordings.
     pub show_cursor: bool,
-    /// The colors of the windows.
+    /// The colors of the windows and the popups.
     pub look: Look,
     /// Show small popups, for example when a clip is saved.
     pub show_popups: bool,
@@ -219,7 +219,7 @@ pub struct Video {
     pub bitrate_mbps: u32,
 }
 
-/// The colors of Hermium's windows, see `style.rs`.
+/// The colors of Hermium's windows and popups, see `style.rs`.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")] // written as "ink", "pine" and so on in settings.json
 pub enum Look {
