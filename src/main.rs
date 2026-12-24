@@ -1187,12 +1187,17 @@ fn start(
         // Starting empties the buffer, so wait here if a clip is being saved right now.
         let mut recorded = lock(recorded);
         *recorded = None; // lets go of the old sound file, so it can be removed
-        let (ffmpeg, start) =
+        let (mut ffmpeg, start) =
             replay::start(&fitting, encoder, buffer).map_err(|e| NotStarted::from_replay(&e))?;
         let sounds: Result<Vec<Sound>, _> = sources(settings)
             .into_iter()
             .map(|source| Sound::start(buffer, source, settings.longest_clip()))
             .collect();
+        let sounds = sounds.map_err(|error| {
+            // FFmpeg would go on by itself, and its files would stop the next try too.
+            end(&mut ffmpeg);
+            NotStarted::Failed(error.to_string())
+        })?;
         *recorded = Some(Recording {
             settings: fitting,
             encoder,
@@ -1202,7 +1207,7 @@ fn start(
             } else {
                 String::new()
             },
-            sounds: sounds.map_err(|e| NotStarted::Failed(e.to_string()))?,
+            sounds,
             start,
         });
         ffmpeg
@@ -1261,11 +1266,16 @@ fn target<'a>(games: Option<&'a [Game]>, playing: &str) -> std::io::Result<Optio
     Ok(games::find_running(games, &running, playing).map(|game| game.name.as_str()))
 }
 
+/// Ends FFmpeg and waits until it is gone.
+fn end(ffmpeg: &mut Child) {
+    let _ = ffmpeg.kill(); // it may have just stopped by itself, which is fine
+    let _ = ffmpeg.wait();
+}
+
 /// Stops the recording, if there is one. What was recorded can still be saved.
 fn stop(ffmpeg: &mut Option<Child>, recorded: &Recorded) {
     if let Some(mut child) = ffmpeg.take() {
-        let _ = child.kill(); // it may have just stopped by itself, which is fine
-        let _ = child.wait();
+        end(&mut child);
     }
     if let Some(recording) = lock(recorded).as_mut() {
         recording.sounds.iter_mut().for_each(Sound::stop);
