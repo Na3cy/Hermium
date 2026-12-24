@@ -118,6 +118,10 @@ fn screenshot_args(settings: &Settings) -> Vec<String> {
         "1",
         "-frames:v",
         "1", // just one picture
+        // Use the file name as it is. Without this, FFmpeg numbers its pictures, so in a folder
+        // like `50%done` it would put a 1 in place of `%d` and not find the folder.
+        "-update",
+        "1",
     ]
     .iter()
     .map(ToString::to_string)
@@ -127,6 +131,12 @@ fn screenshot_args(settings: &Settings) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ffmpeg_uses_the_file_name_as_it_is() {
+        let args = screenshot_args(&Settings::default());
+        assert!(args.windows(2).any(|pair| pair == ["-update", "1"]));
+    }
 
     #[test]
     fn grabs_one_frame_of_the_chosen_screen() {
