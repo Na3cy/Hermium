@@ -7,8 +7,8 @@ use crate::settings::Settings;
 use crate::shrink::{self, ShrinkError};
 use crate::trim::{self, Picture, Sound};
 use crate::window::{self, Work};
-use crate::{clips, file_name};
-use eframe::egui::{Button, CentralPanel, Context, Slider, TextureHandle, Ui};
+use crate::{clips, file_name, style};
+use eframe::egui::{CentralPanel, Context, Slider, TextureHandle, Ui};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -124,7 +124,7 @@ impl TrimWindow {
                 });
             }
             ui.horizontal_wrapped(|ui| {
-                let save = Button::new("Save as new clip");
+                let save = style::main_button("Save as new clip");
                 if ui.add_enabled(self.saving.is_none(), save).clicked() {
                     let (clip, start, end) = (self.clip.clone(), self.start.at, self.end.at);
                     self.message = "Saving...".to_string();
