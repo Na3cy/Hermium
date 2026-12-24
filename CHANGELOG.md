@@ -36,6 +36,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   try left FFmpeg running, and Hermium didn't record until you started it again.
 - If the disk is full, taking a screenshot and **Shrink for Discord** say so too. A failed screenshot no longer
   leaves a broken picture behind.
+- Clips are smoother: on some screens, a 60 fps clip of a fast game only had about 55 different pictures a second, and
+  the others were copies. Now it has 60. This needs an NVIDIA card and a constant frame rate.
 - Screenshots work if the name of your clips folder has `%d` in it, like `50%done`.
 - In a clip saved a few seconds after the recording started, the sound is no longer a bit early.
 - If you save a clip right after minutes without any movement on the screen, it has all its pictures. It can take

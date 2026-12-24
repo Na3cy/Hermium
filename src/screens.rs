@@ -12,9 +12,10 @@ use std::cmp::Ordering;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors,
-    GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
-    MonitorFromPoint, MonitorFromWindow,
+    DEVMODEW, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICEW, ENUM_CURRENT_SETTINGS,
+    EnumDisplayDevicesW, EnumDisplayMonitors, EnumDisplaySettingsW, GetMonitorInfoW, HDC, HMONITOR,
+    MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    MonitorFromWindow,
 };
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
@@ -35,19 +36,49 @@ pub fn size_now(number: u32) -> Option<(u32, u32)> {
 /// a place to be. That one is in the list of screens too, but it can't be recorded.
 pub fn connected() -> bool {
     (0..)
-        .map_while(display_flags)
-        .any(|flags| flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP != 0)
+        .map_while(display)
+        .any(|display| display.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP != 0)
+}
+
+/// How many times a second the fastest connected screen shows a new picture, or 0 if Windows doesn't
+/// say. Windows puts the pictures of all screens together at that speed.
+pub fn fastest() -> u32 {
+    (0..)
+        .map_while(display)
+        .filter(|display| display.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP != 0)
+        .filter_map(|display| refresh_rate(&display))
+        .max()
+        .unwrap_or(0)
+}
+
+/// How many times a second `display` shows a new picture, or `None` if Windows doesn't say.
+fn refresh_rate(display: &DISPLAY_DEVICEW) -> Option<u32> {
+    let mut mode = DEVMODEW {
+        dmSize: u16::try_from(size_of::<DEVMODEW>()).unwrap_or(0),
+        ..Default::default()
+    };
+    // SAFETY: the name comes from Windows and ends with a 0. `mode` is a valid place for Windows to
+    // write to, and it knows its size.
+    let found = unsafe {
+        EnumDisplaySettingsW(
+            display.DeviceName.as_ptr(),
+            ENUM_CURRENT_SETTINGS,
+            &raw mut mode,
+        )
+    } != 0;
+    // 0 and 1 both mean "the usual speed of this screen", without saying which.
+    (found && mode.dmDisplayFrequency > 1).then_some(mode.dmDisplayFrequency)
 }
 
 /// What Windows says about output `number` of the graphics cards, or `None` after the last one.
-fn display_flags(number: u32) -> Option<u32> {
+fn display(number: u32) -> Option<DISPLAY_DEVICEW> {
     let mut device = DISPLAY_DEVICEW {
         cb: u32::try_from(size_of::<DISPLAY_DEVICEW>()).unwrap_or(0),
         ..Default::default()
     };
     // SAFETY: `device` is a valid place for Windows to write to, and it knows its size.
     let found = unsafe { EnumDisplayDevicesW(null(), number, &raw mut device, 0) } != 0;
-    found.then_some(device.StateFlags)
+    found.then_some(device)
 }
 
 /// Hermium's number for the screen that most of the biggest of `windows` is on, or `None` if

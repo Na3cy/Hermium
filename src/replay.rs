@@ -112,8 +112,16 @@ pub fn start(
         monitor: crate::screens::capture_index(settings.monitor),
         ..settings.clone()
     };
+    let fps = settings.video().fps;
+    // The processor has enough to do, and variable clips keep every picture they get.
+    let asked = if encoder == Encoder::Nvidia && settings.frame_rate_mode == FrameRateMode::Constant
+    {
+        pictures_to_ask(fps, crate::screens::fastest())
+    } else {
+        fps
+    };
     let mut ffmpeg = crate::ffmpeg::command()
-        .args(buffer_args(&screen, encoder, size))
+        .args(buffer_args(&screen, encoder, size, asked))
         .current_dir(folder) // FFmpeg writes the pieces here
         .stdout(Stdio::piped()) // and says here how much it has made
         .spawn()
@@ -122,7 +130,7 @@ pub fn start(
     if encoder == Encoder::Processor {
         memory::limit(&ffmpeg, PROCESSOR_MEMORY_MB); // only after the line above, which would undo it
     }
-    let delay = encoder.delay(settings.video().fps);
+    let delay = encoder.delay(fps);
     let said = ffmpeg.stdout.take();
     let start = said.map(|said| StartTime::follow(said, delay));
     Ok((ffmpeg, start.unwrap_or_default()))
@@ -173,10 +181,31 @@ pub fn clip_size(settings: &Settings, encoder: Encoder, screen: (u32, u32)) -> (
     ))
 }
 
+/// How many pictures a second to ask Windows for, to get at least `fps`. `refresh` is how often the
+/// fastest screen shows a new picture.
+///
+/// Windows only sends a picture when a screen shows a new one. With 320 a second and 60 asked, it has
+/// to wait for every 6th, and that makes only 53 a second. So this asks for every 5th (64), and FFmpeg
+/// skips the few that are too many. It asks for 3 % more than that, because asking for exactly 64 can
+/// miss one that comes a tiny bit early.
+fn pictures_to_ask(fps: u32, refresh: u32) -> u32 {
+    // Windows says 59 or 119 for screens with 59.94 or 119.88.
+    match (refresh + 1) / fps.max(1) {
+        0 => fps, // a slower screen: Windows sends everything it shows
+        every => (refresh * 103).div_ceil(every * 100),
+    }
+}
+
 /// The instructions for FFmpeg's nonstop recording. Kept separate so tests can check it.
 /// `settings.monitor` goes to FFmpeg as it is, so `start` changes it to FFmpeg's number first.
-/// `screen` is the width and height of that screen in pixels.
-pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) -> Vec<String> {
+/// `screen` is the width and height of that screen in pixels, and `asked` is how many pictures a
+/// second Windows should send.
+pub fn buffer_args(
+    settings: &Settings,
+    encoder: Encoder,
+    screen: (u32, u32),
+    asked: u32,
+) -> Vec<String> {
     // Enough for the longest clip any hotkey saves.
     let pieces = pieces_per_clip(settings.longest_clip());
     let video = settings.video();
@@ -210,8 +239,8 @@ pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) ->
         }
     };
     let source = format!(
-        "gfxcapture=monitor_idx={}:max_framerate={}:capture_cursor={}{size}{for_encoder}",
-        settings.monitor, video.fps, settings.show_cursor
+        "gfxcapture=monitor_idx={}:max_framerate={asked}:capture_cursor={}{size}{for_encoder}",
+        settings.monitor, settings.show_cursor
     );
     let segment_seconds = SEGMENT_SECONDS.to_string();
     // "2 seconds after the last forced keyframe", not "every 2 seconds since the start":
@@ -931,7 +960,7 @@ mod tests {
 
     #[test]
     fn recorder_writes_frames_right_away() {
-        let args = buffer_args(&Settings::default(), Encoder::Nvidia, WIDE);
+        let args = buffer_args(&Settings::default(), Encoder::Nvidia, WIDE, 60);
         assert!(args.windows(2).any(
             |pair| pair[0] == "-segment_format_options" && pair[1].contains("flush_packets=1")
         ));
@@ -945,19 +974,19 @@ mod tests {
             frame_rate_mode: FrameRateMode::Variable,
             ..Settings::default()
         };
-        let args = buffer_args(&settings, Encoder::Nvidia, WIDE);
+        let args = buffer_args(&settings, Encoder::Nvidia, WIDE, 60);
         assert!(args.iter().any(|a| a.contains("capture_cursor=false")));
         assert!(args.windows(2).any(|pair| pair == ["-fps_mode", "vfr"]));
         assert!(!args.iter().any(|a| a == "-r"));
 
-        let args = buffer_args(&Settings::default(), Encoder::Nvidia, WIDE);
+        let args = buffer_args(&Settings::default(), Encoder::Nvidia, WIDE, 60);
         assert!(args.windows(2).any(|pair| pair == ["-fps_mode", "cfr"]));
         assert!(args.windows(2).any(|pair| pair == ["-r", "60"]));
     }
 
     #[test]
     fn presets_set_size_and_bitrate() {
-        let args = buffer_args(&Settings::default(), Encoder::Nvidia, WIDE); // the "standard" preset
+        let args = buffer_args(&Settings::default(), Encoder::Nvidia, WIDE, 60); // the "standard" preset
         let has = |a: &str, b: &str| args.windows(2).any(|pair| pair == [a, b]);
         assert!(args.iter().any(|a| a.contains(":width=1920:height=1080:")));
         assert!(has("-b:v", "12M"));
@@ -967,7 +996,7 @@ mod tests {
             quality_preset: QualityPreset::High,
             ..Settings::default()
         };
-        let args = buffer_args(&high, Encoder::Nvidia, WIDE);
+        let args = buffer_args(&high, Encoder::Nvidia, WIDE, 60);
         assert!(!args.iter().any(|a| a.contains(":width="))); // native size
         assert!(args.windows(2).any(|pair| pair == ["-b:v", "30M"]));
     }
@@ -982,11 +1011,29 @@ mod tests {
             }],
             ..Settings::default()
         };
-        let args = buffer_args(&settings, Encoder::Nvidia, (1920, 1080));
+        let args = buffer_args(&settings, Encoder::Nvidia, (1920, 1080), 60);
         let has = |name: &str, value: &str| args.windows(2).any(|w| w[0] == name && w[1] == value);
         // 120 seconds are 60 pieces of 2 seconds, plus the spare ones.
         assert!(has("-segment_wrap", "63"));
         assert!(has("-segment_list_size", "61"));
+    }
+
+    #[test]
+    fn windows_sends_enough_pictures() {
+        for refresh in [59, 60, 75, 100, 119, 120, 144, 165, 240, 320, 360] {
+            for fps in [30, 60, 120, 240] {
+                let asked = f64::from(pictures_to_ask(fps, refresh));
+                let (shown, wanted) = (f64::from(refresh), f64::from(fps));
+                // Windows takes the first picture that is at least 1 / asked seconds after the last.
+                let sent = shown / (shown / asked).ceil();
+                let possible = wanted.min(shown) - 1.0; // 59 stands for 59.94
+                assert!(sent >= possible, "{refresh} Hz, {fps} fps: only {sent}");
+                assert!(sent < wanted * 2.0, "{refresh} Hz, {fps} fps: {sent}");
+            }
+        }
+        assert_eq!(pictures_to_ask(60, 320), 66);
+        assert_eq!(pictures_to_ask(60, 144), 75);
+        assert_eq!(pictures_to_ask(60, 0), 60); // Windows didn't say
     }
 
     #[test]
@@ -1000,12 +1047,12 @@ mod tests {
             monitor: 1,
             ..Settings::default()
         };
-        let args = buffer_args(&settings, Encoder::Nvidia, WIDE);
+        let args = buffer_args(&settings, Encoder::Nvidia, WIDE, 124);
         let has = |a: &str, b: &str| args.windows(2).any(|pair| pair == [a, b]);
 
         assert!(has(
             "-filter_complex",
-            "gfxcapture=monitor_idx=1:max_framerate=120:capture_cursor=true,\
+            "gfxcapture=monitor_idx=1:max_framerate=124:capture_cursor=true,\
              setparams=range=tv:colorspace=bt470bg"
         ));
         assert!(has("-r", "120"));
@@ -1047,7 +1094,7 @@ mod tests {
     fn clips_have_the_shape_of_the_screen() {
         let ultrawide = (3440, 1440);
         let source = |settings: &Settings, encoder| {
-            let args = buffer_args(settings, encoder, ultrawide);
+            let args = buffer_args(settings, encoder, ultrawide, 60);
             let at = args.iter().position(|a| a == "-filter_complex").unwrap();
             args[at + 1].clone()
         };
@@ -1087,14 +1134,14 @@ mod tests {
             resolution: Resolution::P1440,
             ..Settings::default()
         };
-        let args = buffer_args(&settings, Encoder::Nvidia, wide).join(" ");
+        let args = buffer_args(&settings, Encoder::Nvidia, wide, 60).join(" ");
         assert!(args.contains(":width=4096:height=1152:resize_mode=scale,"));
         // H.265 can make the whole width.
         let h265 = Settings {
             codec: Codec::H265,
             ..settings
         };
-        let args = buffer_args(&h265, Encoder::Nvidia, wide).join(" ");
+        let args = buffer_args(&h265, Encoder::Nvidia, wide, 60).join(" ");
         assert!(args.contains(":width=5120:height=1440:resize_mode=scale,"));
     }
 
