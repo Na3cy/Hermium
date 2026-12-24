@@ -362,7 +362,7 @@ pub fn parse_length(text: &str) -> Option<Duration> {
 }
 
 /// `VALORANT 2026-12-22 14-20-55-small.mp4` for `VALORANT 2026-12-22 14-20-55.mp4`.
-fn small_name(clip: &Path) -> PathBuf {
+pub fn small_name(clip: &Path) -> PathBuf {
     let name = clip.file_stem().unwrap_or_default().to_string_lossy();
     clip.with_file_name(format!("{name}-small.mp4"))
 }
