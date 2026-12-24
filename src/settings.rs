@@ -53,6 +53,8 @@ pub struct Settings {
     pub frame_rate_mode: FrameRateMode,
     /// Show the mouse pointer in recordings.
     pub show_cursor: bool,
+    /// The colors of the windows.
+    pub look: Look,
     /// Show small popups, for example when a clip is saved.
     pub show_popups: bool,
     /// Ding when a clip or screenshot is saved while a game is in real fullscreen, where the
@@ -217,6 +219,21 @@ pub struct Video {
     pub bitrate_mbps: u32,
 }
 
+/// The colors of Hermium's windows, see `style.rs`.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")] // written as "ink", "pine" and so on in settings.json
+pub enum Look {
+    /// Ink blue and wing green.
+    #[default]
+    Ink,
+    /// Deep pine and white wing.
+    Pine,
+    /// Deep black and wing green.
+    Black,
+    /// Plum and honey.
+    Plum,
+}
+
 /// How frames are timed in a recording.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")] // written as "constant" or "variable" in settings.json
@@ -246,6 +263,7 @@ impl Default for Settings {
             bitrate_mbps: 20,
             frame_rate_mode: FrameRateMode::default(),
             show_cursor: true,
+            look: Look::default(),
             show_popups: true,
             clip_sound: true,
             game_sound: true,
@@ -512,6 +530,14 @@ mod tests {
         assert!(!settings.show_cursor);
         assert_eq!(settings.frame_rate_mode, FrameRateMode::Variable);
         assert!(Settings::from_json(r#"{ "frame_rate_mode": "fast" }"#).is_err());
+    }
+
+    #[test]
+    fn the_look_is_read_from_the_file() {
+        assert_eq!(Settings::default().look, Look::Ink);
+        let settings = Settings::from_json(r#"{ "look": "plum" }"#).unwrap();
+        assert_eq!(settings.look, Look::Plum);
+        assert!(Settings::from_json(r#"{ "look": "pink" }"#).is_err());
     }
 
     #[test]

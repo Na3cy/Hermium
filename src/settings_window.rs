@@ -7,7 +7,8 @@
 use crate::folder_picker::{self, Choice};
 use crate::hotkey::Hotkey;
 use crate::settings::{
-    AspectRatio, Codec, ExtraHotkey, FrameRateMode, MAX_VOLUME, QualityPreset, Resolution, Settings,
+    AspectRatio, Codec, ExtraHotkey, FrameRateMode, Look, MAX_VOLUME, QualityPreset, Resolution,
+    Settings,
 };
 use crate::{log, screens, shell, sound, style, window};
 use eframe::egui::{
@@ -82,6 +83,7 @@ impl SettingsWindow {
     /// Draws the window. Runs again every time something changes.
     fn show(&mut self, ui: &mut Ui) {
         self.use_chosen_folder();
+        style::apply(ui, self.settings.look); // right away, so you see what you choose
         egui::Panel::bottom("save").show(ui, |ui| self.save_row(ui));
         egui::CentralPanel::default().show(ui, |ui| {
             ScrollArea::vertical().show(ui, |ui| {
@@ -99,6 +101,19 @@ impl SettingsWindow {
                 ui.separator();
                 ui.heading("App");
                 let settings = &mut self.settings;
+                Grid::new("app").num_columns(2).show(ui, |ui| {
+                    choice(
+                        ui,
+                        "Look",
+                        &mut settings.look,
+                        &[
+                            (Look::Ink, "Ink blue and wing green"),
+                            (Look::Pine, "Deep pine and white wing"),
+                            (Look::Black, "Deep black and wing green"),
+                            (Look::Plum, "Plum and honey"),
+                        ],
+                    );
+                });
                 ui.checkbox(&mut settings.show_popups, "Show small popups");
                 // The ding comes with the popup, so it can't play when popups are off.
                 let ding = Checkbox::new(
@@ -438,7 +453,7 @@ impl SettingsWindow {
 
     fn save_row(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
-            if ui.add(style::main_button("Save")).clicked() {
+            if ui.add(style::main_button(ui, "Save")).clicked() {
                 self.settings.extra_games = lines(&self.extra_games);
                 let saved = full_path(&self.output_folder).and_then(|folder| {
                     self.output_folder = folder.display().to_string();

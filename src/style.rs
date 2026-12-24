@@ -2,6 +2,7 @@
 //!
 //! The colors come from `docs/ui-plan.md`. Every color has a role, like "the main button".
 
+use crate::settings::Look;
 use eframe::egui::{
     Button, Color32, CornerRadius, RichText, Stroke, Theme, ThemePreference, Ui, Visuals,
 };
@@ -10,7 +11,7 @@ use eframe::egui::{
 const CORNERS: CornerRadius = CornerRadius::same(6);
 
 /// One color for every role.
-struct Look {
+struct Colors {
     /// The page behind everything.
     background: Color32,
     /// Buttons, fields and menus, a little lighter than the background.
@@ -30,7 +31,7 @@ struct Look {
 }
 
 /// Ink blue and wing green.
-const LOOK: Look = Look {
+const INK: Colors = Colors {
     background: Color32::from_rgb(0x16, 0x20, 0x3A),
     card: Color32::from_rgb(0x20, 0x2C, 0x4B),
     raised: Color32::from_rgb(0x2D, 0x3B, 0x61),
@@ -42,26 +43,80 @@ const LOOK: Look = Look {
     danger: Color32::from_rgb(0xFF, 0x90, 0x86),
 };
 
-/// Gives a window Hermium's look, also if Windows is in light mode. Call it before the first
-/// drawing.
-pub fn apply(ui: &mut Ui) {
+/// Deep pine and white wing.
+const PINE: Colors = Colors {
+    background: Color32::from_rgb(0x0E, 0x30, 0x29),
+    card: Color32::from_rgb(0x16, 0x40, 0x37),
+    raised: Color32::from_rgb(0x20, 0x52, 0x47),
+    line: Color32::from_rgb(0x34, 0x70, 0x60),
+    text: Color32::from_rgb(0xF2, 0xF8, 0xF5),
+    quiet_text: Color32::from_rgb(0xAC, 0xCC, 0xC1),
+    accent: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+    text_on_accent: Color32::from_rgb(0x0E, 0x30, 0x29),
+    danger: Color32::from_rgb(0xFF, 0xA1, 0x95),
+};
+
+/// Deep black and wing green.
+const BLACK: Colors = Colors {
+    background: Color32::from_rgb(0x08, 0x09, 0x0A),
+    card: Color32::from_rgb(0x15, 0x17, 0x18),
+    raised: Color32::from_rgb(0x25, 0x28, 0x2A),
+    line: Color32::from_rgb(0x36, 0x3A, 0x3D),
+    text: Color32::from_rgb(0xF3, 0xF5, 0xF4),
+    quiet_text: Color32::from_rgb(0xAE, 0xB4, 0xB3),
+    accent: Color32::from_rgb(0x1F, 0xC2, 0x8E),
+    text_on_accent: Color32::from_rgb(0x04, 0x21, 0x1A),
+    danger: Color32::from_rgb(0xFF, 0x8F, 0x85),
+};
+
+/// Plum and honey.
+const PLUM: Colors = Colors {
+    background: Color32::from_rgb(0x23, 0x1B, 0x2C),
+    card: Color32::from_rgb(0x2F, 0x25, 0x39),
+    raised: Color32::from_rgb(0x3E, 0x32, 0x4B),
+    line: Color32::from_rgb(0x54, 0x46, 0x63),
+    text: Color32::from_rgb(0xF8, 0xF3, 0xFA),
+    quiet_text: Color32::from_rgb(0xC1, 0xB4, 0xCD),
+    accent: Color32::from_rgb(0xF5, 0xB9, 0x4F),
+    text_on_accent: Color32::from_rgb(0x2A, 0x1C, 0x05),
+    danger: Color32::from_rgb(0xFF, 0x95, 0x95),
+};
+
+/// The colors of this look.
+fn colors(look: Look) -> &'static Colors {
+    match look {
+        Look::Ink => &INK,
+        Look::Pine => &PINE,
+        Look::Black => &BLACK,
+        Look::Plum => &PLUM,
+    }
+}
+
+/// Gives a window this look, also if Windows is in light mode. Call it before drawing anything
+/// else. It does nothing if the window already has it.
+pub fn apply(ui: &mut Ui, look: Look) {
+    let colors = colors(look);
+    if ui.visuals().panel_fill == colors.background {
+        return;
+    }
     let window = ui.ctx();
     window.set_theme(ThemePreference::Dark);
-    window.set_visuals_of(Theme::Dark, LOOK.visuals());
-    *ui.visuals_mut() = LOOK.visuals(); // the line above only counts from the next drawing on
+    window.set_visuals_of(Theme::Dark, colors.visuals());
+    *ui.visuals_mut() = colors.visuals(); // the line above only counts from the next drawing on
 }
 
 /// The button for what you most likely want to do. At most one per window.
-pub fn main_button(text: &str) -> Button<'static> {
-    Button::new(RichText::new(text).color(LOOK.text_on_accent)).fill(LOOK.accent)
+pub fn main_button(ui: &Ui, text: &str) -> Button<'static> {
+    let chosen = ui.visuals().selection; // the accent and the text on it, see `Colors::visuals`
+    Button::new(RichText::new(text).color(chosen.stroke.color)).fill(chosen.bg_fill)
 }
 
 /// The text of a button that takes something away.
-pub fn danger(text: &str) -> RichText {
-    RichText::new(text).color(LOOK.danger)
+pub fn danger(ui: &Ui, text: &str) -> RichText {
+    RichText::new(text).color(ui.visuals().error_fg_color)
 }
 
-impl Look {
+impl Colors {
     /// The colors the way egui, which draws our windows, wants them.
     fn visuals(&self) -> Visuals {
         let mut visuals = Visuals::dark();
@@ -116,18 +171,19 @@ mod tests {
 
     #[test]
     fn all_text_is_easy_to_read() {
-        let look = LOOK;
-        for (text, behind) in [
-            (look.text, look.background),
-            (look.text, look.card),
-            (look.text, look.raised),
-            (look.quiet_text, look.background),
-            (look.quiet_text, look.card),
-            (look.text_on_accent, look.accent),
-            (look.danger, look.background),
-            (look.danger, look.card),
-            (look.danger, look.raised),
-        ] {
+        for (text, behind) in [INK, PINE, BLACK, PLUM].iter().flat_map(|look| {
+            [
+                (look.text, look.background),
+                (look.text, look.card),
+                (look.text, look.raised),
+                (look.quiet_text, look.background),
+                (look.quiet_text, look.card),
+                (look.text_on_accent, look.accent),
+                (look.danger, look.background),
+                (look.danger, look.card),
+                (look.danger, look.raised),
+            ]
+        }) {
             let (one, two) = (brightness(text) + 0.05, brightness(behind) + 0.05);
             let contrast = one.max(two) / one.min(two);
             assert!(contrast >= 4.5, "{text:?} on {behind:?}: {contrast:.1}");
