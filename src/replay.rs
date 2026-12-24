@@ -293,7 +293,16 @@ pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) ->
 /// first picture was made, or a bit later if FFmpeg was slow for a moment or the screen stood
 /// still. So the earliest answer during a recording is the best one.
 #[derive(Debug, Default)]
-pub struct StartTime(Arc<Mutex<Option<Moment>>>);
+pub struct StartTime(Arc<Mutex<Progress>>);
+
+/// What FFmpeg said about a recording.
+#[derive(Debug, Default)]
+struct Progress {
+    /// The earliest answer to when the first picture was made.
+    start: Option<Moment>,
+    /// How much video there is.
+    made: Duration,
+}
 
 impl StartTime {
     /// Listens to what FFmpeg says until it stops. `delay` is how long the encoder keeps a picture
@@ -304,26 +313,52 @@ impl StartTime {
         std::thread::spawn(move || {
             for line in BufReader::new(said).lines().map_while(Result::ok) {
                 if let Some(made) = made_so_far(&line) {
-                    earliest.update(Moment::now(), made + delay);
+                    earliest.update(Moment::now(), made, delay);
                 }
             }
         });
         start
     }
 
-    /// At the moment `now`, the recording was `made` long.
-    fn update(&self, now: Moment, made: Duration) {
-        let mut earliest = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let found = now.plus_seconds(-made.as_secs_f64());
-        *earliest = Some(earliest.map_or(found, |earliest| earliest.min(found)));
+    /// At the moment `now`, the recording was `made` long, and FFmpeg had `delay` more to itself.
+    fn update(&self, now: Moment, made: Duration, delay: Duration) {
+        let mut progress = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = now.plus_seconds(-(made + delay).as_secs_f64());
+        progress.start = Some(progress.start.map_or(found, |start| start.min(found)));
+        progress.made = made;
+    }
+
+    /// Waits until there is video up to the moment `end`. On a still screen no more pictures come, so
+    /// this stops when there is nothing new for `PICTURE_TIME`.
+    ///
+    /// After a long still moment, FFmpeg first makes copies of the last picture for all that time, and
+    /// that can take many seconds. This waits for that, but at most for `CATCH_UP_TIME`.
+    fn wait_until_made(&self, end: Moment) {
+        let started = Instant::now();
+        let (mut last, mut last_new) = (Duration::ZERO, started);
+        while started.elapsed() < CATCH_UP_TIME {
+            let (start, made) = {
+                let progress = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+                (progress.start, progress.made)
+            };
+            if start.is_none_or(|start| made.as_secs_f64() >= end.seconds_since(start)) {
+                return;
+            }
+            if made != last {
+                (last, last_new) = (made, Instant::now());
+            } else if last_new.elapsed() >= PICTURE_TIME {
+                return;
+            }
+            std::thread::sleep(PICTURE_WAIT);
+        }
     }
 
     /// The best answer so far, or `None` while the buffer `folder` has no finished piece, because
     /// then there is nothing to save yet.
     pub fn get(&self, folder: &Path) -> Option<Moment> {
         let list = std::fs::metadata(folder.join(SEGMENT_LIST)).ok()?;
-        let earliest = *self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        earliest.filter(|_| list.len() > 0)
+        let start = self.0.lock().unwrap_or_else(PoisonError::into_inner).start;
+        start.filter(|_| list.len() > 0)
     }
 }
 
@@ -335,21 +370,19 @@ fn made_so_far(line: &str) -> Option<Duration> {
 }
 
 /// Glues the newest pieces into `output`, with the `sounds` that belong to them if there are any.
-/// `settings` and `encoder` are what they were recorded with. `clip_seconds` is the length of
+/// `settings` are what they were recorded with. `clip_seconds` is the length of
 /// this clip, at most `settings.longest_clip()`. `microphone_volume` is in percent.
-/// `start` is the moment the first picture was recorded. Takes about a second.
+/// `start` is when the first picture was recorded. Takes about a second.
 ///
 /// Until the clip is done, the file has another name. So if Hermium or the PC stops while saving,
 /// there is no clip that doesn't play.
-#[allow(clippy::too_many_arguments)] // each one is a different thing the clip needs
 pub fn save_clip(
     folder: &Path,
     settings: &Settings,
     clip_seconds: u32,
-    encoder: Encoder,
     sounds: &[Sound],
     microphone_volume: u32,
-    start: Option<Moment>,
+    start: &StartTime,
     output: &Path,
 ) -> Result<(), ReplayError> {
     let io_error = |source| ReplayError::Io {
@@ -357,10 +390,10 @@ pub fn save_clip(
         source,
     };
     // When the recording started and ended, if there is sound.
-    let times = start.zip(sounds.iter().map(Sound::end).min());
+    let sounds_end = sounds.iter().map(Sound::end).min();
+    let times = start.get(folder).zip(sounds_end);
     // Then wait until the last pictures before that moment are on disk too.
-    let delay = encoder.delay(settings.video().fps);
-    std::thread::sleep(delay * 5 / 4); // a bit longer, for writing them
+    start.wait_until_made(sounds_end.unwrap_or_else(Moment::now));
     let list = match std::fs::read_to_string(folder.join(SEGMENT_LIST)) {
         Ok(list) => list,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -383,7 +416,7 @@ pub fn save_clip(
         return Err(ReplayError::NothingRecorded);
     }
     // While waiting, a new piece may have started. Then the clip needs one more from before.
-    let count = pieces_per_clip(clip_seconds) + u32::from(!delay.is_zero());
+    let count = pieces_per_clip(clip_seconds) + u32::from(times.is_some());
     let end = times.map(|(start, end)| end.seconds_since(start));
     let part = choose_part(finished, current_start, count, clip_seconds, end);
 
@@ -550,9 +583,13 @@ fn parse_piece_list(text: &str) -> Vec<Piece> {
         .collect()
 }
 
-/// How long to wait for the first picture of a new piece, and how long in between.
+/// How long to wait for the last pictures of a clip, and how long in between.
 const PICTURE_TIME: Duration = Duration::from_millis(500);
 const PICTURE_WAIT: Duration = Duration::from_millis(10);
+
+/// How long to wait at most while FFmpeg fills up a still moment. It makes a few hundred pictures a
+/// second, so this is enough for several minutes.
+const CATCH_UP_TIME: Duration = Duration::from_secs(60);
 
 /// Like `first_picture`, for the piece that is being recorded right now. If it is brand new, its first
 /// picture may not be on the disk yet, so this waits a moment for it. Until then, there can also be
@@ -1271,7 +1308,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("hermium-start-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let (first, start) = (Moment::now(), StartTime::default());
-        let update = |now: f64, made| start.update(first.plus_seconds(now), made);
+        let update = |now: f64, made| start.update(first.plus_seconds(now), made, Duration::ZERO);
         update(1.05, Duration::from_millis(1000));
         update(1.11, Duration::from_millis(1100));
         update(1.35, Duration::from_millis(1200)); // FFmpeg was slow for a moment
@@ -1283,6 +1320,35 @@ mod tests {
         let late = start.get(&folder).unwrap().seconds_since(first);
         assert!((late - 0.01).abs() < 1e-6);
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_sound_of_a_clip_is_still_there_after_the_longest_wait() {
+        let longer = LONGER_CLIP + SEGMENT_SECONDS;
+        assert!(u64::from(sound::SPARE_SECONDS - longer) > CATCH_UP_TIME.as_secs());
+    }
+
+    #[test]
+    fn a_clip_waits_for_its_last_pictures() {
+        let (first, start) = (Moment::now(), StartTime::default());
+        let waited = |end: f64| {
+            let started = Instant::now();
+            start.wait_until_made(first.plus_seconds(end));
+            started.elapsed()
+        };
+        assert!(waited(1.0) < PICTURE_TIME); // nothing recorded, so nothing to wait for
+        let delay = Duration::from_millis(100);
+        start.update(first.plus_seconds(5.1), Duration::from_secs(5), delay);
+        assert!(waited(4.9) < PICTURE_TIME);
+        assert!(waited(5.1) >= PICTURE_TIME); // still screen: no more pictures
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                std::thread::sleep(PICTURE_WAIT * 5);
+                start.update(first.plus_seconds(5.3), Duration::from_millis(5200), delay);
+            });
+            let waited = waited(5.1);
+            assert!(waited >= PICTURE_WAIT * 4 && waited < PICTURE_TIME);
+        });
     }
 
     #[test]

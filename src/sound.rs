@@ -45,8 +45,9 @@ pub const CHANNELS: u16 = 2;
 /// Bytes per sample: two ears, 16 bits each.
 const SAMPLE_BYTES: u16 = CHANNELS * 2;
 /// How much longer than a clip the loop of tape is. A clip can start a few seconds earlier
-/// than asked, and after a still moment even more.
-const SPARE_SECONDS: u32 = 30;
+/// than asked, and after a still moment even more. While Hermium waits for the last pictures of a
+/// clip (see `CATCH_UP_TIME`), the sound goes on too, and it must not replace the start of the clip.
+pub const SPARE_SECONDS: u32 = 90;
 /// How often to pick up new sound from Windows, which keeps up to a second for us.
 const PICK_UP: Duration = Duration::from_millis(50);
 /// How often to check whether you switched to another headset or speaker.

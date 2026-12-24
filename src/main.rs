@@ -335,7 +335,7 @@ impl App {
         create_folder(&folder)?;
         let now = log::now_for_file_name();
         let output = replay::unique_path(&folder, first_word(&recording.game_folder), &now, "mp4");
-        let (sounds, start) = (&recording.sounds, recording.start.get(&self.buffer));
+        let sounds = &recording.sounds;
         // Use the settings the buffer was recorded with. The current ones may be newer. Only the
         // volume can still be changed afterwards.
         let volume = self.settings.microphone_volume;
@@ -344,10 +344,9 @@ impl App {
             &self.buffer,
             &recording.settings,
             seconds,
-            recording.encoder,
             sounds,
             volume,
-            start,
+            &recording.start,
             &output,
         )
         .map_err(|error| not_saved(&error))?;
