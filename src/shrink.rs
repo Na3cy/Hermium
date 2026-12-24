@@ -58,6 +58,8 @@ pub enum ShrinkError {
     Job(#[from] job::JobError),
     #[error("{NO_ENCODER}")]
     NoEncoder,
+    #[error("the disk with this clip is full. Make some room and try again")]
+    DiskFull,
     #[error("FFmpeg stopped with an error ({0})")]
     Failed(ExitStatus),
     #[error("you cancelled it")]
@@ -300,6 +302,8 @@ fn run(
     })?;
     if status.success() {
         Ok(())
+    } else if ffmpeg::disk_was_full(status) {
+        Err(ShrinkError::DiskFull)
     } else {
         Err(ShrinkError::Failed(status))
     }
