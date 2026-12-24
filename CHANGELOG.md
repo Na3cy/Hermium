@@ -37,6 +37,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - If your clips folder is a whole drive like `E:\` or a network folder, and it isn't there, Hermium says so. Before,
   you only got a code when saving a clip.
 - Every clip and screenshot left something small open in Windows until Hermium was closed. Now nothing is left.
+- A clip you named `clip-1` or `clip-2` yourself is never deleted by the storage limit. Before, Hermium thought that
+  it had made up that name.
 - If Windows doesn't let Hermium write to the clips folder, the message says so. Before, it only gave a code.
 - Half-made clips that a crash or a power cut left in the clips folder are deleted when Hermium starts.
   They weren't in **My clips...**, but took up room.
