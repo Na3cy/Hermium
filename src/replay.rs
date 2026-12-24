@@ -18,7 +18,7 @@ use crate::picture::{Limits, Picture, picture};
 use crate::settings::{Codec, FrameRateMode, Settings};
 use crate::shrink;
 use crate::sound::{self, Moment, Sound};
-use std::io::{BufRead, BufReader, ErrorKind};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -445,7 +445,7 @@ fn give_name(unfinished: &Path, output: &Path) -> std::io::Result<()> {
     let started = Instant::now();
     loop {
         if output.exists() {
-            return Err(ErrorKind::AlreadyExists.into());
+            return Err(std::io::ErrorKind::AlreadyExists.into());
         }
         let named = std::fs::rename(unfinished, output);
         if named.is_ok() || started.elapsed() >= NAME_TIME {
@@ -717,7 +717,7 @@ mod tests {
         // A file that already has the name stays as it is.
         std::fs::write(&unfinished, "another video").unwrap();
         let error = give_name(&unfinished, &output).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read(&output).unwrap(), b"video");
         std::fs::remove_dir_all(&folder).unwrap();
     }
