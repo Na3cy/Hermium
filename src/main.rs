@@ -714,6 +714,7 @@ fn record(
                 if ffmpeg.is_some() {
                     stop(&mut ffmpeg, recorded);
                     say_game_closed(&settings);
+                    game_place = ScreenWatch::default(); // the next time it may be elsewhere
                 }
             }
             // The game closed while another one was already open, or game detection was turned on
@@ -1019,7 +1020,8 @@ const SCREEN_CHECKS: u32 = 3;
 /// Notices once per game if it is on another screen than the recorded one.
 #[derive(Default)]
 struct ScreenWatch {
-    /// The game it is about. Another game is checked again, the same one after a crash is not.
+    /// The game it is about. Another game is checked again, and so is the same one after it was
+    /// closed. After a crash it is not, so it warns once.
     game: String,
     /// The screen the game's window was on, and at how many checks in a row.
     seen: Option<(u32, u32)>,
