@@ -62,7 +62,9 @@ fn add_line(folder: &Path, line: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(folder)?;
     let path = folder.join("hermium.log");
     if std::fs::metadata(&path).is_ok_and(|file| file.len() > MAX_BYTES) {
-        std::fs::rename(&path, folder.join("hermium.old.log"))?;
+        // If another program has one of the two open, this log just gets a bit bigger. The next line
+        // tries it again.
+        let _ = std::fs::rename(&path, folder.join("hermium.old.log"));
     }
     let mut file: File = OpenOptions::new().create(true).append(true).open(path)?;
     // All in one go, so lines from two windows of Hermium never get mixed.
@@ -134,6 +136,35 @@ mod tests {
         assert_eq!(hide(text, home), hidden);
         assert_eq!(hide(r"D:\Clips", home), r"D:\Clips");
         assert_eq!(hide("nothing to hide", ""), "nothing to hide");
+    }
+
+    #[test]
+    fn a_full_log_goes_on_while_the_old_one_is_in_use() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let folder = std::env::temp_dir().join(format!("hermium-busy-log-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (log, old) = (folder.join("hermium.log"), folder.join("hermium.old.log"));
+        let full = "x".repeat(usize::try_from(MAX_BYTES).unwrap() + 1);
+        std::fs::write(&log, full).unwrap();
+        std::fs::write(&old, "old").unwrap();
+
+        let reading = File::options().read(true).share_mode(1).open(&old).unwrap();
+        add_line(&folder, "first").unwrap();
+        assert!(
+            std::fs::read_to_string(&log)
+                .unwrap()
+                .ends_with("first\r\n")
+        );
+        drop(reading);
+        add_line(&folder, "second").unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "second\r\n");
+        assert!(
+            std::fs::read_to_string(&old)
+                .unwrap()
+                .ends_with("first\r\n")
+        );
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
