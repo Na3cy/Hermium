@@ -9,7 +9,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- The installer includes `THIRD-PARTY-LICENSES.txt`, with the licences of the code and fonts inside Hermium.
+- The installer includes `THIRD-PARTY-LICENSES.txt` and `Rust-LICENSES.html`, with the licences of the code and fonts inside Hermium.
 - Hermium's windows and popups have their own colors: ink blue, with wing green for the main button. They are always
   dark, also if Windows is in light mode. **Look** in the settings has three other looks to choose from.
 - The settings window tells you if a hotkey is just a letter or a number, like `S`. You can't type that key in other

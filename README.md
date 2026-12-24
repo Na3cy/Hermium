@@ -96,7 +96,7 @@ Get-FileHash .\hermium-0.1.0-beta.4-setup.exe
 Uninstalling (Windows Settings, Apps) removes Hermium but never your clips.
 
 Hermium includes code and fonts made by other people. Their licences are in
-`THIRD-PARTY-LICENSES.txt`, in the folder Hermium is installed in.
+`THIRD-PARTY-LICENSES.txt` and `Rust-LICENSES.html`, in the folder Hermium is installed in.
 
 ## Running it from source
 

@@ -13,7 +13,8 @@ install FFmpeg or Rust themselves.
 - Asks you to close Hermium first if it is running, also when uninstalling, so no file is
   still in use.
 - Includes `THIRD-PARTY-LICENSES.txt` with the licences of the code and fonts inside
-  `hermium.exe`, made from `Cargo.lock` during every build (see below).
+  `hermium.exe`, made from `Cargo.lock` during every build (see below), and
+  `Rust-LICENSES.html` with the licences of Rust's standard library, copied from the toolchain.
 - Bundles an **LGPL build of FFmpeg** (`ffmpeg.exe`) from BtbN/FFmpeg-Builds, checked
   against a fixed SHA-256, next to `hermium.exe`, with its
   licence (`FFmpeg-LICENSE.txt`) and a notice with a link to its source code
@@ -44,9 +45,10 @@ Then, from the repository folder:
 If Windows says running scripts is disabled on this system, run it like this instead:
 `powershell -ExecutionPolicy Bypass -File .\installer\build.ps1`
 
-The script builds `hermium.exe` and writes `THIRD-PARTY-LICENSES.txt` with cargo-about. That
-stops the build if a package has a licence that isn't accepted in `about.toml`, or if one of
-the font texts listed there changed: then read the new text and update its checksum.
+The script builds `hermium.exe`, copies `Rust-LICENSES.html` from the toolchain and writes
+`THIRD-PARTY-LICENSES.txt` with cargo-about. That stops the build if a package has a licence
+that isn't accepted in `about.toml`, or if one of the font texts listed there changed: then
+read the new text and update its checksum.
 
 It then downloads the LGPL FFmpeg build and checks that it has no GPL or non-free parts and
 supports screen capture (`gfxcapture`), NVIDIA encoding (`h264_nvenc`) and the encoder of

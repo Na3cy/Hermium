@@ -5,8 +5,8 @@
 # It needs Rust, cargo-about (cargo install cargo-about --version 0.9.3 --locked --features cli)
 # and Inno Setup 6.3 or newer (winget install JRSoftware.InnoSetup).
 # What it does:
-#   1. Builds hermium.exe (release build), and writes the licences of the code and fonts inside it
-#      to THIRD-PARTY-LICENSES.txt.
+#   1. Builds hermium.exe (release build), writes the licences of the code and fonts inside it
+#      to THIRD-PARTY-LICENSES.txt, and copies the licences of Rust's standard library.
 #   2. Downloads one exact LGPL build of FFmpeg from BtbN/FFmpeg-Builds, checks its SHA-256,
 #      checks it has what Hermium needs and no GPL or non-free parts, and writes FFmpeg's
 #      licence and source notice.
@@ -39,6 +39,11 @@ try {
     $licenses = Join-Path $build "THIRD-PARTY-LICENSES.txt"
     cargo about generate --locked installer\third-party-licenses.hbs --output-file $licenses
     if ($LASTEXITCODE -ne 0) { throw "cargo about could not write THIRD-PARTY-LICENSES.txt. Is it installed, and are all licences accepted in about.toml?" }
+    # Rust's standard library is inside hermium.exe too, but not in Cargo.lock. Rust brings the
+    # list of its licences, so this copies the one of the toolchain that built hermium.exe.
+    $rustLicenses = Join-Path (rustc --print sysroot) "share\doc\rust\COPYRIGHT-library.html"
+    if (-not (Test-Path $rustLicenses)) { throw "Could not find $rustLicenses, the licences of Rust's standard library." }
+    Copy-Item $rustLicenses (Join-Path $build "Rust-LICENSES.html") -Force
     $appVersion = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
 }
 finally {
