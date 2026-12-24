@@ -559,6 +559,9 @@ fn not_saved(output: &Path, error: &ReplayError) -> String {
         ReplayError::SaveFailed(status) if ffmpeg::disk_was_full(*status) => {
             "the disk with your clips is full. Make some room and try again".to_string()
         }
+        ReplayError::SaveFailed(status) if ffmpeg::was_not_allowed(*status) => {
+            ffmpeg::CLIPS_FOLDER_NOT_ALLOWED.to_string()
+        }
         _ => error.to_string(),
     }
 }
@@ -1371,6 +1374,9 @@ mod tests {
         let failed =
             |code: i32| ReplayError::SaveFailed(ExitStatus::from_raw(code.cast_unsigned()));
         assert!(not_saved(&half, &failed(ffmpeg::DISK_FULL)).contains("is full"));
+        assert!(
+            not_saved(&half, &failed(ffmpeg::NOT_ALLOWED)).contains("doesn't let Hermium write")
+        );
         assert!(!half.exists());
         // Nothing to remove is fine too.
         assert!(not_saved(&half, &failed(1)).contains("saving the clip failed"));

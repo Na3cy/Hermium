@@ -35,6 +35,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - On a small screen, like many laptops, the **Save** button of the settings window is no longer behind the taskbar.
 - If your clips folder is a whole drive like `E:\` or a network folder, and it isn't there, Hermium says so. Before,
   you only got a code when saving a clip.
+- Every clip and screenshot left something small open in Windows until Hermium was closed. Now nothing is left.
+- If Windows doesn't let Hermium write to the clips folder, the message says so. Before, it only gave a code.
 - Half-made clips that a crash or a power cut left in the clips folder are deleted when Hermium starts.
   They weren't in **My clips...**, but took up room.
 
