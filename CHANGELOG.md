@@ -24,6 +24,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - If you save the settings while Hermium is still starting, it uses them. Before, it could miss them.
 - Shrinking the same clip from the tray menu and from **My clips...** at the same time no longer
   writes to the same file twice. The second one says that the clip is already being shrunk.
+- You can't give a clip the name that the small version of another clip gets, like `ace-small` if there is an `ace`.
+  Before, shrinking `ace` replaced that clip.
 - If no screen is on, for example because Hermium starts with Windows before you switch it on, Hermium waits for it.
   Before, it gave up after a few seconds. Recording also starts sooner after your screen comes back.
 - If another program has a piece of the last recording open, for example a video player or a backup, Hermium waits
