@@ -26,6 +26,8 @@ pub enum TrimError {
     NoPicture,
     #[error("the disk with this clip is full. Make some room and try again")]
     DiskFull,
+    #[error("Windows doesn't let Hermium write to the folder of this clip")]
+    NotAllowed,
     #[error("FFmpeg stopped with an error ({0})")]
     Failed(ExitStatus),
     #[error("could not give the new clip its name: {0}")]
@@ -120,6 +122,8 @@ pub fn cut(clip: &Path, start: f64, end: f64, sounds: &[Sound]) -> Result<PathBu
         std::fs::rename(&unfinished, &output).map_err(TrimError::Name)
     } else if ffmpeg::disk_was_full(status) {
         Err(TrimError::DiskFull)
+    } else if ffmpeg::was_not_allowed(status) {
+        Err(TrimError::NotAllowed)
     } else {
         Err(TrimError::Failed(status))
     };
