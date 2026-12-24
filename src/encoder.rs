@@ -5,15 +5,20 @@
 //! so those videos are smaller: 720p with 60 pictures per second, or 1080p with 30.
 
 use crate::settings::{Codec, FrameRateMode, QualityPreset, Resolution, Settings};
-use crate::{ffmpeg, job, memory};
-use std::process::Stdio;
-use std::time::Duration;
+use crate::{ffmpeg, job, log, memory};
+use std::process::{Child, Stdio};
+use std::time::{Duration, Instant};
 
 /// FFmpeg's name for the encoder that comes with Windows.
 const WINDOWS_ENCODER: &str = "h264_mf";
 /// The most memory the test of an encoder gets, in megabytes. Without a limit, NVIDIA's takes up
 /// to 180 MB for a moment, even for a single picture.
 const TEST_MEMORY_MB: usize = 40;
+/// How long the test of an encoder may take. It is normally done in less than a second, but the driver
+/// of a graphics card can hang.
+const TEST_TIME: Duration = Duration::from_secs(10);
+/// How often to look whether the test is done.
+const LOOK: Duration = Duration::from_millis(10);
 /// The most megabits per second the processor has to make. More hardly helps at 720p.
 const PROCESSOR_BITRATE: u32 = 12;
 /// For the encoder of Windows: the smallest videos that still look fine. At a low bitrate it makes
@@ -141,7 +146,9 @@ fn choose(
     wanted: Codec,
     works: impl Fn(&str) -> std::io::Result<bool>,
 ) -> std::io::Result<Option<(Encoder, Codec)>> {
-    for codec in [wanted, Codec::H264] {
+    let mut codecs = vec![wanted, Codec::H264];
+    codecs.dedup(); // don't test H.264 twice
+    for codec in codecs {
         if works(codec.nvidia_encoder())? {
             return Ok(Some((Encoder::Nvidia, codec)));
         }
@@ -162,12 +169,66 @@ fn works(encoder: &str) -> std::io::Result<bool> {
     // If that fails, the test still works, it may just stay open after Hermium closes.
     let _ = job::stop_with_hermium(&test);
     memory::limit(&test, TEST_MEMORY_MB); // only after the line above, which would undo it
-    Ok(test.wait()?.success())
+    let answer = succeeds_within(&mut test, TEST_TIME)?;
+    if answer.is_none() {
+        log::problem(&format!(
+            "warning: {encoder} didn't answer for {} seconds, so Hermium goes on without it.",
+            TEST_TIME.as_secs()
+        ));
+    }
+    Ok(answer.unwrap_or(false))
+}
+
+/// Waits until `program` is done, and returns whether it went well. If it takes longer than `limit`,
+/// this ends it and returns `None`.
+fn succeeds_within(program: &mut Child, limit: Duration) -> std::io::Result<Option<bool>> {
+    let started = Instant::now();
+    while started.elapsed() < limit {
+        if let Some(status) = program.try_wait()? {
+            return Ok(Some(status.success()));
+        }
+        std::thread::sleep(LOOK);
+    }
+    let _ = program.kill(); // it may have just stopped by itself, which is fine
+    let _ = program.wait();
+    Ok(None)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tests_every_encoder_once() {
+        let tested = std::cell::RefCell::new(Vec::new());
+        let nothing_works = |encoder: &str| {
+            tested.borrow_mut().push(encoder.to_string());
+            Ok(false)
+        };
+        assert_eq!(choose(Codec::H264, nothing_works).unwrap(), None);
+        assert_eq!(tested.take(), ["h264_nvenc", "h264_mf"]);
+        assert_eq!(choose(Codec::Av1, nothing_works).unwrap(), None);
+        assert_eq!(tested.take(), ["av1_nvenc", "h264_nvenc", "h264_mf"]);
+    }
+
+    #[test]
+    fn a_test_that_hangs_is_ended() {
+        let start = |arguments: &[&str]| {
+            let mut program = std::process::Command::new(arguments[0]);
+            program.args(&arguments[1..]).stdout(Stdio::null());
+            program.spawn().unwrap()
+        };
+        let enough = Duration::from_secs(20);
+        let mut good = start(&["cmd", "/c", "exit 0"]);
+        assert_eq!(succeeds_within(&mut good, enough).unwrap(), Some(true));
+        let mut bad = start(&["cmd", "/c", "exit 1"]);
+        assert_eq!(succeeds_within(&mut bad, enough).unwrap(), Some(false));
+
+        let mut hangs = start(&["ping", "-n", "60", "127.0.0.1"]);
+        let answer = succeeds_within(&mut hangs, Duration::from_millis(100));
+        assert_eq!(answer.unwrap(), None);
+        assert!(hangs.try_wait().unwrap().is_some()); // it is gone
+    }
 
     #[test]
     fn the_best_encoder_that_works_is_used() {
