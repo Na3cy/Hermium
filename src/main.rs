@@ -56,6 +56,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 use tray::Tray;
+use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
 fn main() -> ExitCode {
     show_crashes();
@@ -1220,13 +1221,20 @@ fn stop(ffmpeg: &mut Option<Child>, recorded: &Recorded) {
 }
 
 /// Tells the main thread if settings.json changed since `last_change`. The main thread reads the
-/// new settings, because the hotkeys belong to it.
+/// new settings, because the hotkeys belong to it. While another program keeps the file to itself, it
+/// can't be read, so this waits for the next check.
 fn say_if_settings_changed(last_change: &mut Option<SystemTime>) {
     let now = settings_changed_at();
-    if now != *last_change {
+    if now != *last_change && !in_use(&Settings::file_path()) {
         *last_change = now;
         tray::send_to_main(RELOAD);
     }
+}
+
+/// Whether another program has `file` open and lets nobody else read it.
+fn in_use(file: &Path) -> bool {
+    std::fs::File::open(file)
+        .is_err_and(|error| error.raw_os_error() == Some(ERROR_SHARING_VIOLATION.cast_signed()))
 }
 
 /// When settings.json was last changed, or `None` if it can't be read right now.
@@ -1356,6 +1364,21 @@ mod tests {
         assert_eq!(crashes.next(AT_ONCE), Next::Soon);
         assert_eq!(crashes.next(AT_ONCE), Next::Soon);
         assert_eq!(crashes.next(AT_ONCE), Next::Later);
+    }
+
+    #[test]
+    fn a_file_is_in_use_until_the_other_program_lets_go() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let file = std::env::temp_dir().join(format!("hermium-in-use-{}", std::process::id()));
+        assert!(!in_use(&file)); // not there
+        let mut alone = std::fs::File::options();
+        let writing = alone.write(true).create(true).truncate(true).share_mode(0);
+        let writing = writing.open(&file).unwrap();
+        assert!(in_use(&file));
+        drop(writing);
+        assert!(!in_use(&file));
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]
