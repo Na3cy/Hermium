@@ -21,7 +21,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Length of one piece of video, in seconds.
 const SEGMENT_SECONDS: u32 = 2;
@@ -35,6 +35,10 @@ const H264_MAX_WIDTH: u64 = 4096;
 /// The most memory FFmpeg gets when the processor makes the video, in megabytes. The encoder of
 /// Windows fills up to 450 MB, but hardly uses most of it.
 const PROCESSOR_MEMORY_MB: usize = 75;
+
+/// How long to wait for the first picture of a new piece, and how long in between.
+const PICTURE_TIME: Duration = Duration::from_millis(500);
+const PICTURE_WAIT: Duration = Duration::from_millis(10);
 
 /// What can go wrong with the replay buffer.
 #[derive(Debug, thiserror::Error)]
@@ -364,9 +368,8 @@ pub fn save_clip(
     };
     // Also take the piece being recorded right now, so the clip ends at the moment you pressed the key.
     let current = piece_after(&newest.name, loop_size(settings.longest_clip())).and_then(|name| {
-        let start = first_picture(&folder.join(&name))?;
-        // FFmpeg may not have recorded over the old piece with this name yet.
-        (start > newest.start).then_some((name, start))
+        let start = wait_for_picture(&folder.join(&name), newest.start)?;
+        Some((name, start))
     });
     let current_start = current.as_ref().map(|&(_, start)| start);
     let finished = without_gaps(finished, |piece| folder.join(&piece.name).exists());
@@ -516,6 +519,20 @@ fn parse_piece_list(text: &str) -> Vec<Piece> {
             })
         })
         .collect()
+}
+
+/// Like `first_picture`, for the piece that is being recorded right now. If it is brand new, its first
+/// picture may not be on the disk yet, so this waits a moment for it. Until then, there can also be
+/// an old piece with the same name, from before the `newest` finished one started.
+fn wait_for_picture(piece: &Path, newest: f64) -> Option<f64> {
+    let started = Instant::now();
+    loop {
+        let start = first_picture(piece).filter(|&start| start > newest);
+        if start.is_some() || started.elapsed() >= PICTURE_TIME {
+            return start;
+        }
+        std::thread::sleep(PICTURE_WAIT);
+    }
 }
 
 /// When the first picture in the video `piece` was made, in seconds since recording began. `None`
@@ -1116,6 +1133,27 @@ mod tests {
         assert_eq!(first_cluster_time(&growing[..14]), None);
         assert_eq!(first_cluster_time(b"MKV"), None);
         assert_eq!(first_cluster_time(b""), None);
+    }
+
+    #[test]
+    fn waits_for_the_first_picture_of_a_new_piece() {
+        let piece = std::env::temp_dir().join(format!("hermium-piece-{}.mkv", std::process::id()));
+        // An old piece with the same name, from second 2.
+        std::fs::write(&piece, b"\x1F\x43\xB6\x75\x81\xE7\x82\x07\xD0").unwrap();
+        assert_eq!(first_picture(&piece), Some(2.0));
+        assert_eq!(wait_for_picture(&piece, 14.0), None);
+
+        let writing = std::thread::spawn({
+            let piece = piece.clone();
+            move || {
+                std::fs::write(&piece, "").unwrap();
+                std::thread::sleep(Duration::from_millis(100));
+                std::fs::write(&piece, b"\x1F\x43\xB6\x75\x81\xE7\x82\x3E\x80").unwrap();
+            }
+        });
+        assert_eq!(wait_for_picture(&piece, 14.0), Some(16.0));
+        writing.join().unwrap();
+        std::fs::remove_file(&piece).unwrap();
     }
 
     #[test]
