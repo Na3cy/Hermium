@@ -34,6 +34,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   leaves a broken picture behind.
 - Screenshots work if the name of your clips folder has `%d` in it, like `50%done`.
 - In a clip saved a few seconds after the recording started, the sound is no longer a bit early.
+- If you save a clip right after minutes without any movement on the screen, it has all its pictures. It can take
+  a while then, because Hermium waits until they are there. On a busy PC, the picture no longer ends a bit too early.
 - If you trim a clip, shrink it and keep only the small version, trimming and shrinking the same clip again no longer
   replaces that small version.
 - If another program had one of your hotkeys when Hermium started, close that program and press **Save** in the
