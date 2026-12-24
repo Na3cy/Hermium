@@ -79,6 +79,7 @@ Did you try one of these? Please tell us in the [beta test](https://github.com/N
 2. Run it. It installs for your user only and doesn't need admin rights.
 3. The installer isn't signed yet, so Windows may show "Windows protected your PC". Click
    **More info**, check that the file is the one you downloaded, then click **Run anyway**.
+   If Smart App Control is on, Windows blocks Hermium, because it isn't signed yet.
 4. Start Hermium from the Start menu. Its icon appears next to the clock, maybe behind the small arrow.
 5. Start a game from [games.json](games.json), play for a moment and press **Alt+F8**. That saves the last
    30 seconds to `Videos\Hermium`, in a folder with the name of the game.
