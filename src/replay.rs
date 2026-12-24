@@ -25,6 +25,9 @@ use std::time::Duration;
 
 /// Length of one piece of video, in seconds.
 const SEGMENT_SECONDS: u32 = 2;
+/// How much longer than asked a clip can get, in seconds. It starts with a whole piece, so a bit
+/// of extra time is normal.
+const LONGER_CLIP: u32 = 2 * SEGMENT_SECONDS;
 /// File FFmpeg keeps up to date with the names of the finished pieces, oldest first.
 const SEGMENT_LIST: &str = "segments.txt";
 /// The widest picture NVIDIA's H.264 encoder takes. H.265 and AV1 go up to 8192.
@@ -357,23 +360,29 @@ pub fn save_clip(
         }
         Err(e) => return Err(io_error(e)),
     };
-    let finished = parse_piece_list(&list);
+    let finished = with_still_moments(parse_piece_list(&list));
     // While waiting, a new piece may have started. Then the clip needs one more from before.
     let count = pieces_per_clip(clip_seconds) + u32::from(!delay.is_zero());
-    let mut pieces = newest_pieces(&finished, count);
-    if let Some((start, end)) = times {
-        let first = end.plus_seconds(-f64::from(clip_seconds));
-        pieces = recent_pieces(pieces, |piece| start.plus_seconds(piece.end) >= first);
-    }
-    let Some(newest) = pieces.last() else {
+    let Some(newest) = finished.last() else {
         return Err(ReplayError::NothingRecorded);
     };
+    // The moment the clip ends, in seconds since the recording began.
+    let clip_end = times.map_or(newest.end, |(start, end)| end.seconds_since(start));
+    let mut pieces = recent_pieces(
+        newest_pieces(&finished, count),
+        clip_end - f64::from(clip_seconds),
+    )
+    .to_vec();
+    let earliest = clip_end - f64::from(clip_seconds + LONGER_CLIP);
+    if let Some(oldest) = pieces.first_mut() {
+        skip_still_moment(oldest, earliest);
+    }
     // Also take the piece being recorded right now, so the clip ends at the moment you pressed the key.
     let current = piece_after(&newest.name, loop_size(settings.longest_clip()))
         .filter(|current| folder.join(current).exists());
 
     let concat_path = folder.join("clip-list.txt");
-    std::fs::write(&concat_path, concat_list(pieces, current.as_deref())).map_err(io_error)?;
+    std::fs::write(&concat_path, concat_list(&pieces, current.as_deref())).map_err(io_error)?;
 
     let mut save = crate::ffmpeg::command();
     save
@@ -382,7 +391,8 @@ pub fn save_clip(
         .args(["-f", "concat", "-i"])
         .arg(&concat_path);
     if let (Some((start, end)), Some(first)) = (times, pieces.first()) {
-        let clip_start = start.plus_seconds(first.start);
+        // If nothing moved for a while, even the newest piece can be too old.
+        let clip_start = start.plus_seconds(first.start.max(earliest));
         let (rate, channels) = (sound::RATE.to_string(), sound::CHANNELS.to_string());
         for sound in sounds {
             let sound_path = folder.join(sound.clip_file_name());
@@ -504,6 +514,16 @@ fn parse_piece_list(text: &str) -> Vec<Piece> {
         .collect()
 }
 
+/// Makes every piece last until the next one starts. FFmpeg says a piece ends at its last picture,
+/// but if nothing moved after that, the same picture stayed on the screen.
+fn with_still_moments(mut pieces: Vec<Piece>) -> Vec<Piece> {
+    let starts: Vec<f64> = pieces.iter().skip(1).map(|next| next.start).collect();
+    for (piece, next_start) in pieces.iter_mut().zip(starts) {
+        piece.end = piece.end.max(next_start);
+    }
+    pieces
+}
+
 /// The small text file FFmpeg's "concat" reads: which pieces to glue, in order.
 ///
 /// Each finished piece gets its real length: from its start to the start of the next
@@ -545,11 +565,18 @@ fn newest_pieces(finished: &[Piece], count: u32) -> &[Piece] {
     &finished[finished.len().saturating_sub(count)..]
 }
 
-/// `pieces` without the old ones at the start, but always with the newest one. After a still
-/// moment a piece can be much longer than normal, and then fewer pieces are enough.
-fn recent_pieces(pieces: &[Piece], is_recent: impl Fn(&Piece) -> bool) -> &[Piece] {
-    let first = pieces.iter().position(is_recent);
+/// `pieces` without the ones that ended before `earliest`, but always with the newest one. After
+/// a still moment a piece can be much longer than normal, and then fewer pieces are enough.
+fn recent_pieces(pieces: &[Piece], earliest: f64) -> &[Piece] {
+    let first = pieces.iter().position(|piece| piece.end >= earliest);
     &pieces[first.unwrap_or(pieces.len().saturating_sub(1))..]
+}
+
+/// Makes a `piece` that began before `earliest` shorter, if nothing moved in most of it. All its
+/// pictures are at its start, so those stay, and only the still moment after them gets shorter.
+fn skip_still_moment(piece: &mut Piece, earliest: f64) {
+    let still = piece.end - f64::from(LONGER_CLIP);
+    piece.start = piece.start.max(earliest.min(still));
 }
 
 /// The file name FFmpeg uses after `name` (for example `seg0004.mkv` after `seg0003.mkv`),
@@ -888,13 +915,42 @@ mod tests {
         // The screen stood still for 18 seconds during the second piece.
         let pieces = parse_piece_list("seg0000.mkv,0,2\nseg0001.mkv,2,20\nseg0002.mkv,20,22\n");
         // A clip of 5 seconds, saved at 23: it starts at 18, inside the second piece.
-        assert_eq!(
-            recent_pieces(&pieces, |piece| piece.end >= 18.0),
-            &pieces[1..]
-        );
+        assert_eq!(recent_pieces(&pieces, 18.0), &pieces[1..]);
         // Everything is too old, but there is always something to save.
-        assert_eq!(recent_pieces(&pieces, |_| false), &pieces[2..]);
-        assert_eq!(recent_pieces(&[], |_| false), []);
+        assert_eq!(recent_pieces(&pieces, 1000.0), &pieces[2..]);
+        assert_eq!(recent_pieces(&[], 0.0), []);
+    }
+
+    #[test]
+    fn a_still_moment_belongs_to_the_piece_before_it() {
+        let list = "seg0000.mkv,0,2\nseg0001.mkv,2,2.1\nseg0002.mkv,20,22\n";
+        let pieces = with_still_moments(parse_piece_list(list));
+        assert_eq!(
+            pieces,
+            [
+                piece("seg0000.mkv", 0.0, 2.0),
+                piece("seg0001.mkv", 2.0, 20.0),
+                piece("seg0002.mkv", 20.0, 22.0),
+            ]
+        );
+        // A clip that starts at 18 needs the still picture from the second piece.
+        assert_eq!(recent_pieces(&pieces, 18.0), &pieces[1..]);
+    }
+
+    #[test]
+    fn a_long_still_moment_gets_shorter() {
+        let skipped = |start: f64, end: f64, earliest: f64| {
+            let mut piece = piece("seg0001.mkv", start, end);
+            skip_still_moment(&mut piece, earliest);
+            piece.start
+        };
+        // Nothing moved from second 12 to second 600, and the clip may start at second 576.
+        assert!((skipped(10.0, 600.0, 576.0) - 576.0).abs() < 0.001);
+        // It keeps enough time for the pictures it has.
+        assert!((skipped(10.0, 600.0, 599.0) - 596.0).abs() < 0.001);
+        // A normal piece stays as it is, also if it is very old.
+        assert!((skipped(10.0, 12.0, 8.0) - 10.0).abs() < 0.001);
+        assert!((skipped(10.0, 12.0, 576.0) - 10.0).abs() < 0.001);
     }
 
     #[test]
