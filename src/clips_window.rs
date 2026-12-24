@@ -115,6 +115,10 @@ impl ClipsWindow {
             return;
         }
         if self.looked.is_none_or(|time| time.elapsed() >= LOOK_AGAIN) {
+            // They may have changed in the settings window. If they can't be read, keep the old ones.
+            if let Ok(settings) = Settings::load() {
+                self.settings = settings;
+            }
             self.clips = clips::list(&self.settings.output_folder);
             self.filter.forget_empty_game(&self.clips);
             self.looked = Some(Instant::now());

@@ -11,8 +11,8 @@
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
-    MonitorFromPoint,
+    DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors,
+    GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
 };
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
@@ -26,6 +26,25 @@ const USUAL_SIZE: (u32, u32) = (1920, 1080);
 /// writes nothing to the log, so it can be asked every few seconds.
 pub fn size_now(number: u32) -> Option<(u32, u32)> {
     pixel_size(monitor(number))
+}
+
+/// Whether a real screen is connected. Without one, Windows makes up a screen so that windows have
+/// a place to be. That one is in the list of screens too, but it can't be recorded.
+pub fn connected() -> bool {
+    (0..)
+        .map_while(display_flags)
+        .any(|flags| flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP != 0)
+}
+
+/// What Windows says about output `number` of the graphics cards, or `None` after the last one.
+fn display_flags(number: u32) -> Option<u32> {
+    let mut device = DISPLAY_DEVICEW {
+        cb: u32::try_from(size_of::<DISPLAY_DEVICEW>()).unwrap_or(0),
+        ..Default::default()
+    };
+    // SAFETY: `device` is a valid place for Windows to write to, and it knows its size.
+    let found = unsafe { EnumDisplayDevicesW(null(), number, &raw mut device, 0) } != 0;
+    found.then_some(device.StateFlags)
 }
 
 /// FFmpeg's number for Hermium's screen `number`. The main screen if there is no such screen.
