@@ -39,9 +39,13 @@ pub fn run() -> Result<(), String> {
     window::run("Hermium clips", [700.0, 560.0], move |ui| {
         drawn.borrow_mut().show(ui);
     })?;
-    // Closed while shrinking? Finish that first, or half a video would stay behind.
-    if let Some(shrinking) = &clips.borrow().shrinking {
+    // Closed while shrinking or trimming? Finish that first, or half a video would stay behind.
+    let clips = clips.borrow();
+    if let Some(shrinking) = &clips.shrinking {
         shrinking.work.wait();
+    }
+    if let Some(trimming) = &clips.trimming {
+        trimming.finish_saving();
     }
     Ok(())
 }
@@ -106,7 +110,11 @@ impl ClipsWindow {
     fn show(&mut self, ui: &mut Ui) {
         self.use_results(ui.ctx());
         if let Some(trimming) = &mut self.trimming {
-            let back = Panel::top("back").show(ui, |ui| ui.button("Back to all clips").clicked());
+            // Going back forgets the trim window, so not while it is still saving.
+            let back = Button::new("Back to all clips");
+            let back = Panel::top("back").show(ui, |ui| {
+                ui.add_enabled(!trimming.is_saving(), back).clicked()
+            });
             trimming.show(ui);
             if back.inner {
                 self.trimming = None;

@@ -9,7 +9,9 @@ use crate::trim::{self, Picture, Sound};
 use crate::window::{self, Work};
 use crate::{clips, file_name};
 use eframe::egui::{Button, CentralPanel, Context, Slider, TextureHandle, Ui};
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 /// The shortest clip you can make, in seconds.
 const SHORTEST: f64 = 0.5;
@@ -19,8 +21,13 @@ pub fn run() -> Result<(), String> {
     let settings = Settings::load().map_err(|e| e.to_string())?;
     let clip = clips::newest(&settings.output_folder)
         .ok_or("There is no clip to trim yet. Save one first.")?;
-    let mut window = TrimWindow::open(clip)?;
-    window::run("Trim clip", [700.0, 355.0], move |ui| window.show(ui))
+    let window = Rc::new(RefCell::new(TrimWindow::open(clip)?));
+    let drawn = window.clone();
+    window::run("Trim clip", [700.0, 355.0], move |ui| {
+        drawn.borrow_mut().show(ui);
+    })?;
+    window.borrow().finish_saving();
+    Ok(())
 }
 
 /// Everything the window remembers while it is open.
@@ -79,6 +86,18 @@ impl TrimWindow {
             loading: None,
             saving: None,
             message: String::new(),
+        }
+    }
+
+    /// Whether a new clip is being made right now.
+    pub fn is_saving(&self) -> bool {
+        self.saving.is_some()
+    }
+
+    /// Waits until the new clip is done. Otherwise it would never get its real name.
+    pub fn finish_saving(&self) {
+        if let Some(saving) = &self.saving {
+            saving.wait();
         }
     }
 
