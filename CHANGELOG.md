@@ -7,6 +7,13 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **My clips...** uses new settings right away. Before, it kept the old clips folder and upload size
+  until you closed it.
+- Shrinking the same clip from the tray menu and from **My clips...** at the same time no longer
+  writes to the same file twice. The second one says that the clip is already being shrunk.
+
 ## [0.1.0-beta.4] - 2026-12-24
 
 The fourth test version. It starts on a clean Windows, which beta 3 didn't. Also new: a clip hotkey you can tap or
