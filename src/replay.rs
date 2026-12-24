@@ -541,27 +541,48 @@ fn first_picture(piece: &Path) -> Option<f64> {
 }
 
 /// The time in seconds of the first "cluster" in the `video`, which is what MKV calls a few
-/// pictures that belong together. It looks like this, where every length is a number too:
-/// `1F 43 B6 75`, length, maybe a checksum (`BF`, length, 4 bytes), `E7`, length, milliseconds.
-fn first_cluster_time(video: &[u8]) -> Option<f64> {
-    const CLUSTER: [u8; 4] = [0x1F, 0x43, 0xB6, 0x75];
-    const CHECKSUM: u8 = 0xBF;
-    const TIME: u8 = 0xE7;
-    let at = video.windows(4).position(|bytes| bytes == CLUSTER)? + CLUSTER.len();
-    // The zeros at the start of a length tell how many bytes the length itself has.
-    let length_bytes = usize::try_from(video.get(at)?.leading_zeros()).ok()? + 1;
-    let mut rest = video.get(at + length_bytes..)?;
-    if rest.first() == Some(&CHECKSUM) {
-        rest = rest.get(6..)?;
+/// pictures that belong together.
+///
+/// An MKV file is a row of blocks, and some blocks have others inside. Every block says what it is
+/// and how long it is. This goes from one to the next, so bytes inside another block that look like
+/// a cluster don't matter.
+fn first_cluster_time(mut video: &[u8]) -> Option<f64> {
+    const SEGMENT: u64 = 0x1853_8067; // the block around everything after the header
+    const CLUSTER: u64 = 0x1F43_B675;
+    const TIME: u64 = 0xE7; // in milliseconds, inside a cluster
+    loop {
+        let (id, _, rest) = mkv_number(video)?;
+        let (_, length, rest) = mkv_number(rest)?;
+        match id {
+            SEGMENT | CLUSTER => video = rest, // look inside
+            TIME => {
+                let time = rest.get(..usize::try_from(length).ok()?)?;
+                let time = u32::try_from(big_endian(time)).ok()?;
+                return Some(f64::from(time) / 1000.0);
+            }
+            _ => video = rest.get(usize::try_from(length).ok()?..)?,
+        }
     }
-    let [TIME, length, rest @ ..] = rest else {
+}
+
+/// Reads the number at the start of `video` and returns it, the same without its first 1, and what
+/// comes after it. The zeros before that 1 tell how many bytes the number has. MKV uses the first
+/// kind for what a block is, and the second kind for how long it is.
+fn mkv_number(video: &[u8]) -> Option<(u64, u64, &[u8])> {
+    let bytes = video.first()?.leading_zeros() + 1;
+    if bytes > 8 {
         return None;
-    };
-    let time = rest.get(..usize::from(length & 0x7F))?;
-    let time = time.iter().try_fold(0_u32, |time, byte| {
-        Some(time.checked_mul(256)? + u32::from(*byte))
-    })?;
-    Some(f64::from(time) / 1000.0)
+    }
+    let (number, rest) = video.split_at_checked(usize::try_from(bytes).ok()?)?;
+    let number = big_endian(number);
+    Some((number, number & !(1 << (7 * bytes)), rest))
+}
+
+/// The number that these `bytes` stand for, with the biggest part first.
+fn big_endian(bytes: &[u8]) -> u64 {
+    bytes
+        .iter()
+        .fold(0, |number, &byte| (number << 8) | u64::from(byte))
 }
 
 /// The part of the recording that becomes a clip.
@@ -1094,13 +1115,22 @@ mod tests {
     #[test]
     fn reads_when_a_piece_started() {
         // From a finished piece: with a checksum, and 2000 milliseconds.
-        let finished = b"MKV\x1F\x43\xB6\x75\x60\x61\xBF\x84\xE7\x81\xE0\xD5\xE7\x82\x07\xD0\xA3";
+        let finished = b"\x1F\x43\xB6\x75\x60\x61\xBF\x84\xE7\x81\xE0\xD5\xE7\x82\x07\xD0\xA3";
         assert_eq!(first_cluster_time(finished), Some(2.0));
         // From one that is still growing, so its length isn't known yet.
         let growing = b"\x1F\x43\xB6\x75\x01\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xE7\x83\x01\x00\x00\xA3";
         assert_eq!(first_cluster_time(growing), Some(65.536));
         assert_eq!(first_cluster_time(&growing[..14]), None);
-        assert_eq!(first_cluster_time(b"MKV"), None);
+        // After a header, and filler that looks like a cluster of second 1.
+        let header = b"\x1A\x45\xDF\xA3\x81\x00\x18\x53\x80\x67\x01\xFF\xFF\xFF\xFF\xFF\xFF\xFF";
+        let filler = b"\xEC\x89\x1F\x43\xB6\x75\x84\xE7\x82\x03\xE8";
+        let whole = [&header[..], filler, finished].concat();
+        assert_eq!(first_cluster_time(&whole), Some(2.0));
+        assert_eq!(
+            first_cluster_time(&whole[..header.len() + filler.len()]),
+            None
+        );
+        assert_eq!(first_cluster_time(b"\x00\x00"), None);
         assert_eq!(first_cluster_time(b""), None);
     }
 
