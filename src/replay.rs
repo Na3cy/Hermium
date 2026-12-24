@@ -36,10 +36,6 @@ const H264_MAX_WIDTH: u64 = 4096;
 /// Windows fills up to 450 MB, but hardly uses most of it.
 const PROCESSOR_MEMORY_MB: usize = 75;
 
-/// How long to wait for the first picture of a new piece, and how long in between.
-const PICTURE_TIME: Duration = Duration::from_millis(500);
-const PICTURE_WAIT: Duration = Duration::from_millis(10);
-
 /// What can go wrong with the replay buffer.
 #[derive(Debug, thiserror::Error)]
 pub enum ReplayError {
@@ -520,6 +516,10 @@ fn parse_piece_list(text: &str) -> Vec<Piece> {
         })
         .collect()
 }
+
+/// How long to wait for the first picture of a new piece, and how long in between.
+const PICTURE_TIME: Duration = Duration::from_millis(500);
+const PICTURE_WAIT: Duration = Duration::from_millis(10);
 
 /// Like `first_picture`, for the piece that is being recorded right now. If it is brand new, its first
 /// picture may not be on the disk yet, so this waits a moment for it. Until then, there can also be
