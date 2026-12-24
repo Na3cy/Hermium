@@ -61,14 +61,30 @@ fn write(text: &str) {
 fn add_line(folder: &Path, line: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(folder)?;
     let path = folder.join("hermium.log");
-    if std::fs::metadata(&path).is_ok_and(|file| file.len() > MAX_BYTES) {
+    if is_full(&path) {
         // If another program has one of the two open, this log just gets a bit bigger. The next line
         // tries it again.
-        let _ = std::fs::rename(&path, folder.join("hermium.old.log"));
+        let _ = keep_old(folder, &path);
     }
     let mut file: File = OpenOptions::new().create(true).append(true).open(path)?;
     // All in one go, so lines from two windows of Hermium never get mixed.
     file.write_all(format!("{line}\r\n").as_bytes())
+}
+
+fn is_full(log: &Path) -> bool {
+    std::fs::metadata(log).is_ok_and(|file| file.len() > MAX_BYTES)
+}
+
+/// Makes the full `log` in `folder` the old one. Two windows of Hermium can notice at the same time
+/// that it is full. Only one at a time gets past `lock`, and the second one sees that it is done.
+/// Otherwise it would replace the old log with the new one, which only has a line or two.
+fn keep_old(folder: &Path, log: &Path) -> std::io::Result<()> {
+    let turn = File::create(folder.join("hermium.log.lock"))?;
+    turn.lock()?; // until `turn` is dropped
+    if is_full(log) {
+        std::fs::rename(log, folder.join("hermium.old.log"))?;
+    }
+    Ok(())
 }
 
 /// Replaces the user folder `home` with `%USERPROFILE%`, however the path is written:
@@ -163,6 +179,24 @@ mod tests {
             std::fs::read_to_string(&old)
                 .unwrap()
                 .ends_with("first\r\n")
+        );
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_second_window_does_not_replace_the_old_log() {
+        let folder = std::env::temp_dir().join(format!("hermium-two-logs-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (log, old) = (folder.join("hermium.log"), folder.join("hermium.old.log"));
+        let full = "x".repeat(usize::try_from(MAX_BYTES).unwrap() + 1);
+        std::fs::write(&log, &full).unwrap();
+        // Both windows saw that the log is full. The first one is done before the second one starts.
+        add_line(&folder, "from the first window").unwrap();
+        keep_old(&folder, &log).unwrap();
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), full);
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            "from the first window\r\n"
         );
         std::fs::remove_dir_all(&folder).unwrap();
     }
