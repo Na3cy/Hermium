@@ -24,14 +24,14 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - If you save the settings while Hermium is still starting, it uses them. Before, it could miss them.
 - Shrinking the same clip from the tray menu and from **My clips...** at the same time no longer
   writes to the same file twice. The second one says that the clip is already being shrunk.
+- You can't give a clip the name that the small version of another clip gets, like `ace-small` if there is an `ace`.
+  Before, shrinking `ace` replaced that clip.
 - If no screen is on, for example because Hermium starts with Windows before you switch it on, Hermium waits for it.
   Before, it gave up after a few seconds. Recording also starts sooner after your screen comes back.
 - If another program has a piece of the last recording open, for example a video player or a backup, Hermium waits
   and then starts recording by itself. Before, it stopped recording until you started Hermium again.
 - If the driver of your graphics card hangs when Hermium starts, Hermium records with the processor after a while.
   Before, it recorded nothing and didn't say so.
-- You can't give a clip the name that the small version of another clip gets, like `ace-small` if there is an `ace`.
-  Before, shrinking `ace` replaced that clip.
 - If the disk is full, taking a screenshot and **Shrink for Discord** say so too. A failed screenshot no longer
   leaves a broken picture behind.
 - Screenshots work if the name of your clips folder has `%d` in it, like `50%done`.
