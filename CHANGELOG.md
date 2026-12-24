@@ -33,6 +33,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - If the disk is full, taking a screenshot and **Shrink for Discord** say so too. A failed screenshot no longer
   leaves a broken picture behind.
 - Screenshots work if the name of your clips folder has `%d` in it, like `50%done`.
+- In a clip saved a few seconds after the recording started, the sound is no longer a bit early.
 - If you trim a clip, shrink it and keep only the small version, trimming and shrinking the same clip again no longer
   replaces that small version.
 - If another program had one of your hotkeys when Hermium started, close that program and press **Save** in the
