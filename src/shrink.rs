@@ -367,9 +367,9 @@ pub fn small_name(clip: &Path) -> PathBuf {
     clip.with_file_name(format!("{name}-small.mp4"))
 }
 
-/// The name of the small version while it is being made. It doesn't end with `.mp4`, so it isn't in
+/// The name of a new clip while it is being made. It doesn't end with `.mp4`, so it isn't in
 /// the list of clips yet.
-fn unfinished_name(output: &Path) -> PathBuf {
+pub fn unfinished_name(output: &Path) -> PathBuf {
     let name = output.file_name().unwrap_or_default().to_string_lossy();
     output.with_file_name(format!("{name}.unfinished"))
 }

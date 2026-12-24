@@ -24,6 +24,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   leaves a broken picture behind.
 - If you trim a clip, shrink it and keep only the small version, trimming and shrinking the same clip again no longer
   replaces that small version.
+- While a long clip is being trimmed, **Open last clip** and **Shrink last clip for Discord** no longer take the
+  unfinished one.
 
 ## [0.1.0-beta.4] - 2026-12-24
 

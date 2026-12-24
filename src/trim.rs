@@ -28,6 +28,8 @@ pub enum TrimError {
     DiskFull,
     #[error("FFmpeg stopped with an error ({0})")]
     Failed(ExitStatus),
+    #[error("could not give the new clip its name: {0}")]
+    Name(#[source] std::io::Error),
 }
 
 /// A small picture from a clip: three bytes (red, green, blue) for every dot.
@@ -104,21 +106,27 @@ pub fn sounds(about: &str) -> Vec<Sound> {
 
 /// Copies the part from `start` until `end` (in seconds) into a new file next to the clip, and
 /// returns its name. Leaves out the `sounds` you don't keep. The clip itself doesn't change.
+///
+/// A long clip takes a few seconds. Until it is done, the new file has another name, so nothing
+/// else takes half a video for your newest clip.
 pub fn cut(clip: &Path, start: f64, end: f64, sounds: &[Sound]) -> Result<PathBuf, TrimError> {
     let output = trimmed_name(clip);
+    let unfinished = shrink::unfinished_name(&output);
     let status = ffmpeg::command()
-        .args(cut_args(clip, start, end, sounds, &output))
+        .args(cut_args(clip, start, end, sounds, &unfinished))
         .status()
         .map_err(TrimError::Start)?;
-    if status.success() {
-        return Ok(output);
-    }
-    let _ = std::fs::remove_file(&output); // don't leave half a clip behind
-    Err(if ffmpeg::disk_was_full(status) {
-        TrimError::DiskFull
+    let made = if status.success() {
+        std::fs::rename(&unfinished, &output).map_err(TrimError::Name)
+    } else if ffmpeg::disk_was_full(status) {
+        Err(TrimError::DiskFull)
     } else {
-        TrimError::Failed(status)
-    })
+        Err(TrimError::Failed(status))
+    };
+    if made.is_err() {
+        let _ = std::fs::remove_file(&unfinished); // don't leave half a clip behind
+    }
+    made.map(|()| output)
 }
 
 /// The instructions for FFmpeg. Kept separate so tests can check them.
@@ -146,8 +154,10 @@ fn cut_args(clip: &Path, start: f64, end: f64, sounds: &[Sound], output: &Path) 
     ];
     let tracks = kept_tracks(sounds);
     let tracks: Vec<&str> = tracks.iter().flat_map(|track| ["-map", track]).collect();
-    let copy = ["-c", "copy", "-movflags", "+faststart", &output];
-    [&from[..], &[&clip], &tracks, &copy]
+    let copy = ["-c", "copy", "-movflags", "+faststart"];
+    // The name of an unfinished file doesn't say what is in it, so -f does.
+    let to = ["-f", "mp4", &output];
+    [&from[..], &[&clip], &tracks, &copy, &to]
         .concat()
         .into_iter()
         .map(String::from)
@@ -167,12 +177,15 @@ fn kept_tracks(sounds: &[Sound]) -> Vec<String> {
 
 /// `VALORANT 2026-12-22 14-20-55-trimmed.mp4` for `VALORANT 2026-12-22 14-20-55.mp4`, or with a
 /// number if that already exists. Also if only its small version is left: shrinking the new clip
-/// would replace that one.
+/// would replace that one. Or if another window is making a clip with that name right now.
 fn trimmed_name(clip: &Path) -> PathBuf {
     let name = clip.file_stem().unwrap_or_default().to_string_lossy();
     let mut path = clip.with_file_name(format!("{name}-trimmed.mp4"));
     let mut number = 2;
-    while path.exists() || shrink::small_name(&path).exists() {
+    while path.exists()
+        || shrink::small_name(&path).exists()
+        || shrink::unfinished_name(&path).exists()
+    {
         path = clip.with_file_name(format!("{name}-trimmed-{number}.mp4"));
         number += 1;
     }
@@ -190,7 +203,7 @@ mod tests {
         assert!(args.contains("-ss 1.500 -to 20.000 -i a.mp4"));
         assert!(args.contains("-map 0 -c copy"));
         assert!(args.contains(" -n "));
-        assert!(args.ends_with("b.mp4"));
+        assert!(args.ends_with("-f mp4 b.mp4"));
     }
 
     /// What FFmpeg says about a clip with the PC sound and the microphone, without the parts that
@@ -249,7 +262,12 @@ At least one output file must be specified";
 
         // The first one is deleted, but its small version is still there.
         let small = folder.join("Clip 2026-12-22 14-20-55-trimmed-small.mp4");
-        std::fs::rename(&trimmed, small).unwrap();
+        std::fs::rename(&trimmed, &small).unwrap();
+        assert_eq!(trimmed_name(&clip), second);
+
+        // Another window is still making the first one.
+        let unfinished = folder.join("Clip 2026-12-22 14-20-55-trimmed.mp4.unfinished");
+        std::fs::rename(&small, unfinished).unwrap();
         assert_eq!(trimmed_name(&clip), second);
         std::fs::remove_dir_all(&folder).unwrap();
     }
