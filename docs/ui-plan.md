@@ -1,7 +1,7 @@
 # Front-end plan (draft)
 
-**Status:** a draft for N, A and Y to agree on. Nothing here is built yet. The colors are on
-purpose left open: we pick them together later (see [Colors](#colors)).
+**Status:** a draft for N, A and Y to agree on. Nothing here is built yet. The colors are
+chosen (see [Colors](#colors)).
 
 This plan says how Hermium's windows should look, feel and fit together, so every window we
 build from now on looks like the same app. It is based on what Medal's app does well, on
@@ -114,7 +114,11 @@ window uses, so a change there changes every window.
 
 ### Colors
 
-Picked later, together. Not black with green. What we need, by role:
+There are four looks. **Ink blue and wing green** is the default, and the others are a choice in the
+settings (issue #151). Issue #16 has pictures of all four. The default is not black with green, so
+Hermium doesn't look like Medal.
+
+Every look has a color for each role:
 
 | Role | Used for |
 | --- | --- |
@@ -125,11 +129,28 @@ Picked later, together. Not black with green. What we need, by role:
 | Text | Names and main text |
 | Quiet text | Descriptions and hints |
 | Accent | **One** color for the main button, links, checkmarks and the chosen item. Used sparingly, so it stands out (the Von Restorff effect) |
+| Text on accent | The words on the main button |
 | Danger | Delete and other things you can't undo |
 | Success | "Clip saved", "Ready to share" |
 
+| Role | Ink blue and wing green | Deep pine and white wing | Deep black and wing green | Plum and honey |
+| --- | --- | --- | --- | --- |
+| Background | `#16203A` | `#0E3029` | `#08090A` | `#231B2C` |
+| Card | `#202C4B` | `#164037` | `#151718` | `#2F2539` |
+| Raised | `#2D3B61` | `#205247` | `#25282A` | `#3E324B` |
+| Line | `#40507A` | `#347060` | `#363A3D` | `#544663` |
+| Text | `#F1F4FA` | `#F2F8F5` | `#F3F5F4` | `#F8F3FA` |
+| Quiet text | `#B0BCD6` | `#ACCCC1` | `#AEB4B3` | `#C1B4CD` |
+| Accent | `#1FC28E` | `#FFFFFF` | `#1FC28E` | `#F5B94F` |
+| Text on accent | `#06231A` | `#0E3029` | `#04211A` | `#2A1C05` |
+| Danger | `#FF9086` | `#FFA195` | `#FF8F85` | `#FF9595` |
+| Success | `#1FC28E` | `#5BE0B1` | `#1FC28E` | `#52D3A2` |
+
+Four is the maximum, because every window has to be checked in every look. Choosing your own colors
+and a light look are not planned.
+
 Text must be easy to read on its background: a contrast of at least 4.5 to 1 for normal text
-(the WCAG AA level). Issue #16 has the logo and is where the colors get decided.
+(the WCAG AA level). All four looks reach that.
 
 ### Text
 
@@ -231,11 +252,11 @@ don't bounce, and egui doesn't support it).
 
 Small pull requests, one at a time, each checked with `check-ram.ps1`:
 
-1. **The style file:** colors by role (with stand-in colors until we pick ours), spacing, corners,
-   text sizes, motion times, and reading Windows' "Animation effects" setting. Used by every window,
-   without changing the layouts yet.
+1. **The style file:** the colors of all four looks by role, spacing, corners, text sizes, motion times,
+   and reading Windows' "Animation effects" setting. Used by every window, in the default look, without
+   changing the layouts yet.
 2. **Settings:** section headers, cards and rows, switches, one row of buttons for clip length, the
-   **?** hints, and hold to confirm for the storage limit.
+   **?** hints, hold to confirm for the storage limit, and choosing a look (issue #151).
 3. **Quality choices** that show the size of a 30-second clip and how many hours fit.
 4. **My clips:** the card grid grouped by day, the progress bar for shrinking, the storage bar,
    and keeping the scroll position.
@@ -246,7 +267,6 @@ Small pull requests, one at a time, each checked with `check-ram.ps1`:
 
 ## Open decisions
 
-- **Colors:** which background, card and accent colors (issue #16). Not black with green.
 - **One main window or separate windows:** keep Settings, My clips and Trim as separate windows,
   or join them into one main window after version 1.
 - **Font:** egui's built-in font, or another one with a licence that allows shipping it.
