@@ -7,6 +7,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The settings window tells you if a hotkey is just a letter or a number, like `S`. You can't type that key in other
+  programs while Hermium runs.
+
 ## [0.1.0-beta.4] - 2026-12-24
 
 The fourth test version. It starts on a clean Windows, which beta 3 didn't. Also new: a clip hotkey you can tap or

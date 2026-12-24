@@ -5,6 +5,7 @@
 //! It reads settings.json, lets you change it, and writes it back when you press Save.
 
 use crate::folder_picker::{self, Choice};
+use crate::hotkey::Hotkey;
 use crate::settings::{
     AspectRatio, Codec, ExtraHotkey, FrameRateMode, MAX_VOLUME, QualityPreset, Resolution, Settings,
 };
@@ -175,6 +176,7 @@ impl SettingsWindow {
                 .labelled_by(name)
                 .on_hover_text("For example Alt+F8 or Ctrl+Shift+S");
             ui.end_row();
+            typing_hint(ui, &settings.hotkey);
 
             let name = ui.label("Length when held").id;
             ui.horizontal(|ui| {
@@ -196,6 +198,7 @@ impl SettingsWindow {
                 .labelled_by(name)
                 .on_hover_text("Leave empty to turn screenshots off");
             ui.end_row();
+            typing_hint(ui, &settings.screenshot_hotkey);
 
             // One row per extra clip hotkey, each with its own length.
             let mut remove = None;
@@ -213,6 +216,7 @@ impl SettingsWindow {
                     }
                 });
                 ui.end_row();
+                typing_hint(ui, &extra.hotkey);
             }
             if let Some(at) = remove {
                 settings.extra_hotkeys.remove(at);
@@ -503,6 +507,18 @@ fn lines(text: &str) -> Vec<String> {
         .filter(|line| !line.is_empty())
         .map(ToString::to_string)
         .collect()
+}
+
+/// A line under a hotkey that is a key you type with, because that key stops working elsewhere.
+fn typing_hint(ui: &mut Ui, hotkey: &str) {
+    if Hotkey::parse(hotkey).is_ok_and(Hotkey::stops_typing) {
+        ui.label("");
+        ui.label(format!(
+            "You can't type {} anywhere while Hermium runs. Add Ctrl or Alt.",
+            hotkey.trim()
+        ));
+        ui.end_row();
+    }
 }
 
 #[cfg(test)]
