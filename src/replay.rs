@@ -230,7 +230,7 @@ pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) ->
         "-progress",
         "pipe:1", // say how much is made, see `StartTime`
         "-stats_period",
-        "0.1", // in seconds
+        "0.016", // in seconds, so for about every picture
         "-filter_threads",
         "1", // more of them would only cost memory
         "-filter_complex",
@@ -281,7 +281,7 @@ pub fn buffer_args(settings: &Settings, encoder: Encoder, screen: (u32, u32)) ->
 
 /// When the first picture of a recording was made. The right sound for a clip is found with it.
 ///
-/// FFmpeg says about ten times a second how much video it has made. Now minus that is when the
+/// FFmpeg says about 60 times a second how much video it has made. Now minus that is when the
 /// first picture was made, or a bit later if FFmpeg was slow for a moment or the screen stood
 /// still. So the earliest answer during a recording is the best one.
 #[derive(Debug, Default)]
