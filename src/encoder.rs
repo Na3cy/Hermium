@@ -166,8 +166,8 @@ fn works(encoder: &str) -> std::io::Result<bool> {
         .args(["-frames:v", "1", "-c:v", encoder, "-f", "null", "-"])
         .stderr(Stdio::null()) // not working is a normal answer, so it doesn't go to the log
         .spawn()?;
-    // If that fails, the test still works, it may just stay open after Hermium closes.
-    let _ = job::stop_with_hermium(&test);
+    // If that fails, the test is ended, and the encoder counts as one that doesn't work.
+    let _ = job::stop_with_hermium(&mut test);
     memory::limit(&test, TEST_MEMORY_MB); // only after the line above, which would undo it
     let answer = succeeds_within(&mut test, TEST_TIME)?;
     if answer.is_none() {

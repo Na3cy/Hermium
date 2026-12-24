@@ -118,7 +118,7 @@ pub fn start(
         .stdout(Stdio::piped()) // and says here how much it has made
         .spawn()
         .map_err(start_error)?;
-    crate::job::stop_with_hermium(&ffmpeg)?;
+    crate::job::stop_with_hermium(&mut ffmpeg)?;
     if encoder == Encoder::Processor {
         memory::limit(&ffmpeg, PROCESSOR_MEMORY_MB); // only after the line above, which would undo it
     }
@@ -430,7 +430,7 @@ pub fn save_clip(
     save.args(["-f", "mp4"]).arg(&unfinished); // its name doesn't tell FFmpeg what to make
     let mut ffmpeg = save.spawn().map_err(start_error)?;
     // If Hermium closes while saving, this FFmpeg stops too.
-    crate::job::stop_with_hermium(&ffmpeg)?;
+    crate::job::stop_with_hermium(&mut ffmpeg)?;
     let status = ffmpeg.wait().map_err(io_error)?;
 
     let saved = if status.success() {

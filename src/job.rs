@@ -28,7 +28,15 @@ pub struct JobError(std::io::Error);
 static JOB: Mutex<Option<OwnedHandle>> = Mutex::new(None);
 
 /// Ties `child` to Hermium: when Hermium exits for any reason, Windows ends `child` too.
-pub fn stop_with_hermium(child: &Child) -> Result<(), JobError> {
+/// If Windows refuses that, this ends `child` right away, so it never goes on without Hermium.
+pub fn stop_with_hermium(child: &mut Child) -> Result<(), JobError> {
+    tie(child).inspect_err(|_| {
+        let _ = child.kill(); // it may have just stopped by itself, which is fine
+        let _ = child.wait();
+    })
+}
+
+fn tie(child: &Child) -> Result<(), JobError> {
     // "Poisoned" means another thread crashed while holding the lock. The job is still fine then.
     let mut kept = JOB.lock().unwrap_or_else(PoisonError::into_inner);
     let job = match kept.take() {

@@ -282,7 +282,7 @@ fn run(
         .spawn()
         .map_err(ShrinkError::Start)?;
     // If Hermium closes while this runs, this FFmpeg stops too.
-    job::stop_with_hermium(&ffmpeg)?;
+    job::stop_with_hermium(&mut ffmpeg)?;
     let memory = match encoder {
         Encoder::Nvidia => MEMORY_MB,
         Encoder::Processor => PROCESSOR_MEMORY_MB,
