@@ -26,6 +26,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   writes to the same file twice. The second one says that the clip is already being shrunk.
 - If no screen is on, for example because Hermium starts with Windows before you switch it on, Hermium waits for it.
   Before, it gave up after a few seconds. Recording also starts sooner after your screen comes back.
+- If another program has a piece of the last recording open, for example a video player or a backup, Hermium waits
+  and then starts recording by itself. Before, it stopped recording until you started Hermium again.
 - If the disk is full, taking a screenshot and **Shrink for Discord** say so too. A failed screenshot no longer
   leaves a broken picture behind.
 - Screenshots work if the name of your clips folder has `%d` in it, like `50%done`.

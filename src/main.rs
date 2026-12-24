@@ -721,7 +721,7 @@ fn record(
                 playing = target.to_string();
                 what = with_screen(target, &settings);
                 started = Instant::now();
-                match start(&settings, target, buffer, recorded, &crashes) {
+                match start(&settings, target, buffer, recorded, &mut crashes) {
                     Ok(child) => ffmpeg = Some(child),
                     Err(error) => {
                         if let Err(error) = after_failed_start(&settings, error, &mut crashes) {
@@ -890,13 +890,48 @@ fn after_stopping(problem: &str) -> (&'static str, &'static str) {
     }
 }
 
-/// The recording couldn't start. Right after a crash, the graphics card may just need a moment
-/// longer, so that counts as one more crash. Otherwise this returns the `error`.
+/// Why the recording couldn't start.
+#[derive(Debug, PartialEq, Eq)]
+enum NotStarted {
+    /// Another program has a piece of the last recording open, so Hermium can't make room for the
+    /// new one yet.
+    Busy,
+    Failed(String),
+}
+
+impl NotStarted {
+    /// Sorts what went wrong while starting FFmpeg.
+    fn from_replay(error: &ReplayError) -> NotStarted {
+        match error {
+            ReplayError::Io { source, .. }
+                if source.raw_os_error() == Some(ERROR_SHARING_VIOLATION.cast_signed()) =>
+            {
+                NotStarted::Busy
+            }
+            _ => NotStarted::Failed(error.to_string()),
+        }
+    }
+}
+
+/// The recording couldn't start. If another program is in the way, try again until it is gone.
+/// Right after a crash, the graphics card may just need a moment longer, so that counts as one more
+/// crash. Otherwise this returns the `error`.
 fn after_failed_start(
     settings: &Settings,
-    error: String,
+    error: NotStarted,
     crashes: &mut Crashes,
 ) -> Result<(), String> {
+    let error = match error {
+        NotStarted::Failed(error) => error,
+        NotStarted::Busy => {
+            if crashes.busy_again() {
+                let text = "Not recording yet: another program has Hermium's last recording open. \
+                            Close it, and Hermium starts by itself";
+                warn(settings, text);
+            }
+            return Ok(());
+        }
+    };
     if !crashes.any() {
         return Err(error);
     }
@@ -908,6 +943,9 @@ const RETRIES: u32 = 3;
 
 /// How long to wait between tries after that.
 const LONG_WAIT: Duration = Duration::from_secs(30);
+
+/// How long to wait if another program is in the way.
+const BUSY_WAIT: Duration = Duration::from_secs(5);
 
 /// A recording that lasted this long was fine, so the next crash is the first one again.
 const FINE_AFTER: Duration = Duration::from_secs(60);
@@ -937,6 +975,8 @@ struct Crashes {
     wait_until: Option<Instant>,
     /// Whether no screen was connected at the last check.
     no_screen: bool,
+    /// Whether it couldn't start the last time because of another program, see `NotStarted::Busy`.
+    busy: bool,
 }
 
 impl Crashes {
@@ -967,9 +1007,17 @@ impl Crashes {
         }
     }
 
+    /// Another program is in the way. That isn't a crash, so Hermium never gives up. Returns whether
+    /// this is the first time in a row.
+    fn busy_again(&mut self) -> bool {
+        self.wait_until = Some(Instant::now() + BUSY_WAIT);
+        !std::mem::replace(&mut self.busy, true)
+    }
+
     /// The next crash is the first one again.
     fn start_over(&mut self) {
         self.count = 0;
+        self.busy = false;
         self.wait_until = None;
     }
 
@@ -1132,12 +1180,14 @@ fn start(
     target: &str,
     buffer: &Path,
     recorded: &Recorded,
-    crashes: &Crashes,
-) -> Result<Child, String> {
-    let (encoder, fitting) = replay::find_encoder(settings).map_err(|e| e.to_string())?;
+    crashes: &mut Crashes,
+) -> Result<Child, NotStarted> {
+    let (encoder, fitting) =
+        replay::find_encoder(settings).map_err(|e| NotStarted::Failed(e.to_string()))?;
     let before = lock(recorded).as_ref().map(|recording| recording.encoder);
     if crashes.wait_for_nvidia(before, encoder) {
-        return Err("the NVIDIA graphics card doesn't answer yet".to_string());
+        let text = "the NVIDIA graphics card doesn't answer yet";
+        return Err(NotStarted::Failed(text.to_string()));
     }
     // The size the clips really have, which can be smaller than the chosen quality on a wide screen.
     let size = replay::clip_size(&fitting, encoder, screens::size(fitting.monitor));
@@ -1147,7 +1197,7 @@ fn start(
         let mut recorded = lock(recorded);
         *recorded = None; // lets go of the old sound file, so it can be removed
         let (ffmpeg, start) =
-            replay::start(&fitting, encoder, buffer).map_err(|e| e.to_string())?;
+            replay::start(&fitting, encoder, buffer).map_err(|e| NotStarted::from_replay(&e))?;
         let sounds: Result<Vec<Sound>, _> = sources(settings)
             .into_iter()
             .map(|source| Sound::start(buffer, source, settings.longest_clip()))
@@ -1161,11 +1211,12 @@ fn start(
             } else {
                 String::new()
             },
-            sounds: sounds.map_err(|e| e.to_string())?,
+            sounds: sounds.map_err(|e| NotStarted::Failed(e.to_string()))?,
             start,
         });
         ffmpeg
     };
+    crashes.busy = false;
     log::say(&format!("Recording {target}."));
     let mut text = format!("Recording {target}");
     if let Some(note) = note {
@@ -1374,6 +1425,28 @@ mod tests {
         assert_eq!(crashes.next(AT_ONCE), Next::Soon);
         assert_eq!(crashes.next(AT_ONCE), Next::Soon);
         assert_eq!(crashes.next(AT_ONCE), Next::Later);
+    }
+
+    #[test]
+    fn a_busy_recording_is_tried_again_and_never_given_up() {
+        let io = |code: u32| ReplayError::Io {
+            path: PathBuf::from("buffer"),
+            source: std::io::Error::from_raw_os_error(code.cast_signed()),
+        };
+        let busy = NotStarted::from_replay(&io(ERROR_SHARING_VIOLATION));
+        assert_eq!(busy, NotStarted::Busy);
+        let not_allowed = NotStarted::from_replay(&io(5));
+        assert!(matches!(not_allowed, NotStarted::Failed(_)));
+
+        let mut crashes = Crashes::default();
+        assert!(crashes.busy_again()); // only the first time is worth a message
+        assert!(crashes.waiting());
+        for _ in 0..10 {
+            assert!(!crashes.busy_again());
+        }
+        assert!(!crashes.any()); // it isn't a crash
+        crashes.start_over();
+        assert!(crashes.busy_again());
     }
 
     #[test]
