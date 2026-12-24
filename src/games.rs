@@ -85,6 +85,26 @@ pub fn folder_name(game: &str) -> String {
 
 /// The names of all programs running right now, for example `["explorer.exe", "cs2.exe"]`.
 pub fn running_programs() -> std::io::Result<Vec<String>> {
+    Ok(running()?.into_iter().map(|(name, _)| name).collect())
+}
+
+/// The process numbers of the running programs called one of `programs`. Capital letters don't
+/// matter, just like in Windows.
+pub fn running_ids(programs: &[String]) -> std::io::Result<Vec<u32>> {
+    let wanted = |name: &str| {
+        programs
+            .iter()
+            .any(|program| program.eq_ignore_ascii_case(name))
+    };
+    Ok(running()?
+        .into_iter()
+        .filter(|(name, _)| wanted(name))
+        .map(|(_, id)| id)
+        .collect())
+}
+
+/// The name and process number of every program running right now.
+fn running() -> std::io::Result<Vec<(String, u32)>> {
     // SAFETY: asks Windows for a list of running programs. Both arguments are plain numbers.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snapshot == INVALID_HANDLE_VALUE {
@@ -95,7 +115,7 @@ pub fn running_programs() -> std::io::Result<Vec<String>> {
         dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).map_err(std::io::Error::other)?,
         ..Default::default()
     };
-    let mut names = Vec::new();
+    let mut programs = Vec::new();
     // SAFETY: `snapshot` is valid until we close it below, and `entry` is a valid place
     // for Windows to write to, with its size filled in as Windows requires.
     let mut more = unsafe { Process32FirstW(snapshot, &raw mut entry) };
@@ -103,13 +123,13 @@ pub fn running_programs() -> std::io::Result<Vec<String>> {
         // The name is in a fixed-size box; a zero marks where it ends.
         let name = &entry.szExeFile;
         let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
-        names.push(String::from_utf16_lossy(&name[..end]));
+        programs.push((String::from_utf16_lossy(&name[..end]), entry.th32ProcessID));
         // SAFETY: same as above.
         more = unsafe { Process32NextW(snapshot, &raw mut entry) };
     }
     // SAFETY: we opened `snapshot` above and don't use it after this.
     unsafe { CloseHandle(snapshot) };
-    Ok(names)
+    Ok(programs)
 }
 
 #[cfg(test)]

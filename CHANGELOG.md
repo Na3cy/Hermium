@@ -11,6 +11,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - Hermium's windows and popups have their own colors: ink blue, with wing green for the main button. They are always
   dark, also if Windows is in light mode. **Look** in the settings has three other looks to choose from.
+- If the game is on another screen than the one Hermium records, Hermium says so once, for example "VALORANT is
+  on screen 2, but Hermium records the main screen". It only warns: your settings and the recording stay as they are.
 - The settings window tells you if a hotkey is just a letter or a number, like `S`. You can't type that key in other
   programs while Hermium runs.
 
@@ -32,6 +34,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   renamed clip would have replaced that small version.
 - On a small screen, like many laptops, the **Save** button of the settings window is no longer behind the taskbar.
 - If Windows doesn't let Hermium write to the clips folder, the message says so. Before, it only gave a code.
+- Half-made clips that a crash or a power cut left in the clips folder are deleted when Hermium starts.
+  They weren't in **My clips...**, but took up room.
 
 ## [0.1.0-beta.4] - 2026-12-24
 
