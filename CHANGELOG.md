@@ -26,6 +26,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   replaces that small version.
 - While a long clip is being trimmed, **Open last clip** and **Shrink last clip for Discord** no longer take the
   unfinished one.
+- In **My clips...**, you can't give a clip the name of a deleted clip whose small version is still there. Shrinking the
+  renamed clip would have replaced that small version.
 
 ## [0.1.0-beta.4] - 2026-12-24
 
