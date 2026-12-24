@@ -357,6 +357,15 @@ impl StartTime {
         progress.made = made;
     }
 
+    /// How much video there is, and how much is missing until now. On a still screen the second one
+    /// grows, because no pictures come. `None` before the first picture.
+    pub fn made_and_missing(&self) -> Option<(Duration, Duration)> {
+        let progress = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let so_far = Moment::now().seconds_since(progress.start?);
+        let missing = Duration::try_from_secs_f64(so_far).ok()?;
+        Some((progress.made, missing.saturating_sub(progress.made)))
+    }
+
     /// Waits until there is video up to the moment `end`. On a still screen no more pictures come, so
     /// this stops when there is nothing new for `PICTURE_TIME`.
     ///

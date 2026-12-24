@@ -683,7 +683,7 @@ fn record(
     let mut started = Instant::now(); // when FFmpeg was last started
     let mut crashes = Crashes::default();
     let mut warned = false; // so a problem is reported once, not every 2 seconds
-    let mut screen = SizeWatch::default();
+    let mut picture = PictureWatch::default();
     let mut game_place = ScreenWatch::default();
     let mut playing = String::new(); // the game that is being recorded, or "your screen"
     let mut what = String::new(); // the same, with the name of the screen
@@ -707,7 +707,7 @@ fn record(
 
         match target(games.as_deref(), &playing) {
             Ok(Some(target)) if ffmpeg.is_none() && !restarting => {
-                screen = SizeWatch::started(screens::size_now(settings.monitor));
+                picture = PictureWatch::started(&settings);
                 playing = target.to_string();
                 what = with_screen(target, &settings);
                 started = Instant::now();
@@ -747,18 +747,11 @@ fn record(
             Ok(Some(_)) | Err(_) => {}
         }
 
-        // A game changed the screen's resolution or shape. The picture was worked out for the
-        // old size and would look stretched, so start again with the new one.
-        let new_size = if ffmpeg.is_some() {
-            screen.check(screens::size_now(settings.monitor))
-        } else {
-            None
-        };
-        if let Some((width, height)) = new_size {
+        if ffmpeg.is_some()
+            && let Some(why) = picture.why_start_again(&settings, recorded)
+        {
             stop(&mut ffmpeg, recorded);
-            log::say(&format!(
-                "The screen is {width} x {height} now, so the recording starts again with that size."
-            ));
+            log::say(&format!("{why}, so the recording starts again."));
             restarting = true;
         }
 
@@ -1032,6 +1025,37 @@ impl Crashes {
     }
 }
 
+/// Notices when the recorded picture would be wrong, so the recording has to start again.
+#[derive(Debug, Default)]
+struct PictureWatch {
+    size: SizeWatch,
+    still: StillWatch,
+}
+
+impl PictureWatch {
+    /// For a recording that starts now.
+    fn started(settings: &Settings) -> PictureWatch {
+        PictureWatch {
+            size: SizeWatch::started(screens::size_now(settings.monitor)),
+            still: StillWatch::default(),
+        }
+    }
+
+    /// The reason to start again, or `None` if all is well.
+    fn why_start_again(&mut self, settings: &Settings, recorded: &Recorded) -> Option<String> {
+        // A game changed the screen's resolution or shape. The picture was worked out for the old
+        // size and would look stretched.
+        if let Some((width, height)) = self.size.check(screens::size_now(settings.monitor)) {
+            return Some(format!("The screen is {width} x {height} now"));
+        }
+        let progress = lock(recorded)
+            .as_ref()
+            .and_then(|recording| recording.start.made_and_missing());
+        let filling = self.still.check(progress, settings.longest_clip());
+        filling.then(|| "Something moves again after a long still time".to_string())
+    }
+}
+
 /// How many checks in a row (2 seconds apart) a new screen size must stay before the recording
 /// starts again: about 10 seconds. Games change the size for a moment while they load, when
 /// they close and when you alt-tab, and starting again would empty the buffer each time.
@@ -1069,6 +1093,35 @@ impl SizeWatch {
         };
         self.new = Some((now, checks));
         (checks >= SIZE_CHECKS).then_some(now)
+    }
+}
+
+/// A shorter still time than this is no problem: FFmpeg needs less than 20 seconds for it, and saving
+/// a clip waits for that.
+const LONG_STILL: Duration = Duration::from_secs(120);
+
+/// Notices when something moves again after a long still time, or after the PC slept.
+///
+/// Windows sends no pictures while nothing moves. At the next one, FFmpeg first makes copies of the
+/// last picture for all that time, and clips have no new pictures until it is done. After an hour
+/// that takes many minutes, so it is better to start the recording again.
+#[derive(Debug, Default)]
+struct StillWatch {
+    /// How much video there was at the last check.
+    made: Duration,
+}
+
+impl StillWatch {
+    /// Whether FFmpeg is filling up a long still time right now. `now` is how much video there is, and
+    /// how much is missing. `longest_clip` is in seconds.
+    ///
+    /// If the still time was shorter than the longest clip, something from before it could still be
+    /// saved, so then the recording goes on.
+    fn check(&mut self, now: Option<(Duration, Duration)>, longest_clip: u32) -> bool {
+        let (made, missing) = now.unwrap_or_default();
+        let more = made > self.made;
+        self.made = made;
+        more && missing > LONG_STILL.max(Duration::from_secs(longest_clip.into()))
     }
 }
 
@@ -1542,6 +1595,27 @@ mod tests {
     fn checks(sizes: &[Option<(u32, u32)>]) -> Vec<Option<(u32, u32)>> {
         let mut screen = SizeWatch::started(FULL_HD);
         sizes.iter().map(|&size| screen.check(size)).collect()
+    }
+
+    #[test]
+    fn a_long_still_time_starts_again_when_something_moves() {
+        let seconds =
+            |made, missing| Some((Duration::from_secs(made), Duration::from_secs(missing)));
+        let mut still = StillWatch::default();
+        assert!(!still.check(None, 30)); // no picture yet
+        assert!(!still.check(seconds(10, 0), 30));
+        assert!(!still.check(seconds(10, 3600), 30)); // nothing moves yet
+        assert!(still.check(seconds(900, 2712), 30)); // FFmpeg is filling up the hour
+
+        // Short enough to wait for.
+        let mut still = StillWatch::default();
+        assert!(!still.check(seconds(10, 100), 30));
+        assert!(!still.check(seconds(30, 82), 30));
+
+        // Something from before the still time is still part of a 10-minute clip.
+        let mut still = StillWatch::default();
+        assert!(!still.check(seconds(10, 400), 600));
+        assert!(!still.check(seconds(200, 212), 600));
     }
 
     #[test]
