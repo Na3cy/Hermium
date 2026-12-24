@@ -8,15 +8,18 @@
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
+use std::cmp::Ordering;
 use std::ptr::{null, null_mut};
-use windows_sys::Win32::Foundation::{LPARAM, POINT, RECT};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors,
-    GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
+    MonitorFromPoint, MonitorFromWindow,
 };
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic};
 use windows_sys::core::BOOL;
 
 /// The size to use if Windows can't say how big a screen is.
@@ -45,6 +48,35 @@ fn display_flags(number: u32) -> Option<u32> {
     // SAFETY: `device` is a valid place for Windows to write to, and it knows its size.
     let found = unsafe { EnumDisplayDevicesW(null(), number, &raw mut device, 0) } != 0;
     found.then_some(device.StateFlags)
+}
+
+/// Hermium's number for the screen that most of the biggest of `windows` is on, or `None` if
+/// Windows doesn't say. Minimized windows don't count, because Windows moves them out of sight.
+pub fn of_biggest(windows: &[HWND]) -> Option<u32> {
+    let (biggest, _) = windows
+        .iter()
+        .filter_map(|&window| area(window).map(|area| (window, area)))
+        .max_by_key(|&(_, area)| area)?;
+    // SAFETY: only asks which screen a window that Windows gave us is on.
+    let monitor = unsafe { MonitorFromWindow(biggest, MONITOR_DEFAULTTONULL) };
+    number_of(monitor)
+}
+
+/// Hermium's number for `monitor`, or `None` if it isn't one of the connected screens.
+pub fn number_of(monitor: HMONITOR) -> Option<u32> {
+    let (all, main) = screens();
+    let index = all.iter().position(|&screen| screen == monitor)?;
+    u32::try_from(hermium_number(index, main)).ok()
+}
+
+/// How much of the screen `window` covers, or `None` if it is minimized or Windows doesn't say.
+fn area(window: HWND) -> Option<i64> {
+    let mut place = RECT::default();
+    // SAFETY: only passes on a window that Windows gave us, and `place` is a valid place for
+    // Windows to write to.
+    let found = unsafe { IsIconic(window) == 0 && GetWindowRect(window, &raw mut place) != 0 };
+    let area = i64::from(place.right - place.left) * i64::from(place.bottom - place.top);
+    (found && area > 0).then_some(area)
 }
 
 /// FFmpeg's number for Hermium's screen `number`. The main screen if there is no such screen.
@@ -139,6 +171,16 @@ fn windows_index(number: u32, count: usize, main: usize) -> usize {
         .unwrap_or(main)
 }
 
+/// Hermium's number for the screen at `index` in Windows' list of screens, when the main screen is
+/// at `main`. The opposite of [`windows_index`].
+fn hermium_number(index: usize, main: usize) -> usize {
+    match index.cmp(&main) {
+        Ordering::Equal => 0,
+        Ordering::Less => index + 1,
+        Ordering::Greater => index,
+    }
+}
+
 /// All screens in Windows' order, and where the main one is in that list.
 fn screens() -> (Vec<HMONITOR>, usize) {
     let mut all: Vec<HMONITOR> = Vec::new();
@@ -179,6 +221,20 @@ mod tests {
         // When Windows lists the main screen first, nothing changes.
         assert_eq!(windows_index(0, 2, 0), 0);
         assert_eq!(windows_index(1, 2, 0), 1);
+    }
+
+    #[test]
+    fn screen_numbers_go_both_ways() {
+        for (count, main) in [(1, 0), (2, 0), (2, 1), (3, 1), (3, 2)] {
+            for index in 0..count {
+                let number = u32::try_from(hermium_number(index, main)).unwrap();
+                assert_eq!(
+                    windows_index(number, count, main),
+                    index,
+                    "{count} screens, {main}"
+                );
+            }
+        }
     }
 
     #[test]

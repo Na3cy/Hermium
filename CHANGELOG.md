@@ -11,6 +11,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - Hermium's windows and popups have their own colors: ink blue, with wing green for the main button. They are always
   dark, also if Windows is in light mode. **Look** in the settings has three other looks to choose from.
+- If the game is on another screen than the one Hermium records, Hermium says so once, for example "VALORANT is
+  on screen 2, but Hermium records the main screen". It only warns: your settings and the recording stay as they are.
 - The settings window tells you if a hotkey is just a letter or a number, like `S`. You can't type that key in other
   programs while Hermium runs.
 

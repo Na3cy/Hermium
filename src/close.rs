@@ -1,4 +1,5 @@
-//! Closes Hermium's own windows when you quit, and brings them back to the front.
+//! Closes Hermium's own windows when you quit, and brings them back to the front. It also finds the
+//! windows of a game, so Hermium can tell which screen it is on.
 //!
 //! Every window is its own program (see `window.rs`), so it would stay open without this, and an
 //! uninstaller could not delete `hermium.exe`.
@@ -21,7 +22,7 @@ pub fn ask(program: &mut Child) {
     if !matches!(program.try_wait(), Ok(None)) {
         return; // already closed
     }
-    for window in windows_of(program) {
+    for window in windows_of(program.id()) {
         // SAFETY: this only passes on the window that Windows gave us and plain numbers.
         unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
     }
@@ -30,7 +31,7 @@ pub fn ask(program: &mut Child) {
 /// Puts the window of `program` in front of the others, also if it was minimized. Returns `false`
 /// if it has none, for example because you closed it while it still shrinks a clip.
 pub fn bring_to_front(program: &Child) -> bool {
-    let windows = windows_of(program);
+    let windows = windows_of(program.id());
     for &window in &windows {
         // SAFETY: these only pass on the window that Windows gave us and a plain number.
         unsafe {
@@ -49,10 +50,11 @@ struct Search {
     found: Vec<HWND>,
 }
 
-/// The windows of `program` that you can see. Minimized ones count too.
-fn windows_of(program: &Child) -> Vec<HWND> {
+/// The windows of the program with process number `program` that you can see. Minimized ones
+/// count too.
+pub fn windows_of(program: u32) -> Vec<HWND> {
     let mut search = Search {
-        program: program.id(),
+        program,
         found: Vec::new(),
     };
     // SAFETY: `add_window` has the shape Windows expects. Windows only calls it before
