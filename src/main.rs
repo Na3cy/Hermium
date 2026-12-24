@@ -675,7 +675,7 @@ fn record(
         log::say("Waiting for a game to start...");
     }
     loop {
-        let mut restarting = crashes.waiting();
+        let mut restarting = crashes.must_wait(ffmpeg.is_some() || screens::connected());
         // FFmpeg should only stop when we stop it. If it stops by itself, try again at the next
         // check. Until then, what was recorded can still be saved.
         if let Some(child) = &mut ffmpeg
@@ -911,9 +911,21 @@ struct Crashes {
     worked: bool,
     /// When to try again, if that isn't at the next check.
     wait_until: Option<Instant>,
+    /// Whether no screen was connected at the last check.
+    no_screen: bool,
 }
 
 impl Crashes {
+    /// Whether to wait before starting the recording: it is too early to try again, or there is no
+    /// `screen` to record. Trying without one would only count as more crashes.
+    fn must_wait(&mut self, screen: bool) -> bool {
+        if !screen && !self.no_screen {
+            log::say("No screen is on. Hermium records again when one is back.");
+        }
+        self.no_screen = !screen;
+        self.no_screen || self.waiting()
+    }
+
     /// The recording stopped by itself after `lasted`. Returns what to do now.
     fn next(&mut self, lasted: Duration) -> Next {
         if lasted >= FINE_AFTER {
@@ -1172,6 +1184,16 @@ mod tests {
         assert!(!crashes.waiting());
         assert_eq!(crashes.next(AT_ONCE), Next::Soon);
         assert!(crashes.worked);
+    }
+
+    #[test]
+    fn without_a_screen_it_waits_and_counts_no_crashes() {
+        let mut crashes = Crashes::default();
+        for _ in 0..10 {
+            assert!(crashes.must_wait(false));
+        }
+        assert!(!crashes.must_wait(true)); // the screen is back
+        assert!(!crashes.any());
     }
 
     #[test]

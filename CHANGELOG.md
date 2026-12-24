@@ -7,6 +7,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- If no screen is on, for example because Hermium starts with Windows before you switch it on, Hermium waits for it.
+  Before, it gave up after a few seconds. Recording also starts sooner after your screen comes back.
+
 ## [0.1.0-beta.4] - 2026-12-24
 
 The fourth test version. It starts on a clean Windows, which beta 3 didn't. Also new: a clip hotkey you can tap or
