@@ -825,7 +825,7 @@ fn say_cant_see_programs(settings: &Settings, error: &std::io::Error) {
 fn recorded_differently(old: &Settings, new: &Settings) -> bool {
     let video = |settings: &Settings| {
         let screen = screens::size(settings.monitor);
-        replay::buffer_args(settings, Encoder::Nvidia, screen)
+        replay::buffer_args(settings, Encoder::Nvidia, screen, settings.video().fps)
     };
     video(old) != video(new) || sources(old) != sources(new)
 }
