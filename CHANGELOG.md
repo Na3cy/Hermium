@@ -31,6 +31,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - If the disk is full, taking a screenshot and **Shrink for Discord** say so too. A failed screenshot no longer
   leaves a broken picture behind.
 - Screenshots work if the name of your clips folder has `%d` in it, like `50%done`.
+- In a clip saved a few seconds after the recording started, the sound is no longer a bit early.
 - If you trim a clip, shrink it and keep only the small version, trimming and shrinking the same clip again no longer
   replaces that small version.
 - If another program had one of your hotkeys when Hermium started, close that program and press **Save** in the
@@ -49,7 +50,6 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - If another program has `settings.json` open just when it changes, Hermium uses the new settings as soon as it can
   read them. Before, it skipped them.
 - If another program has the old log open, Hermium keeps writing in its log.
-- In a clip saved a few seconds after the recording started, the sound is no longer a bit early.
 - Half-made clips that a crash or a power cut left in the clips folder are deleted when Hermium starts.
   They weren't in **My clips...**, but took up room.
 
