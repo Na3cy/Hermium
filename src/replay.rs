@@ -1323,6 +1323,12 @@ mod tests {
     }
 
     #[test]
+    fn the_sound_of_a_clip_is_still_there_after_the_longest_wait() {
+        let longer = LONGER_CLIP + SEGMENT_SECONDS;
+        assert!(u64::from(sound::SPARE_SECONDS - longer) > CATCH_UP_TIME.as_secs());
+    }
+
+    #[test]
     fn a_clip_waits_for_its_last_pictures() {
         let (first, start) = (Moment::now(), StartTime::default());
         let waited = |end: f64| {
