@@ -32,6 +32,9 @@ pub struct Settings {
     /// The shortcut that saves a screenshot (a PNG picture), for example "Alt+F7".
     /// Leave it empty ("") to turn screenshots off.
     pub screenshot_hotkey: String,
+    /// The shortcut that records the game in front right away, if another one is recorded. Leave it
+    /// empty ("") to turn it off. Hermium also does it by itself after about 20 seconds.
+    pub switch_hotkey: String,
     /// More clip hotkeys, each with its own length, for example a short one for quick moments.
     pub extra_hotkeys: Vec<ExtraHotkey>,
     /// Record only while a game from the list is running. Turn it off to record all the time.
@@ -279,6 +282,7 @@ impl Default for Settings {
             hotkey: "Alt+F8".to_string(),
             hold_seconds: 0,
             screenshot_hotkey: "Alt+F7".to_string(),
+            switch_hotkey: String::new(),
             extra_hotkeys: Vec::new(),
             game_detection: true,
             extra_games: Vec::new(),
@@ -455,8 +459,10 @@ impl Settings {
         ClipName::parse(&self.clip_name)?;
         // Every key may do only one thing.
         let mut keys = vec![Hotkey::parse(&self.hotkey)?];
-        if !self.screenshot_hotkey.is_empty() {
-            keys.push(Hotkey::parse(&self.screenshot_hotkey)?);
+        for key in [&self.screenshot_hotkey, &self.switch_hotkey] {
+            if !key.is_empty() {
+                keys.push(Hotkey::parse(key)?);
+            }
         }
         for extra in &self.extra_hotkeys {
             if !(1..=3600).contains(&extra.seconds) {
@@ -590,6 +596,8 @@ mod tests {
         assert_eq!(Settings::default().screenshot_hotkey, "Alt+F7");
         let off = Settings::from_json(r#"{ "screenshot_hotkey": "" }"#).unwrap();
         assert_eq!(off.screenshot_hotkey, "");
+        let same = Settings::from_json(r#"{ "switch_hotkey": "F9", "screenshot_hotkey": "f9" }"#);
+        assert!(matches!(same, Err(SettingsError::SameHotkey)));
         let same = Settings::from_json(r#"{ "hotkey": "F9", "screenshot_hotkey": "f9" }"#);
         assert!(matches!(same, Err(SettingsError::SameHotkey)));
     }

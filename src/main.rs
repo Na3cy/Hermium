@@ -52,6 +52,7 @@ use sound::{Moment, Sound, Source};
 use status::Status;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, ExitStatus};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -103,6 +104,8 @@ const SHRINK_CLIP: i32 = 7;
 const TRIM_CLIP: i32 = 8;
 const SHOW_CLIPS: i32 = 9;
 const OPEN_LAST_CLIP: i32 = 10;
+/// Only a hotkey, not in the menu.
+const SWITCH_GAME: i32 = 11;
 /// Not in the menu: settings.json changed.
 const RELOAD: i32 = 6;
 
@@ -161,6 +164,8 @@ fn run() -> Result<(), String> {
     let buffer = replay::buffer_folder();
     let recorded = Arc::new(Mutex::new(None));
     let (updates, new_settings) = std::sync::mpsc::channel();
+    let front = FrontWatch::default();
+    let switch = front.asked.clone();
     std::thread::spawn({
         let (settings, buffer, recorded) = (settings.clone(), buffer.clone(), recorded.clone());
         move || {
@@ -171,6 +176,7 @@ fn run() -> Result<(), String> {
                 &new_settings,
                 &buffer,
                 &recorded,
+                front,
             );
             log::problem(&error);
             tray::show_status(&Status::Stopped.text(settings.clip_seconds));
@@ -186,6 +192,7 @@ fn run() -> Result<(), String> {
         buffer,
         recorded,
         updates,
+        switch,
         clips_window: None,
         settings_window,
         trim_window: None,
@@ -211,6 +218,7 @@ fn run() -> Result<(), String> {
     let folder = app.settings.output_folder.clone();
     std::thread::spawn(move || clips::remove_leftovers(&folder));
     app.claim_screenshot_key();
+    app.claim_switch_key();
     app.claim_extra_keys();
     log::say(&format!(
         "(A clip can only hold what was recorded since the recording started, so the full {} seconds are ready after {} seconds.)",
@@ -250,6 +258,8 @@ struct App {
     recorded: Arc<Recorded>,
     /// Sends new settings to the recording thread.
     updates: Sender<Settings>,
+    /// Asks the recording thread to record the game in front.
+    switch: Arc<AtomicBool>,
     /// The window with all clips, while it is open.
     clips_window: Option<Child>,
     /// The settings window, while it is open.
@@ -287,6 +297,7 @@ impl App {
                 std::process::exit(0);
             }
             TAKE_SCREENSHOT => self.report(self.take_screenshot()),
+            SWITCH_GAME => self.switch.store(true, Ordering::Relaxed),
             _ => {
                 // An extra hotkey saves its own length, the normal one the usual length or the
                 // one for holding it.
@@ -480,6 +491,7 @@ impl App {
         self.release_extra_keys();
         hotkey::release(SAVE_CLIP);
         hotkey::release(TAKE_SCREENSHOT);
+        hotkey::release(SWITCH_GAME);
         let mut clip_key = claim(SAVE_CLIP, &new.hotkey);
         if let Err(error) = &clip_key
             && new.hotkey != self.settings.hotkey
@@ -494,6 +506,7 @@ impl App {
         }
         self.settings = new;
         self.claim_screenshot_key();
+        self.claim_switch_key();
         self.claim_extra_keys();
         // This only fails if the recording thread is gone, and then Hermium stops anyway.
         let _ = self.updates.send(self.settings.clone());
@@ -510,6 +523,18 @@ impl App {
         match claim(TAKE_SCREENSHOT, key) {
             Ok(()) => log::say(&format!("Press {key} to save a screenshot.")),
             Err(error) => self.warn(&format!("Screenshots are off: {error}")),
+        }
+    }
+
+    /// The key for switching games is a bonus too.
+    fn claim_switch_key(&self) {
+        let key = &self.settings.switch_hotkey;
+        if key.is_empty() {
+            return; // it is turned off
+        }
+        match claim(SWITCH_GAME, key) {
+            Ok(()) => log::say(&format!("Press {key} to record the game in front.")),
+            Err(error) => self.warn(&format!("{key} doesn't work: {error}")),
         }
     }
 
@@ -682,6 +707,7 @@ fn record(
     new_settings: &Receiver<Settings>,
     buffer: &Path,
     recorded: &Recorded,
+    mut front: FrontWatch,
 ) -> String {
     let mut games = match game_list(&yours) {
         Ok(games) => games,
@@ -694,7 +720,6 @@ fn record(
     let mut warned = false; // so a problem is reported once, not every 2 seconds
     let mut picture = PictureWatch::default();
     let mut game_place = ScreenWatch::default();
-    let mut front = FrontWatch::default();
     let mut playing = String::new(); // the game that is being recorded, or "your screen"
     let mut what = String::new(); // the same, with the name of the screen
     if games.is_some() {
@@ -715,7 +740,7 @@ fn record(
             restarting = true;
         }
 
-        match target(games.as_deref(), &playing, &mut front) {
+        match target(games.as_deref(), &playing, &mut front, &settings) {
             Ok(Some(target)) if ffmpeg.is_none() && !restarting => {
                 picture = PictureWatch::started(&settings);
                 playing = target.to_string();
@@ -1241,19 +1266,21 @@ struct FrontWatch {
     /// The other game, and at how many checks in a row it was in front.
     game: String,
     checks: u32,
+    /// Whether you pressed the key for switching. Then it doesn't wait.
+    asked: Arc<AtomicBool>,
 }
 
 impl FrontWatch {
     /// `front` is the game in front now, if any. Returns it once it is another one than `playing` for
-    /// `FRONT_CHECKS` checks in a row.
-    fn check<'a>(&mut self, front: Option<&'a str>, playing: &str) -> Option<&'a str> {
+    /// `FRONT_CHECKS` checks in a row, or right away if you `asked`.
+    fn check<'a>(&mut self, front: Option<&'a str>, playing: &str, asked: bool) -> Option<&'a str> {
         let game = front.unwrap_or(playing);
         if self.game != game {
             self.game = game.to_string();
             self.checks = 0;
         }
         self.checks += 1;
-        front.filter(|&game| game != playing && self.checks >= FRONT_CHECKS)
+        front.filter(|&game| game != playing && (asked || self.checks >= FRONT_CHECKS))
     }
 }
 
@@ -1377,14 +1404,20 @@ fn target<'a>(
     games: Option<&'a [Game]>,
     playing: &str,
     front: &mut FrontWatch,
+    settings: &Settings,
 ) -> std::io::Result<Option<&'a str>> {
+    let asked = front.asked.swap(false, Ordering::Relaxed);
     let Some(games) = games else {
         return Ok(Some("your screen"));
     };
     let running = games::running_programs()?;
     let name = |game: &'a Game| game.name.as_str();
     let in_front = games::in_front(games, &running, playing).map(name);
-    let other = front.check(in_front, playing);
+    let other = front.check(in_front, playing, asked);
+    if asked && other.is_none() {
+        log::say("Not switched: no other game is in front.");
+        popup(settings, "No other game is in front", Ding::Never);
+    }
     Ok(other.or_else(|| games::find_running(games, &running, playing).map(name)))
 }
 
@@ -1543,7 +1576,7 @@ mod tests {
     fn it_switches_to_a_game_that_stays_in_front() {
         let mut front = FrontWatch::default();
         let mut checks = |game, times: u32| {
-            let all: Vec<_> = (0..times).map(|_| front.check(game, "A")).collect();
+            let all: Vec<_> = (0..times).map(|_| front.check(game, "A", false)).collect();
             all.into_iter().flatten().collect::<Vec<&str>>()
         };
         let none: [&str; 0] = [];
@@ -1554,6 +1587,14 @@ mod tests {
         assert_eq!(checks(Some("B"), FRONT_CHECKS - 1), none);
         assert_eq!(checks(Some("C"), FRONT_CHECKS - 1), none); // every game counts by itself
         assert_eq!(checks(Some("C"), 1), ["C"]);
+    }
+
+    #[test]
+    fn the_key_switches_right_away() {
+        let mut front = FrontWatch::default();
+        assert_eq!(front.check(Some("B"), "A", true), Some("B"));
+        assert_eq!(front.check(Some("A"), "A", true), None);
+        assert_eq!(front.check(None, "A", true), None);
     }
 
     #[test]

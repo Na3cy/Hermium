@@ -141,6 +141,7 @@ can't be saved. Changing only the microphone volume doesn't do that.
 | `hotkey`        | `Alt+F8`           | Shortcut that saves a clip, like `Ctrl+Shift+S` or `F9` |
 | `hold_seconds`  | `0`                | Holding the clip hotkey for half a second saves this many seconds instead, for example `120` (up to 3600). Tapping it still saves `clip_seconds`. `0` turns this off. Like a long extra hotkey, it takes disk space, not RAM. Also in the settings window |
 | `screenshot_hotkey` | `Alt+F7`       | Shortcut that saves a PNG screenshot; `""` turns it off |
+| `switch_hotkey` | `""`               | Shortcut that records the game in front right away, if another game is recorded. Without it, Hermium waits until a game has been in front for 20 seconds. `""` turns it off |
 | `extra_hotkeys` | `[]`               | More clip hotkeys, each with its own length, for example `[{ "hotkey": "Alt+F6", "seconds": 15 }]`. Hermium keeps enough recording for the longest one. That takes disk space, not RAM: an hour (`3600`) at Standard quality is about 6 GB, or 7 GB with a microphone. Avoid keys other apps already use, like Alt+F9 and Alt+F10 (NVIDIA's overlay). Also in the settings window |
 | `game_detection` | `true`            | Record only while a listed game is running; `false` records all the time. If two of them are open, Hermium switches to the one that has been in front for 20 seconds |
 | `extra_games`   | `[]`               | Your own games, by program name, like `["MyGame.exe"]` (see Task Manager, Details tab) |
