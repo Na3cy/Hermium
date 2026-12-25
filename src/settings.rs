@@ -7,6 +7,7 @@
 //! If the file does not exist yet, Hermium creates it with the defaults below.
 
 use crate::clip_name::{self, ClipName, ClipNameError};
+use crate::games;
 use crate::hotkey::{Hotkey, HotkeyError};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -31,6 +32,9 @@ pub struct Settings {
     /// The shortcut that saves a screenshot (a PNG picture), for example "Alt+F7".
     /// Leave it empty ("") to turn screenshots off.
     pub screenshot_hotkey: String,
+    /// The shortcut that records the game in front right away, if another one is recorded. Leave it
+    /// empty ("") to turn it off. Hermium also does it by itself after about 20 seconds.
+    pub switch_hotkey: String,
     /// More clip hotkeys, each with its own length, for example a short one for quick moments.
     pub extra_hotkeys: Vec<ExtraHotkey>,
     /// Record only while a game from the list is running. Turn it off to record all the time.
@@ -38,6 +42,8 @@ pub struct Settings {
     /// Your own games to add to the list, by program name, for example `["MyGame.exe"]`.
     /// You can find the name in Task Manager, on the Details tab.
     pub extra_games: Vec<String>,
+    /// Games that get their own clip length or quality.
+    pub per_game: Vec<GameSettings>,
     /// "low", "standard", "high" or "custom". Custom uses `resolution`, `fps` and
     /// `bitrate_mbps` below; the other presets ignore those three.
     pub quality_preset: QualityPreset,
@@ -158,6 +164,26 @@ pub struct ExtraHotkey {
     pub seconds: u32,
 }
 
+/// What is different while one game is recorded. What is left out stays as in the other settings.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct GameSettings {
+    /// The game, by the name Hermium shows for it, for example "VALORANT" or "MyGame.exe".
+    pub game: String,
+    /// How many seconds a saved clip contains.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clip_seconds: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quality_preset: Option<QualityPreset>,
+}
+
+impl GameSettings {
+    /// Whether this is about `game`. Its folder name counts too, so `MyGame` is the same as
+    /// `MyGame.exe`. Capital letters don't matter.
+    pub fn is_for(&self, game: &str) -> bool {
+        games::folder_name(&self.game).eq_ignore_ascii_case(&games::folder_name(game))
+    }
+}
+
 /// How many pixels high a recording is. The width comes from `AspectRatio`.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Resolution {
@@ -256,9 +282,11 @@ impl Default for Settings {
             hotkey: "Alt+F8".to_string(),
             hold_seconds: 0,
             screenshot_hotkey: "Alt+F7".to_string(),
+            switch_hotkey: String::new(),
             extra_hotkeys: Vec::new(),
             game_detection: true,
             extra_games: Vec::new(),
+            per_game: Vec::new(),
             quality_preset: QualityPreset::default(),
             resolution: Resolution::default(),
             aspect_ratio: AspectRatio::default(),
@@ -304,6 +332,9 @@ pub enum SettingsError {
     /// Two hotkeys are the same key.
     #[error("every hotkey must be a different key")]
     SameHotkey,
+    /// A game has no name, or is there twice.
+    #[error("every entry in per_game needs a different game")]
+    SameGame,
     /// A number is outside the allowed range.
     #[error("{name} must be between {min} and {max}")]
     OutOfRange {
@@ -391,6 +422,18 @@ impl Settings {
         ClipName::parse(&self.clip_name).unwrap_or_default()
     }
 
+    /// These settings with what is different for `game`, which can also be the name of its folder.
+    pub fn for_game(&self, game: &str) -> Settings {
+        let mut settings = self.clone();
+        let own = self.per_game.iter().find(|own| own.is_for(game));
+        // It is empty if no game was looked for.
+        if let Some(own) = own.filter(|_| !game.is_empty()) {
+            settings.clip_seconds = own.clip_seconds.unwrap_or(self.clip_seconds);
+            settings.quality_preset = own.quality_preset.unwrap_or(self.quality_preset);
+        }
+        settings
+    }
+
     /// The longest clip any hotkey saves, so the recording keeps at least that much.
     pub fn longest_clip(&self) -> u32 {
         let extras = self.extra_hotkeys.iter().map(|extra| extra.seconds);
@@ -416,8 +459,10 @@ impl Settings {
         ClipName::parse(&self.clip_name)?;
         // Every key may do only one thing.
         let mut keys = vec![Hotkey::parse(&self.hotkey)?];
-        if !self.screenshot_hotkey.is_empty() {
-            keys.push(Hotkey::parse(&self.screenshot_hotkey)?);
+        for key in [&self.screenshot_hotkey, &self.switch_hotkey] {
+            if !key.is_empty() {
+                keys.push(Hotkey::parse(key)?);
+            }
         }
         for extra in &self.extra_hotkeys {
             if !(1..=3600).contains(&extra.seconds) {
@@ -434,9 +479,27 @@ impl Settings {
                 return Err(SettingsError::SameHotkey);
             }
         }
+        self.check_games()?;
         // Otherwise clips would end up next to `hermium.exe` or in a folder of Windows.
         if !self.output_folder.is_absolute() {
             return Err(SettingsError::RelativeFolder);
+        }
+        Ok(())
+    }
+
+    fn check_games(&self) -> Result<(), SettingsError> {
+        for (at, own) in self.per_game.iter().enumerate() {
+            let before = &self.per_game[..at];
+            if own.game.trim().is_empty() || before.iter().any(|other| other.is_for(&own.game)) {
+                return Err(SettingsError::SameGame);
+            }
+            if own.clip_seconds.is_some_and(|s| !(1..=3600).contains(&s)) {
+                return Err(SettingsError::OutOfRange {
+                    name: "per_game clip_seconds",
+                    min: 1,
+                    max: 3600,
+                });
+            }
         }
         Ok(())
     }
@@ -456,6 +519,42 @@ mod tests {
     #[test]
     fn defaults_are_valid() {
         assert!(Settings::default().check().is_ok());
+    }
+
+    #[test]
+    fn a_game_can_have_its_own_length_and_quality() {
+        let settings = Settings::from_json(
+            r#"{ "clip_seconds": 20, "per_game": [
+                { "game": "valorant", "clip_seconds": 60, "quality_preset": "high" },
+                { "game": "MyGame.exe", "clip_seconds": 15 }
+            ] }"#,
+        )
+        .unwrap();
+        let of = |game| {
+            let settings = settings.for_game(game);
+            (settings.clip_seconds, settings.quality_preset)
+        };
+        assert_eq!(of("VALORANT"), (60, QualityPreset::High));
+        assert_eq!(of("MyGame.exe"), (15, QualityPreset::Standard));
+        assert_eq!(of("MyGame"), (15, QualityPreset::Standard)); // the name of its folder
+        assert_eq!(of("Minecraft"), (20, QualityPreset::Standard));
+        assert_eq!(of(""), (20, QualityPreset::Standard)); // no game
+    }
+
+    #[test]
+    fn per_game_that_make_no_sense_are_rejected() {
+        let error = |text: &str| {
+            let text = format!(r#"{{ "per_game": [{text}] }}"#);
+            Settings::from_json(&text).unwrap_err()
+        };
+        let twice = r#"{ "game": "MyGame" }, { "game": "mygame.exe" }"#;
+        assert!(matches!(error(twice), SettingsError::SameGame));
+        assert!(matches!(
+            error(r#"{ "game": " " }"#),
+            SettingsError::SameGame
+        ));
+        let too_short = r#"{ "game": "VALORANT", "clip_seconds": 0 }"#;
+        assert!(matches!(error(too_short), SettingsError::OutOfRange { .. }));
     }
 
     #[test]
@@ -497,6 +596,8 @@ mod tests {
         assert_eq!(Settings::default().screenshot_hotkey, "Alt+F7");
         let off = Settings::from_json(r#"{ "screenshot_hotkey": "" }"#).unwrap();
         assert_eq!(off.screenshot_hotkey, "");
+        let same = Settings::from_json(r#"{ "switch_hotkey": "F9", "screenshot_hotkey": "f9" }"#);
+        assert!(matches!(same, Err(SettingsError::SameHotkey)));
         let same = Settings::from_json(r#"{ "hotkey": "F9", "screenshot_hotkey": "f9" }"#);
         assert!(matches!(same, Err(SettingsError::SameHotkey)));
     }

@@ -17,6 +17,7 @@ use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 /// The list of known games, built into hermium.exe.
 const KNOWN_GAMES: &str = include_str!("../games.json");
@@ -28,6 +29,16 @@ pub struct Game {
     pub name: String,
     /// The program names it can run as, for example "cs2.exe".
     pub programs: Vec<String>,
+}
+
+impl Game {
+    /// Whether it is one of the `running` programs. Capital letters don't matter, just like in
+    /// Windows.
+    fn runs(&self, running: &[String]) -> bool {
+        self.programs
+            .iter()
+            .any(|program| running.iter().any(|r| r.eq_ignore_ascii_case(program)))
+    }
 }
 
 /// The known games plus the person's own (`extra_games` in settings.json).
@@ -59,15 +70,26 @@ fn program_name(text: &str) -> Option<String> {
 
 /// The game called `playing` if it is still among the running programs, so a second game doesn't
 /// interrupt it. Otherwise the first game in `games` that is running, if any.
-/// Capital letters don't matter, just like in Windows.
 pub fn find_running<'a>(games: &'a [Game], running: &[String], playing: &str) -> Option<&'a Game> {
-    let runs = |game: &&Game| {
-        game.programs
-            .iter()
-            .any(|program| running.iter().any(|r| r.eq_ignore_ascii_case(program)))
-    };
+    let runs = |game: &&Game| game.runs(running);
     let still_playing = games.iter().filter(|game| game.name == playing).find(runs);
     still_playing.or_else(|| games.iter().find(runs))
+}
+
+/// The game whose window is in front, if another game than `playing` is running too. With only one
+/// game there is nothing to choose, so then this doesn't ask Windows.
+pub fn in_front<'a>(games: &'a [Game], running: &[String], playing: &str) -> Option<&'a Game> {
+    let another = |game: &Game| game.name != playing && game.runs(running);
+    if !games.iter().any(another) {
+        return None;
+    }
+    let mut id = 0;
+    // SAFETY: asks Windows for the window in front and the number of its program. `id` is a valid
+    // place for the answer. Without a window, it stays 0.
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &raw mut id) };
+    let (program, _) = self::running().ok()?.into_iter().find(|(_, i)| *i == id)?;
+    let program = [program];
+    games.iter().find(|game| game.runs(&program))
 }
 
 /// The name of the folder for the clips of a game. Windows doesn't allow every letter in it, so
