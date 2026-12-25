@@ -11,6 +11,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - Choose what new clips are called with the `clip_name` setting, for example `{date} {time} in {game}`. For now, you
   can only change it in `settings.json`.
+- If two games are open, Hermium switches to the one that has been in front for 20 seconds. Before, it kept recording
+  the first one until you closed it.
 
 ## [0.1.0-beta.5] - 2026-12-25
 

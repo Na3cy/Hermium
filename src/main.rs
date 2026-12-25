@@ -692,6 +692,7 @@ fn record(
     let mut warned = false; // so a problem is reported once, not every 2 seconds
     let mut picture = PictureWatch::default();
     let mut game_place = ScreenWatch::default();
+    let mut front = FrontWatch::default();
     let mut playing = String::new(); // the game that is being recorded, or "your screen"
     let mut what = String::new(); // the same, with the name of the screen
     if games.is_some() {
@@ -712,7 +713,7 @@ fn record(
             restarting = true;
         }
 
-        match target(games.as_deref(), &playing) {
+        match target(games.as_deref(), &playing, &mut front) {
             Ok(Some(target)) if ffmpeg.is_none() && !restarting => {
                 picture = PictureWatch::started(&settings);
                 playing = target.to_string();
@@ -739,13 +740,12 @@ fn record(
                     game_place = ScreenWatch::default(); // the next time it may be elsewhere
                 }
             }
-            // The game closed while another one was already open, or game detection was turned on
-            // or off. Start again, so the next clips get the right name.
+            // You play another game now, or game detection was turned on or off. Start again, so the
+            // next clips get the right name.
             Ok(Some(target)) if ffmpeg.is_some() && target != playing => {
-                log::say(&format!(
-                    "Now it is {target} instead of {playing}, so the recording starts again."
-                ));
+                say_other_game(target, &playing);
                 stop(&mut ffmpeg, recorded);
+                playing = target.to_string();
                 restarting = true;
             }
             // Change nothing and ask again later, but say so the first time.
@@ -804,6 +804,12 @@ fn update_status<'a>(
         let start = recorded.as_ref().and_then(|r| r.start.get(buffer));
         tray::show_status(&status(start).text(settings.clip_seconds));
     }
+}
+
+fn say_other_game(target: &str, playing: &str) {
+    log::say(&format!(
+        "Now it is {target} instead of {playing}, so the recording starts again."
+    ));
 }
 
 /// Writes in the log that the game closed, and that its last seconds can still be saved.
@@ -1207,6 +1213,32 @@ impl ScreenWatch {
     }
 }
 
+/// How many checks in a row another game must be in front before Hermium switches to it: about 20
+/// seconds. Starting again empties the buffer, so a short look at another game must not do it.
+const FRONT_CHECKS: u32 = 10;
+
+/// Notices when you play another game than the one that is recorded.
+#[derive(Debug, Default)]
+struct FrontWatch {
+    /// The other game, and at how many checks in a row it was in front.
+    game: String,
+    checks: u32,
+}
+
+impl FrontWatch {
+    /// `front` is the game in front now, if any. Returns it once it is another one than `playing` for
+    /// `FRONT_CHECKS` checks in a row.
+    fn check<'a>(&mut self, front: Option<&'a str>, playing: &str) -> Option<&'a str> {
+        let game = front.unwrap_or(playing);
+        if self.game != game {
+            self.game = game.to_string();
+            self.checks = 0;
+        }
+        self.checks += 1;
+        front.filter(|&game| game != playing && self.checks >= FRONT_CHECKS)
+    }
+}
+
 /// The screen that the game called `playing` is on, or `None` if game detection is off or Windows
 /// doesn't say. Only asks Windows where the game's windows are, so it never touches the game.
 fn game_screen(games: Option<&[Game]>, playing: &str) -> Option<u32> {
@@ -1323,12 +1355,19 @@ fn sources(settings: &Settings) -> Vec<Source> {
 }
 
 /// What should be recorded right now, or `None` for nothing. `playing` is what was recorded last.
-fn target<'a>(games: Option<&'a [Game]>, playing: &str) -> std::io::Result<Option<&'a str>> {
+fn target<'a>(
+    games: Option<&'a [Game]>,
+    playing: &str,
+    front: &mut FrontWatch,
+) -> std::io::Result<Option<&'a str>> {
     let Some(games) = games else {
         return Ok(Some("your screen"));
     };
     let running = games::running_programs()?;
-    Ok(games::find_running(games, &running, playing).map(|game| game.name.as_str()))
+    let name = |game: &'a Game| game.name.as_str();
+    let in_front = games::in_front(games, &running, playing).map(name);
+    let other = front.check(in_front, playing);
+    Ok(other.or_else(|| games::find_running(games, &running, playing).map(name)))
 }
 
 /// Ends FFmpeg and waits until it is gone.
@@ -1480,6 +1519,23 @@ mod tests {
         }
         assert!(place.done);
         assert_eq!(place.check(Some(0), Some(2)), None); // not checked anymore
+    }
+
+    #[test]
+    fn it_switches_to_a_game_that_stays_in_front() {
+        let mut front = FrontWatch::default();
+        let mut checks = |game, times: u32| {
+            let all: Vec<_> = (0..times).map(|_| front.check(game, "A")).collect();
+            all.into_iter().flatten().collect::<Vec<&str>>()
+        };
+        let none: [&str; 0] = [];
+        assert_eq!(checks(Some("A"), 20), none); // the one that is recorded
+        assert_eq!(checks(None, 20), none); // no game is in front
+        assert_eq!(checks(Some("B"), FRONT_CHECKS - 1), none);
+        assert_eq!(checks(Some("A"), 1), none); // it only was a short look
+        assert_eq!(checks(Some("B"), FRONT_CHECKS - 1), none);
+        assert_eq!(checks(Some("C"), FRONT_CHECKS - 1), none); // every game counts by itself
+        assert_eq!(checks(Some("C"), 1), ["C"]);
     }
 
     #[test]
