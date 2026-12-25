@@ -11,6 +11,10 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - Choose what new clips are called with the `clip_name` setting, for example `{date} {time} in {game}`. For now, you
   can only change it in `settings.json`.
+- If two games are open, Hermium switches to the one that has been in front for 20 seconds. Before, it kept recording
+  the first one until you closed it. The new `switch_hotkey` setting does it right away.
+- Give a game its own clip length and quality with the `per_game` setting. This one is only in `settings.json` for
+  now, too.
 - Hermium remembers which clips it saved. So the storage limit never deletes a video from another program, whatever
   your clips are called.
 
@@ -82,7 +86,7 @@ another program has one of its files open.
   it couldn't save anything for a while.
 - If another program has the old log open, Hermium keeps writing in its log.
 - If Hermium or the PC stops while a clip is being saved, no clip that doesn't play stays behind.
-- After your PC slept, or nothing moved for a long time, clips have the right picture again within a few seconds.
+- After a long time without movement on the screen, clips have the right picture again within a few seconds.
   Before, that could take several minutes.
 - Half-made clips that a crash or a power cut left in the clips folder are deleted when Hermium starts.
   They weren't in **My clips...**, but took up room.
