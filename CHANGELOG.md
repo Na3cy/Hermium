@@ -40,8 +40,10 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   the others were copies. Now it has 60. This needs an NVIDIA card and a constant frame rate.
 - Screenshots work if the name of your clips folder has `%d` in it, like `50%done`.
 - In a clip saved a few seconds after the recording started, the sound is no longer a bit early.
-- If you save a clip right after minutes without any movement on the screen, it has all its pictures. It can take
-  a while then, because Hermium waits until they are there. On a busy PC, the picture no longer ends a bit too early.
+- If you save a clip after a minute or two without any movement on the screen, it has the new pictures too. It can take
+  a while then, because Hermium waits until they are there. If nothing moved for more than 2 minutes and you save just
+  when something moves again, that one clip can miss the first second or so of the movement.
+- On a busy PC, the picture of a clip no longer ends a bit too early.
 - If you trim a clip, shrink it and keep only the small version, trimming and shrinking the same clip again no longer
   replaces that small version.
 - If another program had one of your hotkeys when Hermium started, close that program and press **Save** in the
