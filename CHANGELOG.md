@@ -17,6 +17,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - The settings window tells you if a hotkey is just a letter or a number, like `S`. You can't type that key in other
   programs while Hermium runs.
 - The side buttons of your mouse can be hotkeys: `Mouse4` and `Mouse5`, also with Ctrl, Alt, Shift or Win.
+- Buttons of an Xbox controller can be hotkeys too, one or more together, like `PadView+PadRB`.
 
 ### Fixed
 

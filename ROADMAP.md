@@ -94,7 +94,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 - [x] Extra clip hotkeys, each with its own length (1 second to 1 hour)
 - [x] Tap or hold: one key does two lengths
 - [x] Mouse side buttons as hotkeys
-- [ ] Controller buttons as hotkeys
+- [x] Controller buttons as hotkeys
 - [x] Clip names with the game, date and time
 - [ ] Your own file name template
 

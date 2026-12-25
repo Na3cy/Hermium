@@ -12,6 +12,7 @@
 mod clips; // the code in clips.rs
 mod clips_window; // the code in clips_window.rs
 mod close; // the code in close.rs
+mod controller; // the code in controller.rs
 mod encoder; // the code in encoder.rs
 mod ffmpeg; // the code in ffmpeg.rs
 mod folder_picker; // the code in folder_picker.rs
