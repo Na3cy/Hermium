@@ -14,10 +14,12 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-/// Opens `file` like a double-click does: a clip starts in your video player. Returns false if
-/// Windows couldn't.
+/// Opens `file` like a double-click does: a clip starts in your video player, and a folder opens in
+/// File Explorer. Returns false if Windows couldn't.
 pub fn open(file: &Path) -> bool {
-    let name = windows_text(file);
+    // With a `\` at the end. Without it, Windows starts `Clips.exe` if that is next to a folder `Clips`.
+    let folder = file.is_dir().then(|| file.join(""));
+    let name = windows_text(folder.as_deref().unwrap_or(file));
     // SAFETY: `name` ends with a zero and lives until the call returns. Null means "none", or
     // the normal thing to do with this kind of file.
     let result = unsafe {
