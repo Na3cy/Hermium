@@ -6,7 +6,7 @@
 //! from just before your start, with a note that tells players to skip them.
 
 use crate::replay::ALL_SOUNDS;
-use crate::{ffmpeg, shrink};
+use crate::{clip_list, ffmpeg, shrink};
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -130,7 +130,9 @@ pub fn cut(clip: &Path, start: f64, end: f64, sounds: &[Sound]) -> Result<PathBu
     if made.is_err() {
         let _ = std::fs::remove_file(&unfinished); // don't leave half a clip behind
     }
-    made.map(|()| output)
+    made?;
+    clip_list::add_copy(clip, &output);
+    Ok(output)
 }
 
 /// The instructions for FFmpeg. Kept separate so tests can check them.
