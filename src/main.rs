@@ -342,7 +342,8 @@ impl App {
         // Use the settings the buffer was recorded with. The current ones may be newer. Only the
         // volume can still be changed afterwards.
         let volume = self.settings.microphone_volume;
-        let seconds = clip_length(seconds, &self.settings, &recording.settings);
+        let settings = self.settings.for_game(&recording.game_folder);
+        let seconds = clip_length(seconds, &settings, &recording.settings);
         replay::save_clip(
             &self.buffer,
             &recording.settings,
@@ -673,19 +674,20 @@ fn open_window(window: &mut Option<Child>, argument: &str) {
 
 /// Keeps the replay buffer recording while a game runs, or all the time if game detection is
 /// off. Switches to newer settings as they come in through `new_settings`. `last_change` is when
-/// settings.json was last changed before `settings` were read.
+/// settings.json was last changed before `yours` were read.
 /// Only returns if something goes wrong, with the reason.
 fn record(
-    mut settings: Settings,
+    mut yours: Settings,
     mut last_change: Option<SystemTime>,
     new_settings: &Receiver<Settings>,
     buffer: &Path,
     recorded: &Recorded,
 ) -> String {
-    let mut games = match game_list(&settings) {
+    let mut games = match game_list(&yours) {
         Ok(games) => games,
         Err(error) => return error,
     };
+    let mut settings = yours.clone(); // yours, with what is different for the game being recorded
     let mut ffmpeg: Option<Child> = None;
     let mut started = Instant::now(); // when FFmpeg was last started
     let mut crashes = Crashes::default();
@@ -717,6 +719,7 @@ fn record(
             Ok(Some(target)) if ffmpeg.is_none() && !restarting => {
                 picture = PictureWatch::started(&settings);
                 playing = target.to_string();
+                settings = yours.for_game(target);
                 what = with_screen(target, &settings);
                 started = Instant::now();
                 match start(&settings, target, buffer, recorded, &mut crashes) {
@@ -784,10 +787,25 @@ fn record(
                 Ok(games) => games,
                 Err(error) => return error,
             };
-            if recorded_differently(&settings, &new) {
+            let new_here = new.for_game(&playing);
+            if recorded_differently(&settings, &new_here) {
                 stop(&mut ffmpeg, recorded);
             }
-            settings = new;
+            (settings, yours) = (new_here, new);
+        }
+    }
+}
+
+/// Tells the person if `per_game` has a game that isn't in the list, because of a typo for
+/// example. Its settings would never be used.
+fn say_unknown_games(settings: &Settings, games: &[Game]) {
+    for own in &settings.per_game {
+        if !games.iter().any(|game| own.is_for(&game.name)) {
+            let text = format!(
+                "per_game: there is no game called {} in the list, so its settings are not used",
+                own.game
+            );
+            warn(settings, &text);
         }
     }
 }
@@ -1337,9 +1355,9 @@ fn game_list(settings: &Settings) -> Result<Option<Vec<Game>>, String> {
     if !settings.game_detection {
         return Ok(None);
     }
-    games::list(&settings.extra_games)
-        .map(Some)
-        .map_err(|e| format!("games.json: {e}"))
+    let games = games::list(&settings.extra_games).map_err(|e| format!("games.json: {e}"))?;
+    say_unknown_games(settings, &games);
+    Ok(Some(games))
 }
 
 /// The sounds to record. Each one gets its own track in a clip.

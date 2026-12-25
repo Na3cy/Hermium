@@ -13,6 +13,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   can only change it in `settings.json`.
 - If two games are open, Hermium switches to the one that has been in front for 20 seconds. Before, it kept recording
   the first one until you closed it.
+- Give a game its own clip length and quality with the `per_game` setting. This one is only in `settings.json` for
+  now, too.
 
 ## [0.1.0-beta.5] - 2026-12-25
 

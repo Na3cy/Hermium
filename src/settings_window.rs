@@ -539,6 +539,7 @@ fn typing_hint(ui: &mut Ui, hotkey: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::GameSettings;
 
     #[test]
     fn games_are_read_one_per_line() {
@@ -625,6 +626,11 @@ mod tests {
             let settings = Settings {
                 quality_preset: preset,
                 extra_games: vec!["A.exe".to_string()],
+                per_game: vec![GameSettings {
+                    game: "A.exe".to_string(),
+                    clip_seconds: Some(60),
+                    quality_preset: None,
+                }],
                 microphone: "Not connected".to_string(),
                 microphone_volume: 123,
                 ..Settings::default()
