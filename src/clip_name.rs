@@ -18,6 +18,8 @@ pub enum ClipNameError {
     Unknown(String),
     #[error("clip_name needs {{date}} and {{time}}, so every clip gets its own name")]
     NoTime,
+    #[error("clip_name needs {{game}}, so it can't be the name of a video from another program")]
+    NoGame,
     #[error("clip_name can't have any of these: \\ / : * ? \" < > |")]
     BadLetter,
     #[error("clip_name can't start with a space, or end with a space, a dot or \"-small\"")]
@@ -100,6 +102,11 @@ impl ClipName {
         if !parts.contains(&Part::Date) || !parts.contains(&Part::Time) {
             return Err(ClipNameError::NoTime);
         }
+        // OBS names its videos `2026-12-22 14-20-55` or `Replay 2026-12-22 14-20-55`. If clips could
+        // have such names too, the storage limit would delete the ones of OBS in the same folder.
+        if !parts.contains(&Part::Game) {
+            return Err(ClipNameError::NoGame);
+        }
         Ok(ClipName(parts))
     }
 
@@ -162,7 +169,10 @@ mod tests {
     #[test]
     fn fills_in_the_game_and_the_time() {
         assert_eq!(filled(DEFAULT), "VALORANT 2026-12-22 14-20-55");
-        assert_eq!(filled("{date}_{time}"), "2026-12-22_14-20-55");
+        assert_eq!(
+            filled("{date}_{time}_{game}"),
+            "2026-12-22_14-20-55_VALORANT"
+        );
         assert_eq!(
             filled("Yo's {game} ({time}, {date})"),
             "Yo's VALORANT (14-20-55, 2026-12-22)"
@@ -184,6 +194,8 @@ mod tests {
             ("", ClipNameError::NoTime),
             ("{game}", ClipNameError::NoTime),
             ("{game} {date}", ClipNameError::NoTime),
+            ("{date} {time}", ClipNameError::NoGame), // like OBS
+            ("Replay {date} {time}", ClipNameError::NoGame),
             ("{game}\\{date} {time}", ClipNameError::BadLetter),
             ("{date} {time}?", ClipNameError::BadLetter),
             (" {date} {time}", ClipNameError::BadEdge),
@@ -204,7 +216,7 @@ mod tests {
     fn recognizes_the_names_it_made() {
         for text in [
             DEFAULT,
-            "{date}_{time}",
+            "{date}_{time}_{game}",
             "{time} é {game} {date}!",
             "{game}{date}{time}",
         ] {

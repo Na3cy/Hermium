@@ -429,6 +429,8 @@ mod tests {
         let files = [
             game.join("my ace.mp4"),                                 // renamed
             game.join("2026-12-22 14-20-51 in VALORANT my ace.mp4"), // renamed too
+            folder.join("2026-11-01 20-00-00.mp4"), // OBS names its videos like this
+            game.join("Replay 2026-11-01 21-00-00.mp4"), // and its replays like this
             game.join("2026-12-22 14-20-52 in VALORANT.mp4"),
             game.join("VALORANT 2026-12-22 14-20-53.mp4"), // from before you chose a name
             game.join("2026-12-22 14-20-54 in VALORANT.mp4"),
@@ -445,7 +447,7 @@ mod tests {
         let names = ClipName::parse("{date} {time} in {game}").unwrap();
         make_room(&folder, 20, &names);
         let left: Vec<bool> = files.iter().map(|file| file.exists()).collect();
-        assert_eq!(left, [true, true, false, false, true, true]);
+        assert_eq!(left, [true, true, true, true, false, false, true, true]);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
@@ -523,8 +525,8 @@ mod tests {
         ] {
             assert!(!has_our_name(&valorant_clip(other), &names), "{other}");
         }
-        let names = ClipName::parse("clip-{date} {time}").unwrap();
-        let ours = clip("clip-2026-12-22 14-20-55");
+        let names = ClipName::parse("clip-{date} {time} {game}").unwrap();
+        let ours = clip("clip-2026-12-22 14-20-55 Clip");
         assert!(has_our_name(&ours, &names));
         assert!(!has_our_name(&ours, &ClipName::default()));
     }

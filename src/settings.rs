@@ -605,8 +605,8 @@ mod tests {
     #[test]
     fn the_clip_name_must_be_one_that_works() {
         assert_eq!(Settings::default().names(), ClipName::default());
-        let settings = Settings::from_json(r#"{ "clip_name": "{date} {time}" }"#).unwrap();
-        assert_eq!(settings.names().fill("Clip", "a b"), "a b");
+        let settings = Settings::from_json(r#"{ "clip_name": "{date} {time} {game}" }"#).unwrap();
+        assert_eq!(settings.names().fill("Clip", "a b"), "a b Clip");
         let error = Settings::from_json(r#"{ "clip_name": "ace" }"#).unwrap_err();
         assert!(matches!(error, SettingsError::ClipName(_)));
     }
