@@ -1,7 +1,7 @@
 //! The clips on your PC: finding them in the clips folder, and giving them another name.
 
 use crate::clip_name::ClipName;
-use crate::{log, shrink};
+use crate::{clip_list, log, shrink};
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -121,9 +121,19 @@ pub fn newest(folder: &Path) -> Option<PathBuf> {
 
 /// Deletes the oldest clips in `folder` for good, until the others are at most `limit` bytes
 /// together. Not to the Recycle Bin, because files in there still take up space. `names` is what
-/// clips are called now.
+/// clips are called now, see `clip_list::ours`.
 pub fn make_room(folder: &Path, limit: u64, names: &ClipName) {
-    for clip in over_limit(&list(folder), limit, names) {
+    let clips = match clip_list::ours(folder, names) {
+        Ok(clips) => clips,
+        // Better too many clips than a video that isn't from Hermium deleted.
+        Err(error) => {
+            log::problem(&format!(
+                "warning: could not read the list of clips: {error}"
+            ));
+            return;
+        }
+    };
+    for clip in over_limit(&clips, limit) {
         let name = name(&clip.path);
         match std::fs::remove_file(&clip.path) {
             Ok(()) => log::say(&format!("Over the storage limit, so {name} is deleted.")),
@@ -168,15 +178,12 @@ fn leftovers(folder: &Path) -> Vec<PathBuf> {
 }
 
 /// The oldest clips that have to go, so the others are at most `limit` bytes together. `clips` has
-/// the newest first, like `list` returns them.
-///
-/// Only clips with a name from Hermium count and can go. One you renamed is always kept, and so is
-/// the newest one, even if it is bigger than the limit.
-fn over_limit<'a>(clips: &'a [Clip], limit: u64, names: &ClipName) -> Vec<&'a Clip> {
+/// the newest first, like `clip_list::ours` returns them. The newest one is always kept, even if it
+/// is bigger than the limit.
+fn over_limit(clips: &[Clip], limit: u64) -> Vec<&Clip> {
     let mut total = 0;
     clips
         .iter()
-        .filter(|clip| has_our_name(clip, names))
         .enumerate()
         .filter_map(|(place, clip)| {
             total += clip.size;
@@ -189,7 +196,10 @@ fn over_limit<'a>(clips: &'a [Clip], limit: u64, names: &ClipName) -> Vec<&'a Cl
 /// `-2`, `-trimmed` or `-small` after it. That is a name like `names`, or like the default ones. The
 /// game must be the clip's game folder, or `Clip` outside a game folder. Names from older versions,
 /// like `clip-1797720636`, count too. They always have 10 digits, so `clip-1` is a name you gave it.
-fn has_our_name(clip: &Clip, names: &ClipName) -> bool {
+///
+/// If `names` has no game in it, only the default ones count: a video from another program can have
+/// a name like `2026-12-22 14-20-55` too.
+pub fn has_our_name(clip: &Clip, names: &ClipName) -> bool {
     let name = name(&clip.path);
     let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
     let endings_are_ours = |endings: &str| {
@@ -207,6 +217,7 @@ fn has_our_name(clip: &Clip, names: &ClipName) -> bool {
     let game = clip.game.as_deref().unwrap_or(NO_GAME);
     [names, &ClipName::default()]
         .into_iter()
+        .filter(|names| names.has_game())
         .filter_map(|names| names.ending(&name, game))
         .any(|rest| rest.is_empty() || rest.strip_prefix('-').is_some_and(endings_are_ours))
 }
@@ -253,7 +264,11 @@ pub fn rename(clip: &Path, new: &str) -> Result<(), RenameError> {
     {
         return Err(RenameError::ForSmall(big.to_string()));
     }
-    Ok(std::fs::rename(clip, path)?)
+    std::fs::rename(clip, &path)?;
+    // You chose this name, so the storage limit keeps it, even if a clip from before had it.
+    clip_list::forget(clip);
+    clip_list::forget(&path);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -373,16 +388,15 @@ mod tests {
         let clips = [
             "clip-1797720605",
             "clip-1797720604-small",
-            "my ace",
             "clip-1797720604-trimmed-2",
             "clip-1797720603",
         ]
         .map(clip);
         let names = |limit| -> Vec<String> {
-            let clips = over_limit(&clips, limit, &ClipName::default());
+            let clips = over_limit(&clips, limit);
             clips.iter().map(|clip| name(&clip.path)).collect()
         };
-        assert_eq!(names(40), [""; 0]); // exactly full is fine, and "my ace" doesn't count
+        assert_eq!(names(40), [""; 0]); // exactly full is fine
         assert_eq!(names(39), ["clip-1797720603"]);
         assert_eq!(names(20), ["clip-1797720604-trimmed-2", "clip-1797720603"]);
         assert_eq!(
@@ -529,6 +543,9 @@ mod tests {
         let ours = clip("clip-2026-12-22 14-20-55 Clip");
         assert!(has_our_name(&ours, &names));
         assert!(!has_our_name(&ours, &ClipName::default()));
+        // OBS names its videos like this.
+        let names = ClipName::parse("{date} {time}").unwrap();
+        assert!(!has_our_name(&clip("2026-12-22 14-20-55"), &names));
     }
 
     #[test]

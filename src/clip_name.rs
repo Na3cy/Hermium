@@ -18,8 +18,6 @@ pub enum ClipNameError {
     Unknown(String),
     #[error("clip_name needs {{date}} and {{time}}, so every clip gets its own name")]
     NoTime,
-    #[error("clip_name needs {{game}}, so it can't be the name of a video from another program")]
-    NoGame,
     #[error("clip_name can't have any of these: \\ / : * ? \" < > |")]
     BadLetter,
     #[error("clip_name can't start with a space, or end with a space, a dot or \"-small\"")]
@@ -98,16 +96,16 @@ impl ClipName {
         {
             return Err(ClipNameError::BadEdge);
         }
-        // They also tell the storage limit which clips still have a name from Hermium.
         if !parts.contains(&Part::Date) || !parts.contains(&Part::Time) {
             return Err(ClipNameError::NoTime);
         }
-        // OBS names its videos `2026-12-22 14-20-55` or `Replay 2026-12-22 14-20-55`. If clips could
-        // have such names too, the storage limit would delete the ones of OBS in the same folder.
-        if !parts.contains(&Part::Game) {
-            return Err(ClipNameError::NoGame);
-        }
         Ok(ClipName(parts))
+    }
+
+    /// Whether the names have the game in them. Names without it can also be from another program:
+    /// OBS calls its videos `2026-12-22 14-20-55`.
+    pub fn has_game(&self) -> bool {
+        self.0.contains(&Part::Game)
     }
 
     /// The name for a clip of `game` saved at `now`, which looks like `2026-12-22 14-20-55` (see
@@ -173,6 +171,7 @@ mod tests {
             filled("{date}_{time}_{game}"),
             "2026-12-22_14-20-55_VALORANT"
         );
+        assert_eq!(filled("{date} {time}"), NOW);
         assert_eq!(
             filled("Yo's {game} ({time}, {date})"),
             "Yo's VALORANT (14-20-55, 2026-12-22)"
@@ -194,8 +193,6 @@ mod tests {
             ("", ClipNameError::NoTime),
             ("{game}", ClipNameError::NoTime),
             ("{game} {date}", ClipNameError::NoTime),
-            ("{date} {time}", ClipNameError::NoGame), // like OBS
-            ("Replay {date} {time}", ClipNameError::NoGame),
             ("{game}\\{date} {time}", ClipNameError::BadLetter),
             ("{date} {time}?", ClipNameError::BadLetter),
             (" {date} {time}", ClipNameError::BadEdge),

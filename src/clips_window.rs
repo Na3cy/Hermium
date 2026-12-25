@@ -8,7 +8,7 @@ use crate::shrink::{self, Progress, Shrunk};
 use crate::trim::{self, Picture};
 use crate::trim_window::TrimWindow;
 use crate::window::{self, Work};
-use crate::{file_name, shell, style};
+use crate::{clip_list, file_name, shell, style};
 use eframe::egui::{
     Align, Button, CentralPanel, ComboBox, Context, Image, Key, Label, Layout, Panel, ProgressBar,
     RichText, ScrollArea, TextEdit, TextureHandle, Ui, Vec2,
@@ -282,6 +282,7 @@ impl ClipsWindow {
             .clicked()
         {
             self.message = if shell::recycle(clip) {
+                clip_list::forget(clip); // so it stays if you take it out again
                 format!("{} is in the Recycle Bin.", file_name(clip))
             } else {
                 format!("{} was not deleted. Is it still open?", file_name(clip))

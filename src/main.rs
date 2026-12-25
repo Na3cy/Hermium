@@ -9,6 +9,7 @@
 // can read what Hermium prints while you work on it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clip_list; // the code in clip_list.rs
 mod clip_name; // the code in clip_name.rs
 mod clips; // the code in clips.rs
 mod clips_window; // the code in clips_window.rs
@@ -366,6 +367,11 @@ impl App {
             &output,
         )
         .map_err(|error| not_saved(&error))?;
+        clip_list::add(
+            &self.settings.output_folder,
+            &output,
+            &self.settings.names(),
+        );
         // All in one popup, because a second one would replace the first before you see it.
         let problems: Vec<String> = sounds.iter().filter_map(Sound::problem).collect();
         let text = if problems.is_empty() {
