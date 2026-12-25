@@ -37,7 +37,7 @@ const SIDE_BUTTONS: [(&str, u32); 2] = [
     ("mouse5", VK_XBUTTON2 as u32),
 ];
 
-/// How often to look whether a side button is down. Even a quick click takes longer than this.
+/// How often to look whether a side button is down.
 const BUTTON_CHECK: Duration = Duration::from_millis(10);
 
 /// A shortcut such as `Alt+F8`: modifier keys plus one normal key or a side button of the mouse.
@@ -134,12 +134,17 @@ impl Hotkey {
 
 /// Whether the key with this number is down right now.
 fn is_down(key: u32) -> bool {
+    key_state(key) < 0
+}
+
+/// What Windows knows about the key with this number. It is below zero while the key is down, and
+/// odd if the key was pressed since the last time a program asked.
+fn key_state(key: u32) -> i16 {
     let Ok(key) = i32::try_from(key) else {
-        return false;
+        return 0;
     };
-    // SAFETY: `key` is a plain number, and Windows only answers with a number. It is below zero
-    // while the key is down.
-    unsafe { GetAsyncKeyState(key) < 0 }
+    // SAFETY: `key` is a plain number, and Windows only answers with a number.
+    unsafe { GetAsyncKeyState(key) }
 }
 
 /// Gives a hotkey back to Windows, so it can be used for something else. Does nothing if `id`
@@ -182,8 +187,8 @@ fn watch_button(id: i32, hotkey: Hotkey) {
 
 /// Looks at the side buttons until no hotkey needs them anymore.
 fn look_at_buttons(thread: u32) {
-    let look = || SIDE_BUTTONS.map(|(_, button)| is_down(button));
-    let mut before = look();
+    let look = || SIDE_BUTTONS.map(|(_, button)| key_state(button));
+    let mut before = look(); // a click from before this doesn't count
     loop {
         std::thread::sleep(BUTTON_CHECK);
         let now = look();
@@ -193,8 +198,7 @@ fn look_at_buttons(thread: u32) {
             return;
         }
         for (place, (_, button)) in SIDE_BUTTONS.into_iter().enumerate() {
-            if now[place]
-                && !before[place]
+            if is_new_press(before[place], now[place])
                 && let Some(id) = pressed(&watched.hotkeys, button, modifiers_down())
             {
                 let id = usize::try_from(id).unwrap_or(0);
@@ -204,6 +208,14 @@ fn look_at_buttons(thread: u32) {
         }
         before = now;
     }
+}
+
+/// Whether a button was pressed between two looks at its `key_state`. A very quick click is already
+/// over at the second look, but then the state is odd. Another program can ask first, and then it is
+/// even, so a button that went down counts too.
+fn is_new_press(before: i16, now: i16) -> bool {
+    let went_down = before >= 0 && now < 0;
+    went_down || now & 1 == 1
 }
 
 /// The id of the hotkey for this `button` while `modifiers` are down. In a game you often hold Shift or
@@ -311,6 +323,21 @@ mod tests {
             let hotkey = Hotkey::parse(text).unwrap();
             assert_eq!(hotkey.stops_typing(), stops_typing, "{text}");
         }
+    }
+
+    #[test]
+    fn every_click_counts_once() {
+        const DOWN: i16 = i16::MIN;
+        let presses = |states: &[i16]| {
+            let looks = states.windows(2);
+            looks.filter(|look| is_new_press(look[0], look[1])).count()
+        };
+        assert_eq!(presses(&[0, 0, 0]), 0);
+        assert_eq!(presses(&[0, DOWN | 1, DOWN, DOWN, 0, 0]), 1);
+        assert_eq!(presses(&[0, DOWN, DOWN, 0]), 1); // another program asked first
+        assert_eq!(presses(&[0, 1, 0]), 1); // over before the next look
+        assert_eq!(presses(&[0, DOWN | 1, DOWN | 1, 0]), 2); // let go and pressed again in between
+        assert_eq!(presses(&[1, 0]), 0); // from before Hermium started to look
     }
 
     #[test]
