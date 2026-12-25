@@ -39,6 +39,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Clips are smoother: on some screens, a 60 fps clip of a fast game only had about 55 different pictures a second, and
   the others were copies. Now it has 60. This needs an NVIDIA card and a constant frame rate.
 - Screenshots work if the name of your clips folder has `%d` in it, like `50%done`.
+- **Open clips folder** opens the right folder if you wrote it with `/`, like `D:/Clips`, or if it has a comma in its
+  name. If the folder isn't there, Hermium makes it again or says why it can't. Before, all of these opened Documents.
 - In a clip saved a few seconds after the recording started, the sound is no longer a bit early.
 - If you save a clip after a minute or two without any movement on the screen, it has the new pictures too. It can take
   a while then, because Hermium waits until they are there. If nothing moved for more than 2 minutes and you save just
