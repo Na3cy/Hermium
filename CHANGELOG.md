@@ -45,6 +45,8 @@ another program has one of its files open.
 - Clips are smoother: on some screens, a 60 fps clip of a fast game only had about 55 different pictures a second, and
   the others were copies. Now it has 60. This needs an NVIDIA card and a constant frame rate.
 - Screenshots work if the name of your clips folder has `%d` in it, like `50%done`.
+- **Open clips folder** opens the right folder if you wrote it with `/`, like `D:/Clips`, or if it has a comma in its
+  name. If the folder isn't there, Hermium makes it again or says why it can't. Before, all of these opened Documents.
 - In a clip saved a few seconds after the recording started, the sound is no longer a bit early.
 - After a long moment in which nothing moves on the screen, a clip is no longer much longer than you asked for,
   or too short. With a variable frame rate, its sound no longer slips away from the picture either.
