@@ -7,6 +7,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Choose what new clips are called with the `clip_name` setting, for example `{date} {time} in {game}`. For now, you
+  can only change it in `settings.json`.
+
 ## [0.1.0-beta.5] - 2026-12-25
 
 The fifth test version. Clips are smoother on fast screens, and have the right length after moments without movement.

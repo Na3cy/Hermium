@@ -796,14 +796,14 @@ fn concat_list(finished: &[Piece], current: Option<(String, f64)>) -> String {
     lines.concat()
 }
 
-/// A file name in `folder` that is not taken yet, like `VALORANT 2026-12-22 14-20-55.mp4` for
-/// `first_word` VALORANT, or `VALORANT 2026-12-22 14-20-55-2.mp4` when two are saved in the same
-/// second. `time` is from `log::now_for_file_name`. A file that is not finished yet has its name too.
-pub fn unique_path(folder: &Path, first_word: &str, time: &str, extension: &str) -> PathBuf {
-    let mut path = folder.join(format!("{first_word} {time}.{extension}"));
+/// A file in `folder` that is not there yet, like `VALORANT 2026-12-22 14-20-55.mp4` for the `name`
+/// `VALORANT 2026-12-22 14-20-55`, or `VALORANT 2026-12-22 14-20-55-2.mp4` when two are saved in the
+/// same second. A file that is not finished yet has its name too.
+pub fn unique_path(folder: &Path, name: &str, extension: &str) -> PathBuf {
+    let mut path = folder.join(format!("{name}.{extension}"));
     let mut number = 2;
     while path.exists() || shrink::unfinished_name(&path).exists() {
-        path = folder.join(format!("{first_word} {time}-{number}.{extension}"));
+        path = folder.join(format!("{name}-{number}.{extension}"));
         number += 1;
     }
     path
@@ -925,16 +925,16 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("hermium-test-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
 
-        let time = "2026-12-22 14-20-55";
-        let first = unique_path(&folder, "VALORANT", time, "mp4");
+        let name = "VALORANT 2026-12-22 14-20-55";
+        let first = unique_path(&folder, name, "mp4");
         assert!(first.ends_with("VALORANT 2026-12-22 14-20-55.mp4"));
         std::fs::write(&first, b"").unwrap();
 
-        let second = unique_path(&folder, "VALORANT", time, "mp4");
+        let second = unique_path(&folder, name, "mp4");
         assert!(second.ends_with("VALORANT 2026-12-22 14-20-55-2.mp4"));
         std::fs::write(shrink::unfinished_name(&second), b"").unwrap(); // being saved right now
 
-        let third = unique_path(&folder, "VALORANT", time, "mp4");
+        let third = unique_path(&folder, name, "mp4");
         assert!(third.ends_with("VALORANT 2026-12-22 14-20-55-3.mp4"));
         std::fs::remove_dir_all(&folder).unwrap();
     }
