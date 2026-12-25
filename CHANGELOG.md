@@ -16,6 +16,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   on screen 2, but Hermium records the main screen". It only warns: your settings and the recording stay as they are.
 - The settings window tells you if a hotkey is just a letter or a number, like `S`. You can't type that key in other
   programs while Hermium runs.
+- The side buttons of your mouse can be hotkeys: `Mouse4` and `Mouse5`, also with Ctrl, Alt, Shift or Win.
 
 ### Fixed
 
