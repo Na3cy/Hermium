@@ -4,18 +4,26 @@
 //! (`RegisterHotKey`). This does not read any other keys and does not touch
 //! the game, so it is safe with anti-cheat. Only for "tap or hold" it also looks whether the
 //! hotkey's own key is still down, right after it was pressed.
+//!
+//! Windows doesn't do this for the side buttons of a mouse. If one of them is a hotkey, Hermium looks
+//! about 60 to 100 times a second whether it is down. That doesn't touch the game either. There is
+//! another way, a "hook", but then every movement of the mouse would have to wait for Hermium.
 
 // Talking to Windows directly needs `unsafe` Rust: the compiler cannot check
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
-    UnregisterHotKey,
+    UnregisterHotKey, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_XBUTTON1, VK_XBUTTON2,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetMessageW, MSG, PostThreadMessageW, WM_HOTKEY,
+};
 
 /// Holding a key this long is a hold. Letting go sooner is a tap.
 const HOLD_TIME: Duration = Duration::from_millis(500);
@@ -23,7 +31,16 @@ const HOLD_TIME: Duration = Duration::from_millis(500);
 /// How often to look whether the key is still down.
 const HOLD_CHECK: Duration = Duration::from_millis(10);
 
-/// A shortcut such as `Alt+F8`: modifier keys plus one normal key.
+/// The side buttons of a mouse, with the names that games use for them.
+const SIDE_BUTTONS: [(&str, u32); 2] = [
+    ("mouse4", VK_XBUTTON1 as u32),
+    ("mouse5", VK_XBUTTON2 as u32),
+];
+
+/// How often to look whether a side button is down.
+const BUTTON_CHECK: Duration = Duration::from_millis(10);
+
+/// A shortcut such as `Alt+F8`: modifier keys plus one normal key or a side button of the mouse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Hotkey {
     modifiers: u32,
@@ -34,7 +51,7 @@ pub struct Hotkey {
 #[derive(Debug, thiserror::Error)]
 pub enum HotkeyError {
     #[error(
-        "\"{0}\" is not a hotkey Hermium understands. Use something like \"Alt+F8\" or \"Ctrl+Shift+S\""
+        "\"{0}\" is not a hotkey Hermium understands. Use something like \"Alt+F8\", \"Ctrl+Shift+S\" or \"Mouse4\""
     )]
     Invalid(String),
     #[error("could not use {0}. Another program may already use it, so pick a different hotkey")]
@@ -43,7 +60,7 @@ pub enum HotkeyError {
 
 impl Hotkey {
     /// Reads text like `Ctrl+Shift+F9`. Modifiers: Ctrl, Alt, Shift, Win.
-    /// Keys: A to Z, 0 to 9, F1 to F24.
+    /// Keys: A to Z, 0 to 9, F1 to F24, and Mouse4 and Mouse5 for the side buttons of a mouse.
     pub fn parse(text: &str) -> Result<Hotkey, HotkeyError> {
         let invalid = || HotkeyError::Invalid(text.to_string());
         let mut modifiers = MOD_NOREPEAT; // holding the key down counts as one press
@@ -68,14 +85,20 @@ impl Hotkey {
     /// Whether this is a key you type with, like `S` or `Shift+5`. Windows gives it only to Hermium
     /// then, so you can't type it anywhere else.
     pub fn stops_typing(self) -> bool {
-        let is_letter_or_digit = self.key <= u32::from(b'Z'); // F1 to F24 come after the letters
+        // The side buttons of a mouse come before the digits, and F1 to F24 after the letters.
+        let is_letter_or_digit = (u32::from(b'0')..=u32::from(b'Z')).contains(&self.key);
         is_letter_or_digit && self.modifiers & (MOD_CONTROL | MOD_ALT | MOD_WIN) == 0
     }
 
     /// Asks Windows to send this program a message whenever the hotkey is pressed.
     /// Fails if another program (or another Hermium) already uses it.
     /// `id` is a number we pick; `wait_for_presses` hands it back so we know which hotkey it was.
+    /// A side button of the mouse always works, because other programs can use it too.
     pub fn register(self, id: i32, name: &str) -> Result<(), HotkeyError> {
+        if self.is_side_button() {
+            watch_button(id, self);
+            return Ok(());
+        }
         // SAFETY: a null window handle means "send the message to this thread",
         // which is allowed. The other arguments are plain numbers.
         let registered =
@@ -84,6 +107,15 @@ impl Hotkey {
             return Err(HotkeyError::InUse(name.to_string()));
         }
         Ok(())
+    }
+
+    fn is_side_button(self) -> bool {
+        SIDE_BUTTONS.iter().any(|&(_, button)| button == self.key)
+    }
+
+    /// Ctrl, Alt, Shift and Win, as far as this hotkey needs them.
+    fn needed(self) -> u32 {
+        self.modifiers & !MOD_NOREPEAT
     }
 
     /// Call this right after the hotkey was pressed. Waits until its key is let go (`false`, a
@@ -102,19 +134,112 @@ impl Hotkey {
 
 /// Whether the key with this number is down right now.
 fn is_down(key: u32) -> bool {
+    key_state(key) < 0
+}
+
+/// What Windows knows about the key with this number. It is below zero while the key is down, and
+/// odd if the key was pressed since the last time a program asked.
+fn key_state(key: u32) -> i16 {
     let Ok(key) = i32::try_from(key) else {
-        return false;
+        return 0;
     };
-    // SAFETY: `key` is a plain number, and Windows only answers with a number. It is below zero
-    // while the key is down.
-    unsafe { GetAsyncKeyState(key) < 0 }
+    // SAFETY: `key` is a plain number, and Windows only answers with a number.
+    unsafe { GetAsyncKeyState(key) }
 }
 
 /// Gives a hotkey back to Windows, so it can be used for something else. Does nothing if `id`
 /// has no hotkey. Must run on the same thread that called `Hotkey::register`.
 pub fn release(id: i32) {
+    watched().hotkeys.retain(|&(watched, _)| watched != id);
     // SAFETY: a null window handle means "a hotkey of this thread". `id` is a plain number.
     unsafe { UnregisterHotKey(std::ptr::null_mut(), id) };
+}
+
+/// The hotkeys with a side button of the mouse.
+struct Watched {
+    /// Each one with its id.
+    hotkeys: Vec<(i32, Hotkey)>,
+    /// Whether there is a thread that looks at the buttons. Without such hotkeys there is none.
+    running: bool,
+}
+
+static WATCHED: Mutex<Watched> = Mutex::new(Watched {
+    hotkeys: Vec::new(),
+    running: false,
+});
+
+fn watched() -> MutexGuard<'static, Watched> {
+    WATCHED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// From now on, sends this thread the same message as Windows does for a key, whenever `hotkey` is
+/// pressed.
+fn watch_button(id: i32, hotkey: Hotkey) {
+    let mut watched = watched();
+    watched.hotkeys.push((id, hotkey));
+    if !watched.running {
+        watched.running = true;
+        // SAFETY: only asks for the number of the current thread.
+        let thread = unsafe { GetCurrentThreadId() };
+        std::thread::spawn(move || look_at_buttons(thread));
+    }
+}
+
+/// Looks at the side buttons until no hotkey needs them anymore.
+fn look_at_buttons(thread: u32) {
+    let look = || SIDE_BUTTONS.map(|(_, button)| key_state(button));
+    let mut before = look(); // a click from before this doesn't count
+    loop {
+        std::thread::sleep(BUTTON_CHECK);
+        let now = look();
+        let mut watched = watched();
+        if watched.hotkeys.is_empty() {
+            watched.running = false;
+            return;
+        }
+        for (place, (_, button)) in SIDE_BUTTONS.into_iter().enumerate() {
+            if is_new_press(before[place], now[place])
+                && let Some(id) = pressed(&watched.hotkeys, button, modifiers_down())
+            {
+                let id = usize::try_from(id).unwrap_or(0);
+                // SAFETY: only sends plain numbers. If the thread is gone, nothing happens.
+                unsafe { PostThreadMessageW(thread, WM_HOTKEY, id, 0) };
+            }
+        }
+        before = now;
+    }
+}
+
+/// Whether a button was pressed between two looks at its `key_state`. A very quick click is already
+/// over at the second look, but then the state is odd. Another program can ask first, and then it is
+/// even, so a button that went down counts too.
+fn is_new_press(before: i16, now: i16) -> bool {
+    let went_down = before >= 0 && now < 0;
+    went_down || now & 1 == 1
+}
+
+/// The id of the hotkey for this `button` while `modifiers` are down. In a game you often hold Shift or
+/// Ctrl for something else, so `Mouse4` works then too, unless `Shift+Mouse4` is another hotkey.
+fn pressed(hotkeys: &[(i32, Hotkey)], button: u32, modifiers: u32) -> Option<i32> {
+    hotkeys
+        .iter()
+        .filter(|(_, hotkey)| hotkey.key == button && hotkey.needed() & !modifiers == 0)
+        .max_by_key(|(_, hotkey)| hotkey.needed().count_ones())
+        .map(|&(id, _)| id)
+}
+
+/// Which of Ctrl, Alt, Shift and Win are down right now.
+fn modifiers_down() -> u32 {
+    [
+        (VK_CONTROL, MOD_CONTROL),
+        (VK_MENU, MOD_ALT),
+        (VK_SHIFT, MOD_SHIFT),
+        (VK_LWIN, MOD_WIN),
+        (VK_RWIN, MOD_WIN),
+    ]
+    .into_iter()
+    .filter(|&(key, _)| is_down(key.into()))
+    .fold(0, |down, (_, modifier)| down | modifier)
 }
 
 /// Calls `on_press` with the id every time one of our hotkeys is pressed, or with the
@@ -136,8 +261,14 @@ pub fn wait_for_presses(mut on_press: impl FnMut(i32)) {
     }
 }
 
-/// Turns a key name such as `F8`, `S` or `5` into the number Windows uses for it.
+/// Turns a key name such as `F8`, `S`, `5` or `Mouse4` into the number Windows uses for it.
 fn key_code(name: &str) -> Option<u32> {
+    let side_button = SIDE_BUTTONS
+        .iter()
+        .find(|(button, _)| button.eq_ignore_ascii_case(name));
+    if let Some(&(_, code)) = side_button {
+        return Some(code);
+    }
     let upper = name.to_ascii_uppercase();
     let mut chars = upper.chars();
     match (chars.next(), chars.next()) {
@@ -168,6 +299,11 @@ mod tests {
 
         assert_eq!(Hotkey::parse("F24").unwrap().key, 0x87);
         assert_eq!(Hotkey::parse("Win+5").unwrap().key, u32::from('5'));
+
+        assert_eq!(Hotkey::parse("Mouse4").unwrap().key, 0x05);
+        let hotkey = Hotkey::parse("ctrl+MOUSE5").unwrap();
+        assert_eq!(hotkey.key, 0x06);
+        assert_eq!(hotkey.needed(), MOD_CONTROL);
     }
 
     #[test]
@@ -181,10 +317,40 @@ mod tests {
             ("Win+5", false),
             ("F9", false),
             ("Shift+F1", false),
+            ("Mouse4", false),
+            ("Shift+Mouse5", false),
         ] {
             let hotkey = Hotkey::parse(text).unwrap();
             assert_eq!(hotkey.stops_typing(), stops_typing, "{text}");
         }
+    }
+
+    #[test]
+    fn every_click_counts_once() {
+        const DOWN: i16 = i16::MIN;
+        let presses = |states: &[i16]| {
+            let looks = states.windows(2);
+            looks.filter(|look| is_new_press(look[0], look[1])).count()
+        };
+        assert_eq!(presses(&[0, 0, 0]), 0);
+        assert_eq!(presses(&[0, DOWN | 1, DOWN, DOWN, 0, 0]), 1);
+        assert_eq!(presses(&[0, DOWN, DOWN, 0]), 1); // another program asked first
+        assert_eq!(presses(&[0, 1, 0]), 1); // over before the next look
+        assert_eq!(presses(&[0, DOWN | 1, DOWN | 1, 0]), 2); // let go and pressed again in between
+        assert_eq!(presses(&[1, 0]), 0); // from before Hermium started to look
+    }
+
+    #[test]
+    fn a_side_button_does_what_fits_best() {
+        let hotkey = |text| Hotkey::parse(text).unwrap();
+        let hotkeys = [(1, hotkey("Mouse4")), (2, hotkey("Shift+Mouse4"))];
+        let (four, five) = (hotkey("Mouse4").key, hotkey("Mouse5").key);
+        assert_eq!(pressed(&hotkeys, four, 0), Some(1));
+        assert_eq!(pressed(&hotkeys, four, MOD_CONTROL), Some(1)); // crouching, for example
+        assert_eq!(pressed(&hotkeys, four, MOD_SHIFT), Some(2));
+        assert_eq!(pressed(&hotkeys, four, MOD_SHIFT | MOD_ALT), Some(2));
+        assert_eq!(pressed(&hotkeys, five, 0), None);
+        assert_eq!(pressed(&hotkeys[1..], four, MOD_CONTROL), None); // Shift isn't down
     }
 
     #[test]
@@ -198,6 +364,9 @@ mod tests {
             "Ctrl+A+B",
             "Alt+Space",
             "Hyper+F1",
+            "Mouse1", // you need this one for everything else
+            "Mouse6",
+            "Mouse4+F8",
         ] {
             assert!(Hotkey::parse(text).is_err(), "{text} should be rejected");
         }

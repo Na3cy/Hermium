@@ -138,7 +138,7 @@ can't be saved. Changing only the microphone volume doesn't do that.
 | Setting         | Default            | What it does                                         |
 | --------------- | ------------------ | ---------------------------------------------------- |
 | `clip_seconds`  | `30`               | How many seconds a saved clip contains (1 to 3600)   |
-| `hotkey`        | `Alt+F8`           | Shortcut that saves a clip, like `Ctrl+Shift+S` or `F9` |
+| `hotkey`        | `Alt+F8`           | Shortcut that saves a clip, like `Ctrl+Shift+S` or `F9`. `Mouse4` and `Mouse5` are the side buttons of a mouse. The game notices those too, so pick one it doesn't use. They don't work while a program that runs as administrator is in front |
 | `hold_seconds`  | `0`                | Holding the clip hotkey for half a second saves this many seconds instead, for example `120` (up to 3600). Tapping it still saves `clip_seconds`. `0` turns this off. Like a long extra hotkey, it takes disk space, not RAM. Also in the settings window |
 | `screenshot_hotkey` | `Alt+F7`       | Shortcut that saves a PNG screenshot; `""` turns it off |
 | `switch_hotkey` | `""`               | Shortcut that records the game in front right away, if another game is recorded. Without it, Hermium waits until a game has been in front for 20 seconds. `""` turns it off |
