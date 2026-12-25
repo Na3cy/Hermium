@@ -95,7 +95,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 - [x] Tap or hold: one key does two lengths
 - [ ] Mouse side buttons and controller buttons as hotkeys
 - [x] Clip names with the game, date and time
-- [ ] Your own file name template
+- [x] Your own file name template
 
 ### Phase 8: More sound options (medium)
 

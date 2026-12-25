@@ -9,6 +9,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Choose what new clips are called with the `clip_name` setting, for example `{date} {time} in {game}`. For now, you
+  can only change it in `settings.json`.
 - The installer includes `THIRD-PARTY-LICENSES.txt` and `Rust-LICENSES.html`, with the licences of the code and fonts inside Hermium.
 - Hermium's windows and popups have their own colors: ink blue, with wing green for the main button. They are always
   dark, also if Windows is in light mode. **Look** in the settings has three other looks to choose from.

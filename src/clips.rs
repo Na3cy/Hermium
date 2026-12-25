@@ -1,5 +1,6 @@
 //! The clips on your PC: finding them in the clips folder, and giving them another name.
 
+use crate::clip_name::ClipName;
 use crate::{log, shrink};
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
@@ -13,6 +14,9 @@ const UNFINISHED: &str = ".mp4.unfinished";
 
 /// The first word of the name of a clip that is not from a game.
 pub const NO_GAME: &str = "Clip";
+
+/// How the name of a small version for Discord ends.
+pub const SMALL: &str = "-small";
 
 /// A video in the clips folder. If the file changes, it counts as a different clip, so the clip
 /// list knows that it needs a new picture.
@@ -112,13 +116,14 @@ fn videos(folder: &Path, game: Option<&str>) -> Vec<Clip> {
 /// The clip in `folder` that was saved last. Small versions for Discord don't count.
 pub fn newest(folder: &Path) -> Option<PathBuf> {
     let mut clips = list(folder).into_iter().map(|clip| clip.path);
-    clips.find(|clip| !name(clip).ends_with("-small"))
+    clips.find(|clip| !name(clip).ends_with(SMALL))
 }
 
 /// Deletes the oldest clips in `folder` for good, until the others are at most `limit` bytes
-/// together. Not to the Recycle Bin, because files in there still take up space.
-pub fn make_room(folder: &Path, limit: u64) {
-    for clip in over_limit(&list(folder), limit) {
+/// together. Not to the Recycle Bin, because files in there still take up space. `names` is what
+/// clips are called now.
+pub fn make_room(folder: &Path, limit: u64, names: &ClipName) {
+    for clip in over_limit(&list(folder), limit, names) {
         let name = name(&clip.path);
         match std::fs::remove_file(&clip.path) {
             Ok(()) => log::say(&format!("Over the storage limit, so {name} is deleted.")),
@@ -167,11 +172,11 @@ fn leftovers(folder: &Path) -> Vec<PathBuf> {
 ///
 /// Only clips with a name from Hermium count and can go. One you renamed is always kept, and so is
 /// the newest one, even if it is bigger than the limit.
-fn over_limit(clips: &[Clip], limit: u64) -> Vec<&Clip> {
+fn over_limit<'a>(clips: &'a [Clip], limit: u64, names: &ClipName) -> Vec<&'a Clip> {
     let mut total = 0;
     clips
         .iter()
-        .filter(|clip| has_our_name(clip))
+        .filter(|clip| has_our_name(clip, names))
         .enumerate()
         .filter_map(|(place, clip)| {
             total += clip.size;
@@ -181,11 +186,10 @@ fn over_limit(clips: &[Clip], limit: u64) -> Vec<&Clip> {
 }
 
 /// Whether Hermium made up the name of this clip, like `VALORANT 2026-12-22 14-20-55`, with
-/// `-2`, `-trimmed` or `-small` after it. The first word must be the clip's game folder, or `Clip`
-/// outside a game folder. Capital letters don't matter, just like in Windows. Names from older
-/// versions, like `clip-1797720636`, count too. They always have 10 digits, so `clip-1` is a name
-/// you gave it.
-fn has_our_name(clip: &Clip) -> bool {
+/// `-2`, `-trimmed` or `-small` after it. That is a name like `names`, or like the default ones. The
+/// game must be the clip's game folder, or `Clip` outside a game folder. Names from older versions,
+/// like `clip-1797720636`, count too. They always have 10 digits, so `clip-1` is a name you gave it.
+fn has_our_name(clip: &Clip, names: &ClipName) -> bool {
     let name = name(&clip.path);
     let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
     let endings_are_ours = |endings: &str| {
@@ -196,26 +200,15 @@ fn has_our_name(clip: &Clip) -> bool {
     // Older versions: `clip-1797720636`, `clip-1797720636-2`, `clip-1797720636-trimmed-small`.
     if let Some(rest) = name.strip_prefix("clip-") {
         let seconds = rest.split('-').next().unwrap_or_default();
-        return seconds.len() == 10 && number(seconds) && endings_are_ours(rest);
+        if seconds.len() == 10 && number(seconds) && endings_are_ours(rest) {
+            return true;
+        }
     }
-    let first_word = clip.game.as_deref().unwrap_or(NO_GAME);
-    let Some(rest) = name
-        .split_at_checked(first_word.len())
-        .filter(|(word, _)| word.eq_ignore_ascii_case(first_word))
-        .and_then(|(_, rest)| rest.strip_prefix(' '))
-    else {
-        return false;
-    };
-    // The time is always as long as `2026-12-22 14-20-55`.
-    let Some((time, endings)) = rest.split_at_checked(19) else {
-        return false;
-    };
-    let time_is_ours = time.bytes().enumerate().all(|(place, b)| match place {
-        4 | 7 | 13 | 16 => b == b'-',
-        10 => b == b' ',
-        _ => b.is_ascii_digit(),
-    });
-    time_is_ours && (endings.is_empty() || endings.strip_prefix('-').is_some_and(endings_are_ours))
+    let game = clip.game.as_deref().unwrap_or(NO_GAME);
+    [names, &ClipName::default()]
+        .into_iter()
+        .filter_map(|names| names.ending(&name, game))
+        .any(|rest| rest.is_empty() || rest.strip_prefix('-').is_some_and(endings_are_ours))
 }
 
 /// The name of a clip, without its folder and without `.mp4`.
@@ -232,8 +225,8 @@ pub fn allowed_in_name(letter: char) -> bool {
 /// The name of the clip that `small` is the small version of, or `None` if its name doesn't end with
 /// `-small`, in capitals or not.
 fn big_name(small: &str) -> Option<&str> {
-    let (big, ending) = small.split_at_checked(small.len().checked_sub("-small".len())?)?;
-    ending.eq_ignore_ascii_case("-small").then_some(big)
+    let (big, ending) = small.split_at_checked(small.len().checked_sub(SMALL.len())?)?;
+    ending.eq_ignore_ascii_case(SMALL).then_some(big)
 }
 
 /// Gives a clip another name. Never replaces another file, and never takes the name of a deleted
@@ -386,7 +379,7 @@ mod tests {
         ]
         .map(clip);
         let names = |limit| -> Vec<String> {
-            let clips = over_limit(&clips, limit);
+            let clips = over_limit(&clips, limit, &ClipName::default());
             clips.iter().map(|clip| name(&clip.path)).collect()
         };
         assert_eq!(names(40), [""; 0]); // exactly full is fine, and "my ace" doesn't count
@@ -422,10 +415,43 @@ mod tests {
                 .unwrap();
         }
 
-        make_room(&folder, 20);
+        make_room(&folder, 20, &ClipName::default());
         let left: Vec<bool> = files.iter().map(|file| file.exists()).collect();
         assert_eq!(left, [true, false, true, true, true]);
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn making_room_knows_the_names_you_chose() {
+        let folder = folder("room-names");
+        let game = folder.join("VALORANT");
+        std::fs::create_dir(&game).unwrap();
+        let files = [
+            game.join("my ace.mp4"),                                 // renamed
+            game.join("2026-12-22 14-20-51 in VALORANT my ace.mp4"), // renamed too
+            game.join("2026-12-22 14-20-52 in VALORANT.mp4"),
+            game.join("VALORANT 2026-12-22 14-20-53.mp4"), // from before you chose a name
+            game.join("2026-12-22 14-20-54 in VALORANT.mp4"),
+            folder.join("2026-12-22 14-20-55 in Clip.mp4"),
+        ];
+        for (seconds, path) in (100..).zip(&files) {
+            save(path, seconds);
+            let file = std::fs::File::options().write(true).open(path).unwrap();
+            file.set_len(10).unwrap();
+            file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds))
+                .unwrap();
+        }
+
+        let names = ClipName::parse("{date} {time} in {game}").unwrap();
+        make_room(&folder, 20, &names);
+        let left: Vec<bool> = files.iter().map(|file| file.exists()).collect();
+        assert_eq!(left, [true, true, false, false, true, true]);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Whether Hermium made up the name of `clip`, if you never changed `clip_name`.
+    fn ours_by_default(clip: &Clip) -> bool {
+        has_our_name(clip, &ClipName::default())
     }
 
     #[test]
@@ -438,7 +464,7 @@ mod tests {
             "Clip 2026-12-22 14-20-55-2",
             "Clip 2026-12-22 14-20-55-trimmed-small",
         ] {
-            assert!(has_our_name(&clip(ours)), "{ours}");
+            assert!(ours_by_default(&clip(ours)), "{ours}");
         }
         for other in [
             "clip",
@@ -462,18 +488,45 @@ mod tests {
             "ace 2026-12-22 14-20-55",
             "VALORANT 2026-12-22 14-20-55", // only in the folder of VALORANT
         ] {
-            assert!(!has_our_name(&clip(other)), "{other}");
+            assert!(!ours_by_default(&clip(other)), "{other}");
         }
-        assert!(has_our_name(&valorant_clip(
+        assert!(ours_by_default(&valorant_clip(
             "VALORANT 2026-12-22 14-20-55-small"
         )));
         // The folder was already there, with other capital letters.
-        assert!(has_our_name(&valorant_clip("Valorant 2026-12-22 14-20-55")));
-        assert!(has_our_name(&valorant_clip("clip-1797720612")));
-        assert!(!has_our_name(&valorant_clip("Clip 2026-12-22 14-20-55")));
-        assert!(!has_our_name(&valorant_clip(
+        assert!(ours_by_default(&valorant_clip(
+            "Valorant 2026-12-22 14-20-55"
+        )));
+        assert!(ours_by_default(&valorant_clip("clip-1797720612")));
+        assert!(!ours_by_default(&valorant_clip("Clip 2026-12-22 14-20-55")));
+        assert!(!ours_by_default(&valorant_clip(
             "my VALORANT 2026-12-22 14-20-55"
         )));
+    }
+
+    #[test]
+    fn knows_the_names_you_chose_too() {
+        let names = ClipName::parse("{date} {time} in {game}").unwrap();
+        for ours in [
+            "2026-12-22 14-20-55 in VALORANT",
+            "2026-12-22 14-20-55 in VALORANT-2-trimmed-small",
+            "VALORANT 2026-12-22 14-20-55", // from before you chose another name
+            "clip-1797720612",
+        ] {
+            assert!(has_our_name(&valorant_clip(ours), &names), "{ours}");
+        }
+        for other in [
+            "2026-12-22 14-20-55 in VALORANT ace",
+            "2026-12-22 14-20-55 in Minecraft",
+            "2026-12-22 14-20-55",
+            "Ace",
+        ] {
+            assert!(!has_our_name(&valorant_clip(other), &names), "{other}");
+        }
+        let names = ClipName::parse("clip-{date} {time}").unwrap();
+        let ours = clip("clip-2026-12-22 14-20-55");
+        assert!(has_our_name(&ours, &names));
+        assert!(!has_our_name(&ours, &ClipName::default()));
     }
 
     #[test]
