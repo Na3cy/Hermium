@@ -712,7 +712,10 @@ fn record(
                 what = with_screen(target, &settings);
                 started = Instant::now();
                 match start(&settings, target, buffer, recorded, &mut crashes) {
-                    Ok(child) => ffmpeg = Some(child),
+                    Ok(child) => {
+                        ffmpeg = Some(child);
+                        picture.progress = lock(recorded).as_ref().map(|r| r.start.clone());
+                    }
                     Err(error) => {
                         if let Err(error) = after_failed_start(&settings, error, &mut crashes) {
                             return error;
@@ -748,7 +751,7 @@ fn record(
         }
 
         if ffmpeg.is_some()
-            && let Some(why) = picture.why_start_again(&settings, recorded)
+            && let Some(why) = picture.why_start_again(&settings)
         {
             stop(&mut ffmpeg, recorded);
             log::say(&format!("{why}, so the recording starts again."));
@@ -1030,6 +1033,10 @@ impl Crashes {
 struct PictureWatch {
     size: SizeWatch,
     still: StillWatch,
+    /// How far FFmpeg is. This is its own handle, because while a clip is being saved, the recording is
+    /// locked. That save may be waiting for FFmpeg to fill up a long still time, and starting again ends
+    /// that wait.
+    progress: Option<StartTime>,
 }
 
 impl PictureWatch {
@@ -1038,19 +1045,18 @@ impl PictureWatch {
         PictureWatch {
             size: SizeWatch::started(screens::size_now(settings.monitor)),
             still: StillWatch::default(),
+            progress: None,
         }
     }
 
     /// The reason to start again, or `None` if all is well.
-    fn why_start_again(&mut self, settings: &Settings, recorded: &Recorded) -> Option<String> {
+    fn why_start_again(&mut self, settings: &Settings) -> Option<String> {
         // A game changed the screen's resolution or shape. The picture was worked out for the old
         // size and would look stretched.
         if let Some((width, height)) = self.size.check(screens::size_now(settings.monitor)) {
             return Some(format!("The screen is {width} x {height} now"));
         }
-        let progress = lock(recorded)
-            .as_ref()
-            .and_then(|recording| recording.start.made_and_missing());
+        let progress = self.progress.as_ref().and_then(StartTime::made_and_missing);
         let filling = self.still.check(progress, settings.longest_clip());
         filling.then(|| "Something moves again after a long still time".to_string())
     }

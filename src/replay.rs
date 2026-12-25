@@ -321,7 +321,7 @@ pub fn buffer_args(
 /// FFmpeg says about 60 times a second how much video it has made. Now minus that is when the
 /// first picture was made, or a bit later if FFmpeg was slow for a moment or the screen stood
 /// still. So the earliest answer during a recording is the best one.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct StartTime(Arc<Mutex<Progress>>);
 
 /// What FFmpeg said about a recording.
