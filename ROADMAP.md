@@ -112,7 +112,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 - [ ] Recording modes: instant replay, record the whole session, or off
 - [ ] Desktop mode: record a monitor when no game is running, then switch to the game when one starts
 - [x] Switch to a game automatically after it has had focus for 20 seconds
-- [ ] Switch hotkey for games
+- [x] Switch hotkey for games
 - [ ] Long recording start/stop hotkey, and a bookmark hotkey during long recordings
 - [x] Per-game settings (quality, clip length)
 
