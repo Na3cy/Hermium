@@ -9,6 +9,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Choose what new clips are called with the `clip_name` setting, for example `{date} {time} in {game}`. For now, you
+  can only change it in `settings.json`.
 - The side buttons of your mouse can be hotkeys: `Mouse4` and `Mouse5`, also with Ctrl, Alt, Shift or Win.
 - Buttons of an Xbox controller can be hotkeys too, one or more together, like `PadView+PadRB`.
 

@@ -9,6 +9,7 @@
 // can read what Hermium prints while you work on it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clip_name; // the code in clip_name.rs
 mod clips; // the code in clips.rs
 mod clips_window; // the code in clips_window.rs
 mod close; // the code in close.rs
@@ -320,7 +321,8 @@ impl App {
     fn take_screenshot(&self) -> Result<(PathBuf, String), String> {
         let folder = &self.settings.output_folder;
         create_folder(folder)?; // its drive may have been plugged in after Hermium started
-        let output = replay::unique_path(folder, "Screenshot", &log::now_for_file_name(), "png");
+        let name = format!("Screenshot {}", log::now_for_file_name());
+        let output = replay::unique_path(folder, &name, "png");
         screenshot::take(&self.settings, &output).map_err(|e| e.to_string())?;
         Ok((output, "Screenshot saved".to_string()))
     }
@@ -334,8 +336,9 @@ impl App {
         };
         let folder = self.settings.output_folder.join(&recording.game_folder);
         create_folder(&folder)?;
-        let now = log::now_for_file_name();
-        let output = replay::unique_path(&folder, first_word(&recording.game_folder), &now, "mp4");
+        let game = game_in_name(&recording.game_folder);
+        let name = self.settings.names().fill(game, &log::now_for_file_name());
+        let output = replay::unique_path(&folder, &name, "mp4");
         let sounds = &recording.sounds;
         // Use the settings the buffer was recorded with. The current ones may be newer. Only the
         // volume can still be changed afterwards.
@@ -370,7 +373,8 @@ impl App {
             return; // keep everything
         }
         let folder = self.settings.output_folder.clone();
-        std::thread::spawn(move || clips::make_room(&folder, limit));
+        let names = self.settings.names();
+        std::thread::spawn(move || clips::make_room(&folder, limit, &names));
     }
 
     /// Makes a small version of the newest clip. This takes a few seconds, so it runs on its
@@ -1368,8 +1372,8 @@ fn settings_changed_at() -> Option<SystemTime> {
         .ok()
 }
 
-/// The first word of a clip's name: its game, or `Clip` when no game was found.
-fn first_word(game_folder: &str) -> &str {
+/// What `{game}` becomes in a clip's name: its game, or `Clip` when no game was found.
+fn game_in_name(game_folder: &str) -> &str {
     if game_folder.is_empty() {
         clips::NO_GAME
     } else {

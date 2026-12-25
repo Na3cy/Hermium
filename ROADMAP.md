@@ -96,7 +96,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 - [x] Mouse side buttons as hotkeys
 - [x] Controller buttons as hotkeys
 - [x] Clip names with the game, date and time
-- [ ] Your own file name template
+- [x] Your own file name template
 
 ### Phase 8: More sound options (medium)
 

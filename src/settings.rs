@@ -6,6 +6,7 @@
 //!
 //! If the file does not exist yet, Hermium creates it with the defaults below.
 
+use crate::clip_name::{self, ClipName, ClipNameError};
 use crate::hotkey::{Hotkey, HotkeyError};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -75,6 +76,8 @@ pub struct Settings {
     pub monitor: u32,
     /// Folder where videos are saved.
     pub output_folder: PathBuf,
+    /// What new clips are called. Hermium fills in `{game}`, `{date}` and `{time}`.
+    pub clip_name: String,
     /// "Shrink last clip" makes a file of at most this many megabytes. Discord allows 20 for
     /// free, 50 with Nitro Basic and up to 1000 with Nitro (checked in December 2026).
     pub upload_limit_mb: u32,
@@ -272,6 +275,7 @@ impl Default for Settings {
             codec: Codec::default(),
             monitor: 0,
             output_folder: home_folder().join("Videos").join("Hermium"),
+            clip_name: clip_name::DEFAULT.to_string(),
             upload_limit_mb: 20,
             storage_limit_gb: 0,
             start_with_windows: false,
@@ -294,6 +298,9 @@ pub enum SettingsError {
     /// The hotkey text is not valid.
     #[error(transparent)]
     Hotkey(#[from] HotkeyError),
+    /// Clips can't have a name like this.
+    #[error(transparent)]
+    ClipName(#[from] ClipNameError),
     /// Two hotkeys are the same key.
     #[error("every hotkey must be a different key")]
     SameHotkey,
@@ -379,6 +386,11 @@ impl Settings {
         }
     }
 
+    /// What new clips are called. `check` made sure that `clip_name` can be used.
+    pub fn names(&self) -> ClipName {
+        ClipName::parse(&self.clip_name).unwrap_or_default()
+    }
+
     /// The longest clip any hotkey saves, so the recording keeps at least that much.
     pub fn longest_clip(&self) -> u32 {
         let extras = self.extra_hotkeys.iter().map(|extra| extra.seconds);
@@ -401,6 +413,7 @@ impl Settings {
                 return Err(SettingsError::OutOfRange { name, min, max });
             }
         }
+        ClipName::parse(&self.clip_name)?;
         // Every key may do only one thing.
         let mut keys = vec![Hotkey::parse(&self.hotkey)?];
         if !self.screenshot_hotkey.is_empty() {
@@ -587,6 +600,15 @@ mod tests {
     fn typos_give_a_friendly_error() {
         let error = Settings::from_json("{ fps: 60 ").unwrap_err();
         assert!(error.to_string().contains("typo"));
+    }
+
+    #[test]
+    fn the_clip_name_must_be_one_that_works() {
+        assert_eq!(Settings::default().names(), ClipName::default());
+        let settings = Settings::from_json(r#"{ "clip_name": "{date} {time} {game}" }"#).unwrap();
+        assert_eq!(settings.names().fill("Clip", "a b"), "a b Clip");
+        let error = Settings::from_json(r#"{ "clip_name": "ace" }"#).unwrap_err();
+        assert!(matches!(error, SettingsError::ClipName(_)));
     }
 
     #[test]
