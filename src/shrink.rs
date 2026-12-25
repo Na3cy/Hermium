@@ -10,7 +10,7 @@
 
 use crate::encoder::{Encoder, NO_ENCODER, SMALLEST};
 use crate::settings::Codec;
-use crate::{clips, ffmpeg, job, memory};
+use crate::{clip_list, clips, ffmpeg, job, memory};
 use std::fs::File;
 use std::io::{BufRead, BufReader, ErrorKind};
 use std::os::windows::fs::OpenOptionsExt;
@@ -137,6 +137,7 @@ pub fn shrink(clip: &Path, limit_mb: u32, progress: &Progress) -> Result<Shrunk,
     let made = make(clip, limit_mb, length, &unfinished, progress);
     drop(claimed); // an open file can't get its real name
     finish(made, &unfinished, &output)?;
+    clip_list::add_copy(clip, &output);
     Ok(Shrunk::Made(output))
 }
 
