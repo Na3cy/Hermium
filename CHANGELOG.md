@@ -11,6 +11,15 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - Choose what new clips are called with the `clip_name` setting, for example `{date} {time} in {game}`. For now, you
   can only change it in `settings.json`.
+
+## [0.1.0-beta.5] - 2026-12-25
+
+The fifth test version. Clips are smoother on fast screens, and have the right length after moments without movement.
+Hermium's windows have a new look, it warns you if your game is on another screen, and it goes on by itself when
+another program has one of its files open.
+
+### Added
+
 - The installer includes `THIRD-PARTY-LICENSES.txt` and `Rust-LICENSES.html`, with the licences of the code and fonts inside Hermium.
 - Hermium's windows and popups have their own colors: ink blue, with wing green for the main button. They are always
   dark, also if Windows is in light mode. **Look** in the settings has three other looks to choose from.
@@ -41,7 +50,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Clips are smoother: on some screens, a 60 fps clip of a fast game only had about 55 different pictures a second, and
   the others were copies. Now it has 60. This needs an NVIDIA card and a constant frame rate.
 - Screenshots work if the name of your clips folder has `%d` in it, like `50%done`.
+- **Open clips folder** opens the right folder if you wrote it with `/`, like `D:/Clips`, or if it has a comma in its
+  name. If the folder isn't there, Hermium makes it again or says why it can't. Before, all of these opened Documents.
 - In a clip saved a few seconds after the recording started, the sound is no longer a bit early.
+- After a long moment in which nothing moves on the screen, a clip is no longer much longer than you asked for,
+  or too short. With a variable frame rate, its sound no longer slips away from the picture either.
 - If you save a clip after a minute or two without any movement on the screen, it has the new pictures too. It can take
   a while then, because Hermium waits until they are there. If nothing moved for more than 2 minutes and you save just
   when something moves again, that one clip can miss the first second or so of the movement.
@@ -116,8 +129,6 @@ full.
   while saving the settings no longer damages the file.
 - If a window of Hermium is already open, choosing it in the tray menu brings it to the front. Before, nothing happened.
 - Screenshots work again if the clips folder was deleted while Hermium runs, or its drive was plugged in later.
-- After a long moment in which nothing moves on the screen, a clip is no longer much longer than you asked for,
-  or too short. With a variable frame rate, its sound no longer slips away from the picture either.
 - In a clip saved right after the recording started, the sound could be a bit early.
 - If you close a game while another one is already open, clips of the second game get its own name and folder.
 

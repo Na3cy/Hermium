@@ -264,7 +264,7 @@ impl App {
     /// Does what a hotkey or a menu choice asks for.
     fn handle(&mut self, action: i32) {
         match action {
-            OPEN_CLIPS => open_with("explorer", &self.settings.output_folder),
+            OPEN_CLIPS => self.open_clips_folder(),
             OPEN_SETTINGS => {
                 show_window(&self.settings, &mut self.settings_window, SETTINGS_ARGUMENT);
             }
@@ -408,6 +408,16 @@ impl App {
             // With a ding, because you may be doing something else in the meantime.
             popup(&settings, &text, Ding::Always);
         }));
+    }
+
+    /// Shows the clips folder in File Explorer. Makes it again if it was deleted.
+    fn open_clips_folder(&self) {
+        let folder = &self.settings.output_folder;
+        if let Err(error) = create_folder(folder) {
+            self.warn(&format!("Can't open the clips folder: {error}"));
+        } else if !shell::open(folder) {
+            self.warn(&format!("Could not open {}", folder.display()));
+        }
     }
 
     /// Plays the newest clip in the video player Windows uses for it.
@@ -658,13 +668,6 @@ fn open_window(window: &mut Option<Child>, argument: &str) {
     match started {
         Ok(child) => *window = Some(child),
         Err(error) => log::problem(&format!("could not open the window: {error}")),
-    }
-}
-
-/// Opens `path` with a Windows program, for example a folder with File Explorer.
-fn open_with(program: &str, path: &Path) {
-    if let Err(error) = Command::new(program).arg(path).spawn() {
-        log::problem(&format!("could not open {}: {error}", path.display()));
     }
 }
 
