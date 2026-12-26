@@ -624,6 +624,7 @@ fn glue(
     save.args(["-f", "ffmetadata", "-i", CHAPTERS, "-map_chapters", &number])
         .args(replay::sound_args(&tracks))
         .args(["-t", &format!("{:.3}", length.as_secs_f64())])
+        .args(replay::game_args(&about.game_folder))
         .args(["-c:v", "copy"]);
     if let Some(tag) = &about.tag {
         save.args(["-tag:v", tag]);
