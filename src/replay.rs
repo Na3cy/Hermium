@@ -887,7 +887,7 @@ mod tests {
             game_args("Rocket League"),
             ["-metadata", "album=Rocket League"]
         );
-        assert!(game_args("").is_empty()); // your screen
+        assert_eq!(game_args("").len(), 0); // your screen
     }
 
     #[test]
