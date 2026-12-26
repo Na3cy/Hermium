@@ -39,6 +39,9 @@ pub struct Settings {
     pub extra_hotkeys: Vec<ExtraHotkey>,
     /// Record only while a game from the list is running. Turn it off to record all the time.
     pub game_detection: bool,
+    /// Record your screen while no listed game is running, and the game once one starts. Without
+    /// `game_detection` it makes no difference, because then the screen is always recorded.
+    pub desktop_mode: bool,
     /// Your own games to add to the list, by program name, for example `["MyGame.exe"]`.
     /// You can find the name in Task Manager, on the Details tab.
     pub extra_games: Vec<String>,
@@ -285,6 +288,7 @@ impl Default for Settings {
             switch_hotkey: String::new(),
             extra_hotkeys: Vec::new(),
             game_detection: true,
+            desktop_mode: false,
             extra_games: Vec::new(),
             per_game: Vec::new(),
             quality_preset: QualityPreset::default(),
