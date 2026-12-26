@@ -14,6 +14,7 @@ mod clip_name; // the code in clip_name.rs
 mod clips; // the code in clips.rs
 mod clips_window; // the code in clips_window.rs
 mod close; // the code in close.rs
+mod disk; // the code in disk.rs
 mod encoder; // the code in encoder.rs
 mod ffmpeg; // the code in ffmpeg.rs
 mod folder_picker; // the code in folder_picker.rs
@@ -22,6 +23,7 @@ mod hotkey; // the code in hotkey.rs
 mod instance; // the code in instance.rs
 mod job; // the code in job.rs
 mod log; // the code in log.rs
+mod long_recording; // the code in long_recording.rs
 mod memory; // the code in memory.rs
 mod message_box; // the code in message_box.rs
 mod picture; // the code in picture.rs
@@ -45,12 +47,14 @@ mod window; // the code in window.rs
 use encoder::Encoder;
 use games::Game;
 use hotkey::{Hotkey, HotkeyError};
+use long_recording::{LongError, LongRecording};
 use popup_window::Ding;
 use replay::{ReplayError, StartTime};
 use settings::Settings;
 use shrink::Shrunk;
 use sound::{Moment, Sound, Source};
 use status::Status;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -60,6 +64,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 use tray::Tray;
 use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
+use windows_sys::Win32::System::Threading::BELOW_NORMAL_PRIORITY_CLASS;
 
 fn main() -> ExitCode {
     show_crashes();
@@ -68,6 +73,7 @@ fn main() -> ExitCode {
         Some(SETTINGS_ARGUMENT) => settings_window::run(),
         Some(CLIPS_ARGUMENT) => clips_window::run(),
         Some(TRIM_ARGUMENT) => trim_window::run(),
+        Some(SAVE_ARGUMENT) => save_long_recordings(),
         _ => run(),
     };
     match result {
@@ -107,6 +113,8 @@ const SHOW_CLIPS: i32 = 9;
 const OPEN_LAST_CLIP: i32 = 10;
 /// Only a hotkey, not in the menu.
 const SWITCH_GAME: i32 = 11;
+/// Starts and stops a long recording. Not in the menu either.
+const LONG_RECORDING: i32 = 12;
 /// Not in the menu: settings.json changed.
 const RELOAD: i32 = 6;
 
@@ -116,12 +124,17 @@ const SETTINGS_ARGUMENT: &str = "--settings";
 const CLIPS_ARGUMENT: &str = "--clips";
 /// Starts Hermium as just the window for trimming the last clip.
 const TRIM_ARGUMENT: &str = "--trim";
+/// Starts Hermium without a window, to save long recordings and quit.
+const SAVE_ARGUMENT: &str = "--save-recordings";
 
 /// What is recorded if it isn't a game.
 const SCREEN: &str = "your screen";
 
 /// How often to check whether a game started or stopped, or the settings changed.
 const GAME_CHECK: Duration = Duration::from_secs(2);
+
+/// How long the popup about a saved long recording needs.
+const POPUP_TIME: Duration = Duration::from_secs(6);
 
 /// File Explorer counts this way too.
 const BYTES_PER_GB: u64 = 1024 * 1024 * 1024;
@@ -221,8 +234,10 @@ fn run() -> Result<(), String> {
     // In the background, so a slow drive doesn't hold up the start.
     let folder = app.settings.output_folder.clone();
     std::thread::spawn(move || clips::remove_leftovers(&folder));
+    // A crash or a power cut may have left a long recording that isn't saved yet.
+    save_long_recordings_later();
     app.claim_screenshot_key();
-    app.claim_switch_key();
+    app.claim_bonus_keys();
     app.claim_extra_keys();
     log::say(&format!(
         "(A clip can only hold what was recorded since the recording started, so the full {} seconds are ready after {} seconds.)",
@@ -251,6 +266,10 @@ struct Recording {
     sounds: Vec<Sound>,
     /// When the first picture was recorded. Needed to add the right sound.
     start: StartTime,
+    /// Whether it still goes on.
+    running: bool,
+    /// The long recording that is running or was just ended, if any.
+    long: Option<LongRecording>,
 }
 
 /// Everything the main thread needs to do what the hotkeys and the menu ask for.
@@ -297,11 +316,16 @@ impl App {
                     &mut self.trim_window,
                 ];
                 windows.into_iter().flatten().for_each(close::ask);
+                if let Some(recording) = lock(&self.recorded).as_mut() {
+                    end_long_recording(recording, "You quit Hermium");
+                }
+                save_long_recordings_later(); // also one that was still being ended
                 log::say("Hermium quit.");
                 std::process::exit(0);
             }
             TAKE_SCREENSHOT => self.report(self.take_screenshot()),
             SWITCH_GAME => self.switch.store(true, Ordering::Relaxed),
+            LONG_RECORDING => self.start_or_end_long_recording(),
             _ => {
                 // An extra hotkey saves its own length, the normal one the usual length or the
                 // one for holding it.
@@ -383,6 +407,54 @@ impl App {
             format!("Clip saved, but some sound is missing: {problems}")
         };
         Ok((output, text))
+    }
+
+    /// The hotkey for long recordings: the first press starts one, the next one ends it.
+    fn start_or_end_long_recording(&self) {
+        let mut recorded = lock(&self.recorded);
+        let Some(recording) = recorded.as_mut().filter(|recording| recording.running) else {
+            return self.warn("No long recording: no game is being recorded right now");
+        };
+        match &mut recording.long {
+            Some(long) if long.running().is_some() => {
+                long.end();
+                log::say("The long recording ended. Saving it...");
+                popup(&self.settings, "Saving the recording...", Ding::Never);
+            }
+            // Its last piece is still being copied. That takes a second or two.
+            Some(long) if long.is_busy() => {}
+            _ => match self.start_long_recording(recording) {
+                Ok(long) => {
+                    recording.long = Some(long);
+                    let key = &self.settings.record_hotkey;
+                    log::say("A long recording started.");
+                    let text = format!("Long recording started\nPress {key} to stop it");
+                    popup(&self.settings, &text, Ding::Never);
+                }
+                Err(error) => self.warn(&format!("The long recording didn't start: {error}")),
+            },
+        }
+    }
+
+    fn start_long_recording(&self, recording: &Recording) -> Result<LongRecording, LongError> {
+        let game = game_in_name(&recording.game_folder);
+        let clip = self.settings.names().fill(game, &log::now_for_file_name());
+        let source = long_recording::Source {
+            buffer: &self.buffer,
+            recorded: &recording.settings,
+            sounds: &recording.sounds,
+            start: &recording.start,
+            game_folder: &recording.game_folder,
+            name: long_recording::name(&clip),
+        };
+        let settings = self.settings.clone();
+        LongRecording::start(source, &self.settings, move |result| {
+            if let Err(error) = result {
+                let text = format!("The long recording stopped: {error}. Saving what is there");
+                warn(&settings, &text);
+            }
+            save_long_recordings_later();
+        })
     }
 
     /// Deletes the oldest clips if there are more than the storage limit allows. On its own
@@ -501,6 +573,7 @@ impl App {
         hotkey::release(SAVE_CLIP);
         hotkey::release(TAKE_SCREENSHOT);
         hotkey::release(SWITCH_GAME);
+        hotkey::release(LONG_RECORDING);
         let mut clip_key = claim(SAVE_CLIP, &new.hotkey);
         if let Err(error) = &clip_key
             && new.hotkey != self.settings.hotkey
@@ -515,7 +588,7 @@ impl App {
         }
         self.settings = new;
         self.claim_screenshot_key();
-        self.claim_switch_key();
+        self.claim_bonus_keys();
         self.claim_extra_keys();
         // This only fails if the recording thread is gone, and then Hermium stops anyway.
         let _ = self.updates.send(self.settings.clone());
@@ -535,15 +608,26 @@ impl App {
         }
     }
 
-    /// The key for switching games is a bonus too.
-    fn claim_switch_key(&self) {
-        let key = &self.settings.switch_hotkey;
-        if key.is_empty() {
-            return; // it is turned off
-        }
-        match claim(SWITCH_GAME, key) {
-            Ok(()) => log::say(&format!("Press {key} to record the game in front.")),
-            Err(error) => self.warn(&format!("{key} doesn't work: {error}")),
+    /// The keys for switching games and for long recordings are a bonus too.
+    fn claim_bonus_keys(&self) {
+        let keys = [
+            (
+                SWITCH_GAME,
+                &self.settings.switch_hotkey,
+                "record the game in front",
+            ),
+            (
+                LONG_RECORDING,
+                &self.settings.record_hotkey,
+                "start and stop a long recording",
+            ),
+        ];
+        // An empty one is turned off.
+        for (action, key, what) in keys.into_iter().filter(|(_, key, _)| !key.is_empty()) {
+            match claim(action, key) {
+                Ok(()) => log::say(&format!("Press {key} to {what}.")),
+                Err(error) => self.warn(&format!("{key} doesn't work: {error}")),
+            }
         }
     }
 
@@ -628,6 +712,79 @@ fn lock(recorded: &Recorded) -> MutexGuard<'_, Option<Recording>> {
     // "Poisoned" means another thread crashed while holding the lock. The value is only ever
     // replaced as a whole, so it is still fine to use.
     recorded.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Ends the long recording if there is one, and waits until it doesn't need the buffer anymore. `why`
+/// is what to tell the person. Starting to record again empties the buffer, so call this before.
+fn end_long_recording(recording: &mut Recording, why: &str) {
+    let Some(ending) = recording.long.take() else {
+        return;
+    };
+    if ending.running().is_some() {
+        let text = format!("{why}, so the long recording ended. Saving it...");
+        log::say(&text);
+        popup(&ending.settings, &text, Ding::Never);
+    }
+    ending.end_and_wait();
+}
+
+/// Starts Hermium a second time to save the long recordings that ended, if there are any. It doesn't
+/// stop when this one does.
+fn save_long_recordings_later() {
+    let is_there = std::fs::read_dir(long_recording::folder())
+        .is_ok_and(|mut recordings| recordings.next().is_some());
+    if is_there {
+        let started = std::env::current_exe().and_then(|exe| {
+            Command::new(exe)
+                .arg(SAVE_ARGUMENT)
+                .creation_flags(BELOW_NORMAL_PRIORITY_CLASS) // your game goes first
+                .spawn()
+        });
+        if let Err(error) = started {
+            log::problem(&format!("could not save the long recording: {error}"));
+        }
+    }
+}
+
+/// What the second Hermium does: saves the long recordings, and says so.
+fn save_long_recordings() -> Result<(), String> {
+    let settings = Settings::load().map_err(|error| error.to_string())?;
+    popup_window::use_look(settings.look);
+    if let Err(error) = popup_window::start() {
+        log::problem(&format!("warning: {error}."));
+    }
+    let mut said = false;
+    long_recording::save_all(
+        &long_recording::folder(),
+        &settings.output_folder,
+        |saved| {
+            match saved {
+                Ok((output, length)) => {
+                    log::say(&format!("Saved {}", output.display()));
+                    let length = long_recording::in_words(length);
+                    let text = format!("Recording saved: {length}");
+                    popup(&settings, &text, saved_ding(&settings));
+                }
+                Err(LongError::NothingRecorded) => {
+                    warn(
+                        &settings,
+                        "The long recording is empty, so there is nothing to save",
+                    );
+                }
+                Err(error) => {
+                    let text = format!(
+                        "The long recording isn't saved yet: {error}. Hermium tries it again when it starts"
+                    );
+                    warn(&settings, &text);
+                }
+            }
+            said = true;
+        },
+    );
+    if said {
+        std::thread::sleep(POPUP_TIME); // the popup goes away with this Hermium
+    }
+    Ok(())
 }
 
 /// How long a clip is: `asked` for an extra hotkey, or the usual length in `settings` (the
@@ -741,7 +898,7 @@ fn record(
         if let Some(child) = &mut ffmpeg
             && let Ok(Some(status)) = child.try_wait()
         {
-            stop(&mut ffmpeg, recorded);
+            stop(&mut ffmpeg, recorded, "The recording stopped by itself");
             let problem = why_stopped(status);
             if let Err(error) = after_crash(&settings, &problem, &mut crashes, started.elapsed()) {
                 return error;
@@ -772,7 +929,7 @@ fn record(
             Ok(None) => {
                 crashes.start_over(); // also if it closed before starting again
                 if ffmpeg.is_some() {
-                    stop(&mut ffmpeg, recorded);
+                    stop(&mut ffmpeg, recorded, "The game closed");
                     say_nothing_to_record(&settings, &playing);
                     game_place = ScreenWatch::default(); // the next time it may be elsewhere
                 }
@@ -781,7 +938,7 @@ fn record(
             // next clips get the right name.
             Ok(Some(target)) if ffmpeg.is_some() && target != playing => {
                 say_other_game(target, &playing);
-                stop(&mut ffmpeg, recorded);
+                stop(&mut ffmpeg, recorded, "Hermium records something else now");
                 playing = target.to_string();
                 restarting = true;
             }
@@ -797,16 +954,16 @@ fn record(
         if ffmpeg.is_some()
             && let Some(why) = picture.why_start_again(&settings)
         {
-            stop(&mut ffmpeg, recorded);
+            stop(&mut ffmpeg, recorded, &why);
             log::say(&format!("{why}, so the recording starts again."));
             restarting = true;
         }
 
         game_place.watch(ffmpeg.is_some(), games.as_deref(), &playing, &settings);
 
-        update_status(&settings, buffer, recorded, |start| {
+        update_status(&settings, buffer, recorded, |start, long| {
             if ffmpeg.is_some() {
-                Status::recording(&what, start)
+                Status::recording(&what, start, long)
             } else if restarting {
                 Status::Restarting
             } else {
@@ -823,7 +980,7 @@ fn record(
             };
             let new_here = new.for_game(&playing);
             if recorded_differently(&settings, &new_here) {
-                stop(&mut ffmpeg, recorded);
+                stop(&mut ffmpeg, recorded, "The settings changed");
             }
             (settings, yours) = (new_here, new);
         }
@@ -845,16 +1002,18 @@ fn say_unknown_games(settings: &Settings, games: &[Game]) {
 }
 
 /// Changes what the tray icon says. `status` gets the time of the first picture, if there is
-/// something to save. Does nothing while a clip is being saved: there is always a next time.
+/// something to save, and how long a long recording runs. Does nothing while a clip is being saved:
+/// there is always a next time.
 fn update_status<'a>(
     settings: &Settings,
     buffer: &Path,
     recorded: &Recorded,
-    status: impl FnOnce(Option<Moment>) -> Status<'a>,
+    status: impl FnOnce(Option<Moment>, Option<Duration>) -> Status<'a>,
 ) {
     if let Ok(recorded) = recorded.try_lock() {
         let start = recorded.as_ref().and_then(|r| r.start.get(buffer));
-        tray::show_status(&status(start).text(settings.clip_seconds));
+        let long = recorded.as_ref().and_then(|r| r.long.as_ref()?.running());
+        tray::show_status(&status(start, long).text(settings.clip_seconds));
     }
 }
 
@@ -1363,6 +1522,8 @@ fn start(
             },
             sounds,
             start,
+            running: true,
+            long: None,
         });
         ffmpeg
     };
@@ -1441,12 +1602,14 @@ fn end(ffmpeg: &mut Child) {
 }
 
 /// Stops the recording, if there is one. What was recorded can still be saved.
-fn stop(ffmpeg: &mut Option<Child>, recorded: &Recorded) {
+fn stop(ffmpeg: &mut Option<Child>, recorded: &Recorded, why: &str) {
     if let Some(mut child) = ffmpeg.take() {
         end(&mut child);
     }
     if let Some(recording) = lock(recorded).as_mut() {
         recording.sounds.iter_mut().for_each(Sound::stop);
+        recording.running = false;
+        end_long_recording(recording, why);
     }
 }
 

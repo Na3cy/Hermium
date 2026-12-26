@@ -262,15 +262,48 @@ impl Sound {
         self.stopped.unwrap_or_else(Moment::now)
     }
 
-    /// Copies the sound between two moments into the file `output`. Anything that was not
-    /// recorded becomes silence, so the result always has the right length.
+    /// Copies the sound between two moments into the file `output`, see `Listener::copy`.
     pub fn copy(&self, from: Moment, until: Moment, output: &Path) -> Result<(), SoundError> {
+        let mut output = std::io::BufWriter::new(File::create(output)?);
+        self.listener().copy(from, until, &mut output)?;
+        output.flush()?;
+        Ok(())
+    }
+
+    /// Something that can copy this sound by itself, also while a clip is being saved.
+    pub fn listener(&self) -> Listener {
+        Listener {
+            shared: self.shared.clone(),
+            path: self.path.clone(),
+            size: self.size,
+        }
+    }
+}
+
+/// Copies what a `Sound` records.
+#[derive(Debug)]
+pub struct Listener {
+    shared: Arc<Shared>,
+    path: PathBuf,
+    /// How many samples fit in the file.
+    size: i64,
+}
+
+impl Listener {
+    /// Adds the sound between two moments to `output`. Anything that was not recorded becomes
+    /// silence, so the result always has the right length.
+    pub fn copy(
+        &self,
+        from: Moment,
+        until: Moment,
+        output: &mut impl Write,
+    ) -> Result<(), SoundError> {
         let from = from.samples_since(self.shared.start);
         let until = until.samples_since(self.shared.start);
         // Sound arrives a moment after it was played. Wait for the last bit, but not forever.
         let written = || self.shared.written.load(Ordering::Acquire);
         let started = Instant::now();
-        while self.stopped.is_none()
+        while !self.shared.stop.load(Ordering::Relaxed)
             && written() < until
             && started.elapsed() < Duration::from_millis(500)
         {
@@ -278,9 +311,7 @@ impl Sound {
         }
         let mut tape = Tape::new(File::open(&self.path)?, self.size);
         tape.written = written();
-        let mut output = std::io::BufWriter::new(File::create(output)?);
-        tape.copy(from, until, &mut output)?;
-        output.flush()?;
+        tape.copy(from, until, output)?;
         Ok(())
     }
 }

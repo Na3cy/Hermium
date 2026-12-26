@@ -21,6 +21,7 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Hardware encoding on NVIDIA graphics cards (NVENC)
 - [x] No NVIDIA card? Then your processor makes the video, up to 720p at 60 fps or 1080p at 30 fps
 - [x] Instant replay: press a hotkey to save the last 30 seconds, instantly (no re-encoding)
+- [x] Long recordings: start and stop one with a hotkey, for example for a whole match (off until you choose a key)
 - [x] Tray icon with a menu: save a clip, open the last clip, your clips, trim or shrink the last clip, open the clips folder or the settings, quit
 - [x] Point at the tray icon to see what is recorded and how many seconds are ready to save
 - [x] Settings window, opened from the tray icon
@@ -142,6 +143,7 @@ can't be saved. Changing only the microphone volume doesn't do that.
 | `hold_seconds`  | `0`                | Holding the clip hotkey for half a second saves this many seconds instead, for example `120` (up to 3600). Tapping it still saves `clip_seconds`. `0` turns this off. Like a long extra hotkey, it takes disk space, not RAM. Also in the settings window |
 | `screenshot_hotkey` | `Alt+F7`       | Shortcut that saves a PNG screenshot; `""` turns it off |
 | `switch_hotkey` | `""`               | Shortcut that records the game in front right away, if another game is recorded. Without it, Hermium waits until a game has been in front for 20 seconds. `""` turns it off |
+| `record_hotkey` | `""`               | Shortcut that starts a long recording, for example of a whole match, and stops it again. You can still save clips in between. It also stops by itself when the game closes, when Hermium starts to record something else (another game, or your screen with `desktop_mode`), when you quit Hermium, and before the disk is full. The video is in your clips folder a minute or two later, and `storage_limit_gb` never deletes it. While it runs, an hour at Standard quality takes about 6 GB on the disk with Windows, and 0.7 GB more with a microphone. Saving needs that much again for a moment, on the disk with your clips. `""` turns it off |
 | `extra_hotkeys` | `[]`               | More clip hotkeys, each with its own length, for example `[{ "hotkey": "Alt+F6", "seconds": 15 }]`. Hermium keeps enough recording for the longest one. That takes disk space, not RAM: an hour (`3600`) at Standard quality is about 6 GB, or 7 GB with a microphone. Avoid keys other apps already use, like Alt+F9 and Alt+F10 (NVIDIA's overlay). Also in the settings window |
 | `game_detection` | `true`            | Record only while a listed game is running; `false` records all the time. If two of them are open, Hermium switches to the one that has been in front for 20 seconds |
 | `desktop_mode`  | `false`            | `true` records your screen while no listed game is running, and the game once one starts. The recording starts again at every change, so save a clip of a game before you close it |
