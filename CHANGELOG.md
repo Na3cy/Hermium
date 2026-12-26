@@ -20,6 +20,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Hermium remembers which clips it saved. So the storage limit never deletes a video from another program, whatever
   your clips are called.
 - The side buttons of your mouse can be hotkeys: `Mouse4` and `Mouse5`, also with Ctrl, Alt, Shift or Win.
+- Buttons of an Xbox controller can be hotkeys too, one or more together, like `PadView+PadRB`.
 
 ## [0.1.0-beta.5] - 2026-12-25
 

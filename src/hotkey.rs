@@ -8,11 +8,13 @@
 //! Windows doesn't do this for the side buttons of a mouse. If one of them is a hotkey, Hermium looks
 //! about 60 to 100 times a second whether it is down. That doesn't touch the game either. There is
 //! another way, a "hook", but then every movement of the mouse would have to wait for Hermium.
+//! It looks at the buttons of a controller just as often, see controller.rs.
 
 // Talking to Windows directly needs `unsafe` Rust: the compiler cannot check
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
+use crate::controller::{self, Controllers};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -37,21 +39,25 @@ const SIDE_BUTTONS: [(&str, u32); 2] = [
     ("mouse5", VK_XBUTTON2 as u32),
 ];
 
-/// How often to look whether a side button is down.
+/// How often to look whether a button of the mouse or a controller is down.
 const BUTTON_CHECK: Duration = Duration::from_millis(10);
 
 /// A shortcut such as `Alt+F8`: modifier keys plus one normal key or a side button of the mouse.
+/// Or one or more buttons of a controller, such as `PadView+PadRB`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Hotkey {
     modifiers: u32,
+    /// The normal key or the side button. 0 if this is for a controller.
     key: u32,
+    /// The buttons of a controller that have to be down together. 0 if this is not for one.
+    buttons: u16,
 }
 
 /// What can go wrong with a hotkey.
 #[derive(Debug, thiserror::Error)]
 pub enum HotkeyError {
     #[error(
-        "\"{0}\" is not a hotkey Hermium understands. Use something like \"Alt+F8\", \"Ctrl+Shift+S\" or \"Mouse4\""
+        "\"{0}\" is not a hotkey Hermium understands. Use something like \"Alt+F8\", \"Ctrl+Shift+S\", \"Mouse4\" or \"PadView+PadRB\""
     )]
     Invalid(String),
     #[error("could not use {0}. Another program may already use it, so pick a different hotkey")]
@@ -61,12 +67,18 @@ pub enum HotkeyError {
 impl Hotkey {
     /// Reads text like `Ctrl+Shift+F9`. Modifiers: Ctrl, Alt, Shift, Win.
     /// Keys: A to Z, 0 to 9, F1 to F24, and Mouse4 and Mouse5 for the side buttons of a mouse.
+    /// Or only buttons of a controller, like `PadView+PadRB`.
     pub fn parse(text: &str) -> Result<Hotkey, HotkeyError> {
         let invalid = || HotkeyError::Invalid(text.to_string());
         let mut modifiers = MOD_NOREPEAT; // holding the key down counts as one press
         let mut key = None;
+        let mut buttons = 0;
 
         for part in text.split('+').map(str::trim) {
+            if let Some(button) = controller::button(part) {
+                buttons |= button;
+                continue;
+            }
             match part.to_ascii_lowercase().as_str() {
                 "ctrl" | "control" => modifiers |= MOD_CONTROL,
                 "alt" => modifiers |= MOD_ALT,
@@ -76,9 +88,16 @@ impl Hotkey {
                 _ => return Err(invalid()), // two normal keys
             }
         }
+        if buttons != 0 && (key.is_some() || modifiers != MOD_NOREPEAT) {
+            return Err(invalid()); // half on the keyboard and half on the controller
+        }
+        if buttons == 0 && key.is_none() {
+            return Err(invalid());
+        }
         Ok(Hotkey {
             modifiers,
-            key: key.ok_or_else(invalid)?,
+            key: key.unwrap_or(0),
+            buttons,
         })
     }
 
@@ -93,9 +112,9 @@ impl Hotkey {
     /// Asks Windows to send this program a message whenever the hotkey is pressed.
     /// Fails if another program (or another Hermium) already uses it.
     /// `id` is a number we pick; `wait_for_presses` hands it back so we know which hotkey it was.
-    /// A side button of the mouse always works, because other programs can use it too.
+    /// Buttons of the mouse and a controller always work, because other programs can use them too.
     pub fn register(self, id: i32, name: &str) -> Result<(), HotkeyError> {
-        if self.is_side_button() {
+        if self.buttons != 0 || self.is_side_button() {
             watch_button(id, self);
             return Ok(());
         }
@@ -107,6 +126,15 @@ impl Hotkey {
             return Err(HotkeyError::InUse(name.to_string()));
         }
         Ok(())
+    }
+
+    /// Whether the key is down right now, or all buttons of the controller.
+    fn is_down(self) -> bool {
+        if self.buttons == 0 {
+            is_down(self.key)
+        } else {
+            controller::are_down(self.buttons)
+        }
     }
 
     fn is_side_button(self) -> bool {
@@ -123,7 +151,7 @@ impl Hotkey {
     pub fn is_held(self) -> bool {
         let pressed = Instant::now();
         while pressed.elapsed() < HOLD_TIME {
-            if !is_down(self.key) {
+            if !self.is_down() {
                 return false;
             }
             std::thread::sleep(HOLD_CHECK);
@@ -155,7 +183,7 @@ pub fn release(id: i32) {
     unsafe { UnregisterHotKey(std::ptr::null_mut(), id) };
 }
 
-/// The hotkeys with a side button of the mouse.
+/// The hotkeys with a side button of the mouse or buttons of a controller.
 struct Watched {
     /// Each one with its id.
     hotkeys: Vec<(i32, Hotkey)>,
@@ -185,10 +213,11 @@ fn watch_button(id: i32, hotkey: Hotkey) {
     }
 }
 
-/// Looks at the side buttons until no hotkey needs them anymore.
+/// Looks at the buttons until no hotkey needs them anymore.
 fn look_at_buttons(thread: u32) {
     let look = || SIDE_BUTTONS.map(|(_, button)| key_state(button));
     let mut before = look(); // a click from before this doesn't count
+    let mut controllers = Controllers::default();
     loop {
         std::thread::sleep(BUTTON_CHECK);
         let now = look();
@@ -197,16 +226,28 @@ fn look_at_buttons(thread: u32) {
             watched.running = false;
             return;
         }
+        let mut ids = Vec::new();
         for (place, (_, button)) in SIDE_BUTTONS.into_iter().enumerate() {
-            if is_new_press(before[place], now[place])
-                && let Some(id) = pressed(&watched.hotkeys, button, modifiers_down())
-            {
-                let id = usize::try_from(id).unwrap_or(0);
-                // SAFETY: only sends plain numbers. If the thread is gone, nothing happens.
-                unsafe { PostThreadMessageW(thread, WM_HOTKEY, id, 0) };
+            if is_new_press(before[place], now[place]) {
+                ids.extend(pressed(&watched.hotkeys, button, modifiers_down()));
             }
         }
         before = now;
+        // Without a hotkey for it, don't look at the controller at all.
+        if watched
+            .hotkeys
+            .iter()
+            .any(|(_, hotkey)| hotkey.buttons != 0)
+        {
+            for (before, now) in controllers.look() {
+                ids.extend(pressed_together(&watched.hotkeys, before, now));
+            }
+        }
+        for id in ids {
+            let id = usize::try_from(id).unwrap_or(0);
+            // SAFETY: only sends plain numbers. If the thread is gone, nothing happens.
+            unsafe { PostThreadMessageW(thread, WM_HOTKEY, id, 0) };
+        }
     }
 }
 
@@ -225,6 +266,20 @@ fn pressed(hotkeys: &[(i32, Hotkey)], button: u32, modifiers: u32) -> Option<i32
         .iter()
         .filter(|(_, hotkey)| hotkey.key == button && hotkey.needed() & !modifiers == 0)
         .max_by_key(|(_, hotkey)| hotkey.needed().count_ones())
+        .map(|&(id, _)| id)
+}
+
+/// The id of the hotkey whose last button on the controller just went down. Other buttons may be down
+/// too, because you are playing. If two hotkeys fit, it is the one with more buttons.
+fn pressed_together(hotkeys: &[(i32, Hotkey)], before: u16, now: u16) -> Option<i32> {
+    hotkeys
+        .iter()
+        .filter(|(_, hotkey)| {
+            hotkey.buttons != 0
+                && controller::has_all(now, hotkey.buttons)
+                && !controller::has_all(before, hotkey.buttons)
+        })
+        .max_by_key(|(_, hotkey)| hotkey.buttons.count_ones())
         .map(|&(id, _)| id)
 }
 
@@ -318,11 +373,34 @@ mod tests {
             ("F9", false),
             ("Shift+F1", false),
             ("Mouse4", false),
+            ("PadA", false),
             ("Shift+Mouse5", false),
         ] {
             let hotkey = Hotkey::parse(text).unwrap();
             assert_eq!(hotkey.stops_typing(), stops_typing, "{text}");
         }
+    }
+
+    #[test]
+    fn buttons_of_a_controller_work_together() {
+        let hotkey = |text| Hotkey::parse(text).unwrap();
+        let (view, rb) = (hotkey("PadView").buttons, hotkey("padrb").buttons);
+        assert_eq!(hotkey("PadView + PadRB").buttons, view | rb);
+        assert_eq!(hotkey("PadRB+PadView"), hotkey("PadView+PadRB")); // the order doesn't matter
+
+        let other = hotkey("PadA").buttons;
+        let hotkeys = [(1, hotkey("PadView+PadRB")), (2, hotkey("Mouse4"))];
+        let press = |before, now| pressed_together(&hotkeys, before, now);
+        assert_eq!(press(0, view), None);
+        assert_eq!(press(view, view | rb), Some(1));
+        assert_eq!(press(0, view | rb), Some(1)); // both at once
+        assert_eq!(press(view | rb, view | rb | other), None); // still down
+        assert_eq!(press(view | other, view | rb | other), Some(1)); // while you jump
+        assert_eq!(press(view | rb, view), None);
+
+        let hotkeys = [(1, hotkey("PadRB")), (2, hotkey("PadView+PadRB"))];
+        assert_eq!(pressed_together(&hotkeys, 0, rb), Some(1));
+        assert_eq!(pressed_together(&hotkeys, view, view | rb), Some(2));
     }
 
     #[test]
@@ -366,6 +444,10 @@ mod tests {
             "Hyper+F1",
             "Mouse1", // you need this one for everything else
             "Mouse6",
+            "PadZ",
+            "Ctrl+PadA", // half on the keyboard
+            "PadA+F8",
+            "PadA+",
             "Mouse4+F8",
         ] {
             assert!(Hotkey::parse(text).is_err(), "{text} should be rejected");

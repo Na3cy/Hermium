@@ -189,7 +189,7 @@ impl SettingsWindow {
             let name = ui.label("Clip hotkey").id;
             ui.text_edit_singleline(&mut settings.hotkey)
                 .labelled_by(name)
-                .on_hover_text("For example Alt+F8, Ctrl+Shift+S or Mouse4 (a side button of your mouse)");
+                .on_hover_text("For example Alt+F8, Ctrl+Shift+S, Mouse4 (a side button of your mouse) or PadView+PadRB (on a controller)");
             ui.end_row();
             typing_hint(ui, &settings.hotkey);
 
