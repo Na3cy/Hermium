@@ -115,7 +115,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 - [x] Switch to a game automatically after it has had focus for 20 seconds
 - [x] Switch hotkey for games
 - [x] Long recording start/stop hotkey
-- [ ] Bookmark hotkey during long recordings
+- [x] Bookmark hotkey during long recordings
 - [x] Per-game settings (quality, clip length)
 
 ### Phase 10: Clip library and storage (medium)
