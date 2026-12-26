@@ -115,6 +115,8 @@ const OPEN_LAST_CLIP: i32 = 10;
 const SWITCH_GAME: i32 = 11;
 /// Starts and stops a long recording. Not in the menu either.
 const LONG_RECORDING: i32 = 12;
+/// Marks a moment in a long recording. Not in the menu either.
+const BOOKMARK: i32 = 13;
 /// Not in the menu: settings.json changed.
 const RELOAD: i32 = 6;
 
@@ -326,6 +328,7 @@ impl App {
             TAKE_SCREENSHOT => self.report(self.take_screenshot()),
             SWITCH_GAME => self.switch.store(true, Ordering::Relaxed),
             LONG_RECORDING => self.start_or_end_long_recording(),
+            BOOKMARK => self.add_bookmark(),
             _ => {
                 // An extra hotkey saves its own length, the normal one the usual length or the
                 // one for holding it.
@@ -434,6 +437,19 @@ impl App {
                 Err(error) => self.warn(&format!("The long recording didn't start: {error}")),
             },
         }
+    }
+
+    /// The hotkey for bookmarks.
+    fn add_bookmark(&self) {
+        let now = Moment::now();
+        let recorded = lock(&self.recorded);
+        let long = recorded.as_ref().and_then(|r| r.long.as_ref());
+        let Some(long) = long.filter(|long| long.running().is_some()) else {
+            return self.warn("No bookmark: no long recording is running");
+        };
+        long.bookmark(now);
+        log::say("Bookmark added.");
+        popup(&self.settings, "Bookmark added", Ding::Never);
     }
 
     fn start_long_recording(&self, recording: &Recording) -> Result<LongRecording, LongError> {
@@ -574,6 +590,7 @@ impl App {
         hotkey::release(TAKE_SCREENSHOT);
         hotkey::release(SWITCH_GAME);
         hotkey::release(LONG_RECORDING);
+        hotkey::release(BOOKMARK);
         let mut clip_key = claim(SAVE_CLIP, &new.hotkey);
         if let Err(error) = &clip_key
             && new.hotkey != self.settings.hotkey
@@ -608,7 +625,7 @@ impl App {
         }
     }
 
-    /// The keys for switching games and for long recordings are a bonus too.
+    /// The keys for switching games, long recordings and bookmarks are a bonus too.
     fn claim_bonus_keys(&self) {
         let keys = [
             (
@@ -620,6 +637,11 @@ impl App {
                 LONG_RECORDING,
                 &self.settings.record_hotkey,
                 "start and stop a long recording",
+            ),
+            (
+                BOOKMARK,
+                &self.settings.bookmark_hotkey,
+                "mark a moment in a long recording",
             ),
         ];
         // An empty one is turned off.

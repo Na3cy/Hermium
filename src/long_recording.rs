@@ -7,6 +7,7 @@
 //! - When it ends, Hermium starts itself a second time without a window (`save_all`). That one glues
 //!   the pieces together and removes the folder. This way it goes on if you quit Hermium, and clips
 //!   never have to wait for it.
+//! - A bookmark becomes a chapter of the video, so a player can jump to it.
 //! - After a crash or a power cut, the folder is still there. Then the next start of Hermium saves it.
 
 use crate::replay::{self, Piece, ReplayError, StartTime};
@@ -45,6 +46,7 @@ const MEMORY_MB: usize = 50;
 /// in the same form as FFmpeg's own list.
 const PIECES: &str = "pieces.csv";
 const ABOUT: &str = "about.json";
+const CHAPTERS: &str = "chapters.txt";
 /// Open as long as somebody works with the folder.
 const IN_USE: &str = "in-use";
 
@@ -98,6 +100,8 @@ struct About {
     sound_from: f64,
     /// When it ended. `None` after a crash: then it ends with the last piece.
     until: Option<f64>,
+    /// How many seconds after the key for the recording you pressed the one for bookmarks.
+    bookmarks: Vec<f64>,
 }
 
 /// One sound of a recording.
@@ -116,10 +120,17 @@ pub struct LongRecording {
     pub settings: Settings,
     /// When it started.
     started: Instant,
-    /// Tells the thread to end at a moment.
-    end: Sender<Moment>,
+    /// Tells the thread what to do.
+    orders: Sender<Order>,
     ending: bool,
     thread: JoinHandle<()>,
+}
+
+/// What the thread of a long recording can be told.
+#[derive(Debug)]
+enum Order {
+    Bookmark(Moment),
+    End(Moment),
 }
 
 /// What `LongRecording::start` needs to know about the recording that is going on.
@@ -146,16 +157,16 @@ impl LongRecording {
         when_done: impl FnOnce(Result<(), LongError>) + Send + 'static,
     ) -> Result<LongRecording, LongError> {
         let mut collector = Collector::new(source, settings, &folder())?;
-        let (end, ended) = std::sync::mpsc::channel();
+        let (orders, received) = std::sync::mpsc::channel();
         let thread = std::thread::spawn(move || {
-            let result = collector.run(&ended);
+            let result = collector.run(&received);
             drop(collector); // the folder is free now
             when_done(result);
         });
         Ok(LongRecording {
             settings: settings.clone(),
             started: Instant::now(),
-            end,
+            orders,
             ending: false,
             thread,
         })
@@ -171,11 +182,16 @@ impl LongRecording {
         !self.thread.is_finished()
     }
 
+    /// Remembers the moment `at`.
+    pub fn bookmark(&self, at: Moment) {
+        let _ = self.orders.send(Order::Bookmark(at)); // it only fails if it ended already
+    }
+
     /// Ends it now. Doesn't wait until the last piece is copied.
     pub fn end(&mut self) {
         if !self.ending {
             self.ending = true;
-            let _ = self.end.send(Moment::now()); // it only fails if it ended already
+            let _ = self.orders.send(Order::End(Moment::now())); // it only fails if it ended already
         }
     }
 
@@ -245,6 +261,7 @@ impl Collector {
             from: pressed.seconds_since(start),
             sound_from: sound_from.seconds_since(start),
             until: None,
+            bookmarks: Vec::new(),
         };
         let sounds: std::io::Result<Vec<_>> = source
             .sounds
@@ -281,18 +298,17 @@ impl Collector {
     }
 
     /// Copies everything until it is told to end, or until something goes wrong.
-    fn run(&mut self, ended: &Receiver<Moment>) -> Result<(), LongError> {
+    fn run(&mut self, orders: &Receiver<Order>) -> Result<(), LongError> {
         let mut last_check = Instant::now();
         loop {
-            let end = match ended.recv_timeout(CHECK) {
-                Err(RecvTimeoutError::Timeout) => None,
-                Ok(end) => Some(end),
-                Err(RecvTimeoutError::Disconnected) => Some(Moment::now()),
+            let mut collected = match orders.recv_timeout(CHECK) {
+                Err(RecvTimeoutError::Timeout) => Ok(()),
+                Ok(Order::Bookmark(at)) => self.add_bookmark(at),
+                Ok(Order::End(at)) => return self.finish(at),
+                Err(RecvTimeoutError::Disconnected) => return self.finish(Moment::now()),
             };
-            if let Some(end) = end {
-                return self.finish(end);
-            }
-            let mut collected = self.collect(Moment::now().plus_seconds(-NEWEST_SOUND));
+            let sound_until = Moment::now().plus_seconds(-NEWEST_SOUND);
+            collected = collected.and_then(|()| self.collect(sound_until));
             if collected.is_ok() && last_check.elapsed() >= DISK_CHECK {
                 last_check = Instant::now();
                 collected = self.check_room();
@@ -302,6 +318,12 @@ impl Collector {
                 return collected;
             }
         }
+    }
+
+    /// Writes it down right away, so it is still there after a crash.
+    fn add_bookmark(&mut self, at: Moment) -> Result<(), LongError> {
+        self.about.bookmarks.push(at.seconds_since(self.pressed));
+        self.write_about()
     }
 
     /// Copies the pieces that are new since the last time, and the sound until `sound_until`.
@@ -515,6 +537,8 @@ fn save(folder: &Path, clips_folder: &Path) -> Result<(PathBuf, Duration), LongE
     let start = pieces.first().map_or(about.from, |oldest| oldest.start);
     let concat = replay::concat_list(&pieces, None);
     std::fs::write(folder.join("concat.txt"), concat).map_err(io_error)?;
+    let chapters = chapters(&about, start, length);
+    std::fs::write(folder.join(CHAPTERS), chapters).map_err(io_error)?;
 
     let to = clips_folder.join(&about.game_folder);
     std::fs::create_dir_all(&to).map_err(|source| self::io_error(&to, source))?;
@@ -545,6 +569,33 @@ fn part(mut pieces: Vec<Piece>, about: &About) -> (Vec<Piece>, Duration) {
     (pieces, length)
 }
 
+/// The bookmarks as chapters, in the form FFmpeg reads. The video starts at `start` and is `length` long.
+/// A chapter goes on until the next one, so the first one is what comes before the first bookmark.
+fn chapters(about: &About, start: f64, length: Duration) -> String {
+    let bookmarks = about
+        .bookmarks
+        .iter()
+        .filter_map(|after| Duration::try_from_secs_f64(about.from + after - start).ok())
+        .map(|at| at.as_millis())
+        .filter(|&at| at > 0 && at < length.as_millis());
+    let mut starts: Vec<u128> = std::iter::once(0).chain(bookmarks).collect();
+    if starts.len() == 1 {
+        starts.clear(); // without a bookmark there are no chapters
+    }
+    let ends = starts.iter().skip(1).copied().chain([length.as_millis()]);
+    let chapters = starts.iter().zip(ends).enumerate();
+    let chapters = chapters.map(|(number, (start, end))| {
+        let title = if number == 0 {
+            "Start".to_string()
+        } else {
+            format!("Bookmark {number}")
+        };
+        format!("[CHAPTER]\nTIMEBASE=1/1000\nSTART={start}\nEND={end}\ntitle={title}\n")
+    });
+    let head = ";FFMETADATA1\n".to_string();
+    std::iter::once(head).chain(chapters).collect()
+}
+
 /// Lets FFmpeg make the video `output`. The pictures are copied as they are, so for an hour this
 /// takes a minute or two, mostly for the sound.
 fn glue(
@@ -569,7 +620,9 @@ fn glue(
         .iter()
         .map(|track| (track.name.as_str(), track.volume))
         .collect();
-    save.args(replay::sound_args(&tracks))
+    let number = (tracks.len() + 1).to_string(); // the video is 0, and the sounds come after it
+    save.args(["-f", "ffmetadata", "-i", CHAPTERS, "-map_chapters", &number])
+        .args(replay::sound_args(&tracks))
         .args(["-t", &format!("{:.3}", length.as_secs_f64())])
         .args(["-c:v", "copy"]);
     if let Some(tag) = &about.tag {
@@ -745,6 +798,7 @@ mod tests {
             from,
             sound_from: from - EARLIER_SOUND,
             until,
+            bookmarks: Vec::new(),
         }
     }
 
@@ -761,6 +815,39 @@ mod tests {
         // After a crash it ends with the last piece.
         let (_, length) = part(pieces, &about(11.5, None));
         assert_eq!(length, Duration::from_millis(4500));
+    }
+
+    #[test]
+    fn bookmarks_become_chapters() {
+        let mut about = about(11.5, Some(20.0));
+        let text = |about: &About| chapters(about, 10.0, Duration::from_secs(10));
+        assert_eq!(text(&about), ";FFMETADATA1\n");
+        // The video starts 1.5 seconds before you pressed the key. The last one is after its end.
+        about.bookmarks = vec![1.0, 4.25, 30.0];
+        let chapter = |start, end, title| {
+            format!("[CHAPTER]\nTIMEBASE=1/1000\nSTART={start}\nEND={end}\ntitle={title}\n")
+        };
+        let expected = [
+            ";FFMETADATA1\n".to_string(),
+            chapter(0, 2500, "Start"),
+            chapter(2500, 5750, "Bookmark 1"),
+            chapter(5750, 10_000, "Bookmark 2"),
+        ];
+        assert_eq!(text(&about), expected.concat());
+    }
+
+    #[test]
+    fn a_bookmark_is_still_there_after_a_crash() {
+        let folder = test_folder("long-bookmark");
+        std::fs::write(folder.join(replay::SEGMENT_LIST), "seg0000.mkv,97,99\n").unwrap();
+        let mut collector = collector(&folder);
+        let at = collector.pressed.plus_seconds(12.5);
+        collector.add_bookmark(at).unwrap();
+        let about = std::fs::read(collector.folder.join(ABOUT)).unwrap();
+        let about: About = serde_json::from_slice(&about).unwrap();
+        assert!((about.bookmarks[0] - 12.5).abs() < 0.001);
+        drop(collector);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
