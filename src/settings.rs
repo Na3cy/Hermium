@@ -38,6 +38,8 @@ pub struct Settings {
     /// The shortcut that starts a long recording, for example of a whole match, and stops it again.
     /// Leave it empty ("") to turn it off.
     pub record_hotkey: String,
+    /// Keep everything from the start of a game until it closes, as a long recording that starts by itself.
+    pub record_session: bool,
     /// The shortcut that marks a moment while a long recording runs. In the video it is a chapter.
     /// Leave it empty ("") to turn it off.
     pub bookmark_hotkey: String,
@@ -293,6 +295,7 @@ impl Default for Settings {
             screenshot_hotkey: "Alt+F7".to_string(),
             switch_hotkey: String::new(),
             record_hotkey: String::new(),
+            record_session: false,
             bookmark_hotkey: String::new(),
             extra_hotkeys: Vec::new(),
             game_detection: true,
