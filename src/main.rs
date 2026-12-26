@@ -127,6 +127,9 @@ const TRIM_ARGUMENT: &str = "--trim";
 /// Starts Hermium without a window, to save long recordings and quit.
 const SAVE_ARGUMENT: &str = "--save-recordings";
 
+/// What is recorded if it isn't a game.
+const SCREEN: &str = "your screen";
+
 /// How often to check whether a game started or stopped, or the settings changed.
 const GAME_CHECK: Duration = Duration::from_secs(2);
 
@@ -885,7 +888,7 @@ fn record(
     let mut game_place = ScreenWatch::default();
     let mut playing = String::new(); // the game that is being recorded, or "your screen"
     let mut what = String::new(); // the same, with the name of the screen
-    if games.is_some() {
+    if games.is_some() && !yours.desktop_mode {
         log::say("Waiting for a game to start...");
     }
     loop {
@@ -927,7 +930,7 @@ fn record(
                 crashes.start_over(); // also if it closed before starting again
                 if ffmpeg.is_some() {
                     stop(&mut ffmpeg, recorded, "The game closed");
-                    say_game_closed(&settings);
+                    say_nothing_to_record(&settings, &playing);
                     game_place = ScreenWatch::default(); // the next time it may be elsewhere
                 }
             }
@@ -935,7 +938,7 @@ fn record(
             // next clips get the right name.
             Ok(Some(target)) if ffmpeg.is_some() && target != playing => {
                 say_other_game(target, &playing);
-                stop(&mut ffmpeg, recorded, "Hermium records another game now");
+                stop(&mut ffmpeg, recorded, "Hermium records something else now");
                 playing = target.to_string();
                 restarting = true;
             }
@@ -1020,8 +1023,11 @@ fn say_other_game(target: &str, playing: &str) {
     ));
 }
 
-/// Writes in the log that the game closed, and that its last seconds can still be saved.
-fn say_game_closed(settings: &Settings) {
+/// Writes in the log why nothing is recorded now. The last seconds of a closed game can still be saved.
+fn say_nothing_to_record(settings: &Settings, playing: &str) {
+    if playing == SCREEN {
+        return log::say("Waiting for a game to start..."); // you turned off recording the screen
+    }
     log::say(&format!(
         "The game closed. You can still press {} to save its last {} seconds, until the next game starts.",
         settings.hotkey, settings.clip_seconds
@@ -1508,11 +1514,11 @@ fn start(
         *recorded = Some(Recording {
             settings: fitting,
             encoder,
-            // Without game detection, anything could be on the screen.
-            game_folder: if settings.game_detection {
-                games::folder_name(target)
-            } else {
+            // Without a game, anything could be on the screen.
+            game_folder: if target == SCREEN {
                 String::new()
+            } else {
+                games::folder_name(target)
             },
             sounds,
             start,
@@ -1538,7 +1544,7 @@ fn start(
 /// Like `VALORANT on the main screen`. With one screen, it is just the `target`.
 fn with_screen(target: &str, settings: &Settings) -> String {
     match screens::name(settings.monitor) {
-        Some(screen) if settings.game_detection => format!("{target} on {screen}"),
+        Some(screen) if target != SCREEN => format!("{target} on {screen}"),
         Some(screen) => screen,
         None => target.to_string(),
     }
@@ -1575,7 +1581,7 @@ fn target<'a>(
 ) -> std::io::Result<Option<&'a str>> {
     let asked = front.asked.swap(false, Ordering::Relaxed);
     let Some(games) = games else {
-        return Ok(Some("your screen"));
+        return Ok(Some(SCREEN));
     };
     let running = games::running_programs()?;
     let name = |game: &'a Game| game.name.as_str();
@@ -1585,7 +1591,8 @@ fn target<'a>(
         log::say("Not switched: no other game is in front.");
         popup(settings, "No other game is in front", Ding::Never);
     }
-    Ok(other.or_else(|| games::find_running(games, &running, playing).map(name)))
+    let game = other.or_else(|| games::find_running(games, &running, playing).map(name));
+    Ok(game.or(settings.desktop_mode.then_some(SCREEN)))
 }
 
 /// Ends FFmpeg and waits until it is gone.

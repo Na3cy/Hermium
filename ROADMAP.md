@@ -111,7 +111,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 ### Phase 9: Recording modes (medium)
 
 - [ ] Recording modes: instant replay, record the whole session, or off
-- [ ] Desktop mode: record a monitor when no game is running, then switch to the game when one starts
+- [x] Desktop mode: record a monitor when no game is running, then switch to the game when one starts
 - [x] Switch to a game automatically after it has had focus for 20 seconds
 - [x] Switch hotkey for games
 - [x] Long recording start/stop hotkey
