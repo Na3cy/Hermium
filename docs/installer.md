@@ -110,10 +110,9 @@ this to the release notes, so don't remove either:
 
 ## Not done yet
 
-- **Windows warning for unsigned apps:** Windows SmartScreen may warn people because
-  the installer isn't signed. The beta ships unsigned. For version 1 we plan to apply to
-  [SignPath Foundation](https://signpath.org/), which signs open source apps for free
-  when they are built in CI (#13).
+- **Signed releases:** releases are not signed for now. Windows SmartScreen may warn people
+  when they install Hermium, and Smart App Control blocks it. See the
+  [code signing policy](../CODE_SIGNING.md).
 - **"Start with Windows" in the installer:** for now, people turn on the
   `start_with_windows` setting. If the installer gets a checkbox later, it should change
   that setting rather than write to the registry itself.
