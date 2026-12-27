@@ -394,8 +394,17 @@ impl App {
     /// `seconds` is the length of the clip, or `None` for the usual length.
     fn save_clip(&self, seconds: Option<u32>) -> Result<(PathBuf, String), String> {
         let recorded = lock(&self.recorded); // held until the clip is saved
+        let paused = self.asked.is_paused();
         let Some(recording) = recorded.as_ref() else {
-            return Err("no game has been recorded yet, so there is nothing to save".to_string());
+            let why = if paused {
+                format!(
+                    "Hermium is paused. Press {} to go on",
+                    self.settings.pause_hotkey
+                )
+            } else {
+                "no game has been recorded yet, so there is nothing to save".to_string()
+            };
+            return Err(why);
         };
         let folder = self.settings.output_folder.join(&recording.game_folder);
         create_folder(&folder)?;
@@ -430,6 +439,12 @@ impl App {
         } else {
             let problems = problems.join(", and ");
             format!("Clip saved, but some sound is missing: {problems}")
+        };
+        // Easy to forget. Without this, you would think it saved what you see now.
+        let text = if paused {
+            format!("{text}\nHermium is paused, so it is from before that")
+        } else {
+            text
         };
         Ok((output, text))
     }
@@ -825,8 +840,12 @@ fn keep_session(settings: &Settings, buffer: &Path, recorded: &Recorded) {
     }
 }
 
-/// The game closed, so `record_session` may record it again the next time.
-fn forget_ended_session(recorded: &Recorded) {
+/// After the game closed, `record_session` may record it again the next time. While Hermium is paused, the
+/// game can still be open.
+fn forget_ended_session(recorded: &Recorded, asked: &Asked) {
+    if asked.is_paused() {
+        return;
+    }
     if let Some(recording) = lock(recorded).as_mut() {
         recording.session_ended = false;
     }
@@ -1047,10 +1066,9 @@ fn record(
             }
             Ok(None) => {
                 crashes.start_over(); // also if it closed before starting again
-                forget_ended_session(recorded);
+                forget_ended_session(recorded, asked);
                 if ffmpeg.is_some() {
-                    stop(&mut ffmpeg, recorded, why_nothing(asked));
-                    say_nothing_to_record(&settings, &playing, asked);
+                    stop_for_now(&mut ffmpeg, recorded, &settings, &playing, asked);
                     game_place = ScreenWatch::default(); // the next time it may be elsewhere
                 }
             }
@@ -1144,20 +1162,19 @@ fn say_other_game(target: &str, playing: &str) {
     ));
 }
 
-/// Why the recording ends without another one.
-fn why_nothing(asked: &Asked) -> &'static str {
+/// Ends the recording without starting another one, and writes in the log why. The last seconds of a closed
+/// game can still be saved.
+fn stop_for_now(
+    ffmpeg: &mut Option<Child>,
+    recorded: &Recorded,
+    settings: &Settings,
+    playing: &str,
+    asked: &Asked,
+) {
     if asked.is_paused() {
-        "You paused Hermium"
-    } else {
-        "The game closed"
+        return stop(ffmpeg, recorded, "You paused Hermium"); // the log says so already
     }
-}
-
-/// Writes in the log why nothing is recorded now. The last seconds of a closed game can still be saved.
-fn say_nothing_to_record(settings: &Settings, playing: &str, asked: &Asked) {
-    if asked.is_paused() {
-        return; // it says so already
-    }
+    stop(ffmpeg, recorded, "The game closed");
     if playing == SCREEN {
         return log::say("Waiting for a game to start..."); // you turned off recording the screen
     }
