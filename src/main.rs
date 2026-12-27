@@ -276,6 +276,9 @@ struct Recording {
     long: Option<LongRecording>,
     /// Whether `record_session` had its turn already.
     session_started: bool,
+    /// Whether you ended its long recording yourself. Then `record_session` doesn't start another one
+    /// until the game closes, also if the recording has to start again.
+    session_ended: bool,
 }
 
 /// What you asked the recording thread to do with a hotkey.
@@ -440,6 +443,7 @@ impl App {
         match &mut recording.long {
             Some(long) if long.running().is_some() => {
                 long.end();
+                recording.session_ended = true;
                 log::say("The long recording ended. Saving it...");
                 popup(&self.settings, "Saving the recording...", Ding::Never);
             }
@@ -448,6 +452,7 @@ impl App {
             _ => match start_long_recording(&self.settings, &self.buffer, recording) {
                 Ok(long) => {
                     recording.long = Some(long);
+                    recording.session_ended = false; // so you want it again
                     let key = &self.settings.record_hotkey;
                     log::say("A long recording started.");
                     let text = format!("Long recording started\nPress {key} to stop it");
@@ -820,6 +825,13 @@ fn keep_session(settings: &Settings, buffer: &Path, recorded: &Recorded) {
     }
 }
 
+/// The game closed, so `record_session` may record it again the next time.
+fn forget_ended_session(recorded: &Recorded) {
+    if let Some(recording) = lock(recorded).as_mut() {
+        recording.session_ended = false;
+    }
+}
+
 /// Ends the long recording if there is one, and waits until it doesn't need the buffer anymore. `why`
 /// is what to tell the person. Starting to record again empties the buffer, so call this before.
 fn end_long_recording(recording: &mut Recording, why: &str) {
@@ -1035,6 +1047,7 @@ fn record(
             }
             Ok(None) => {
                 crashes.start_over(); // also if it closed before starting again
+                forget_ended_session(recorded);
                 if ffmpeg.is_some() {
                     stop(&mut ffmpeg, recorded, why_nothing(asked));
                     say_nothing_to_record(&settings, &playing, asked);
@@ -1617,6 +1630,15 @@ fn start(
     let ffmpeg = {
         // Starting empties the buffer, so wait here if a clip is being saved right now.
         let mut recorded = lock(recorded);
+        // Without a game, anything could be on the screen.
+        let game_folder = if target == SCREEN {
+            String::new()
+        } else {
+            games::folder_name(target)
+        };
+        let session_ended = recorded
+            .as_ref()
+            .is_some_and(|before| before.session_ended && before.game_folder == game_folder);
         *recorded = None; // lets go of the old sound file, so it can be removed
         let (mut ffmpeg, start) =
             replay::start(&fitting, encoder, buffer).map_err(|e| NotStarted::from_replay(&e))?;
@@ -1632,17 +1654,13 @@ fn start(
         *recorded = Some(Recording {
             settings: fitting,
             encoder,
-            // Without a game, anything could be on the screen.
-            game_folder: if target == SCREEN {
-                String::new()
-            } else {
-                games::folder_name(target)
-            },
+            game_folder,
             sounds,
             start,
             running: true,
             long: None,
-            session_started: false,
+            session_started: session_ended,
+            session_ended,
         });
         ffmpeg
     };
