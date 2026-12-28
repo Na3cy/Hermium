@@ -23,6 +23,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Start and stop a long recording with a hotkey, for example for a whole match. Choose the key with the
   `record_hotkey` setting. You can still save clips in between.
 - Hermium can record every game from its start until it closes. Turn it on with the `record_session` setting.
+- Pause the recording with a hotkey, the new `pause_hotkey` setting. Press it again to go on.
 - Mark a moment during a long recording with a hotkey, the new `bookmark_hotkey` setting. In the video, every bookmark
   is a chapter.
 

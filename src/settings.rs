@@ -43,6 +43,9 @@ pub struct Settings {
     /// The shortcut that marks a moment while a long recording runs. In the video it is a chapter.
     /// Leave it empty ("") to turn it off.
     pub bookmark_hotkey: String,
+    /// The shortcut that pauses the recording, and goes on with it when you press it again. Leave it
+    /// empty ("") to turn it off.
+    pub pause_hotkey: String,
     /// More clip hotkeys, each with its own length, for example a short one for quick moments.
     pub extra_hotkeys: Vec<ExtraHotkey>,
     /// Record only while a game from the list is running. Turn it off to record all the time.
@@ -297,6 +300,7 @@ impl Default for Settings {
             record_hotkey: String::new(),
             record_session: false,
             bookmark_hotkey: String::new(),
+            pause_hotkey: String::new(),
             extra_hotkeys: Vec::new(),
             game_detection: true,
             desktop_mode: false,
@@ -479,6 +483,7 @@ impl Settings {
             &self.switch_hotkey,
             &self.record_hotkey,
             &self.bookmark_hotkey,
+            &self.pause_hotkey,
         ] {
             if !key.is_empty() {
                 keys.push(Hotkey::parse(key)?);
@@ -617,6 +622,8 @@ mod tests {
         let off = Settings::from_json(r#"{ "screenshot_hotkey": "" }"#).unwrap();
         assert_eq!(off.screenshot_hotkey, "");
         let same = Settings::from_json(r#"{ "switch_hotkey": "F9", "screenshot_hotkey": "f9" }"#);
+        assert!(matches!(same, Err(SettingsError::SameHotkey)));
+        let same = Settings::from_json(r#"{ "pause_hotkey": "F9", "bookmark_hotkey": "f9" }"#);
         assert!(matches!(same, Err(SettingsError::SameHotkey)));
         let same = Settings::from_json(r#"{ "bookmark_hotkey": "F9", "record_hotkey": "f9" }"#);
         assert!(matches!(same, Err(SettingsError::SameHotkey)));

@@ -11,6 +11,8 @@ pub enum Status<'a> {
     Waiting { clip: bool },
     /// The recording starts again in a moment, after a crash or with the screen's new size.
     Restarting,
+    /// You paused the recording with the hotkey.
+    Paused,
     /// The recording can't go on. Hermium quits after its error message is closed.
     Stopped,
     /// Recording `what`. `seconds` is how much was recorded, or `None` if nothing can be saved yet.
@@ -31,8 +33,12 @@ impl<'a> Status<'a> {
         Status::Recording { what, seconds }
     }
 
-    /// No game runs. `start` belongs to the last recording, if there was one.
-    pub fn waiting(start: Option<Moment>) -> Status<'a> {
+    /// No game runs, or you paused the recording. `start` belongs to the last recording, if there was
+    /// one.
+    pub fn waiting(start: Option<Moment>, paused: bool) -> Status<'a> {
+        if paused {
+            return Status::Paused;
+        }
         Status::Waiting {
             clip: start.is_some(),
         }
@@ -46,6 +52,7 @@ impl<'a> Status<'a> {
                 "Hermium: waiting for a game\nThe last clip can still be saved".to_string()
             }
             Status::Restarting => "Hermium: starting again".to_string(),
+            Status::Paused => "Hermium: paused, not recording".to_string(),
             Status::Stopped => "Hermium: not recording".to_string(),
             Status::Recording { what, seconds } => {
                 let ready = match seconds {

@@ -117,6 +117,8 @@ const SWITCH_GAME: i32 = 11;
 const LONG_RECORDING: i32 = 12;
 /// Marks a moment in a long recording. Not in the menu either.
 const BOOKMARK: i32 = 13;
+/// Pauses the recording, or goes on with it. Not in the menu either.
+const PAUSE: i32 = 14;
 /// Not in the menu: settings.json changed.
 const RELOAD: i32 = 6;
 
@@ -183,10 +185,10 @@ fn run() -> Result<(), String> {
     let buffer = replay::buffer_folder();
     let recorded = Arc::new(Mutex::new(None));
     let (updates, new_settings) = std::sync::mpsc::channel();
-    let front = FrontWatch::default();
-    let switch = front.asked.clone();
+    let asked = Asked::default();
     std::thread::spawn({
         let (settings, buffer, recorded) = (settings.clone(), buffer.clone(), recorded.clone());
+        let asked = asked.clone();
         move || {
             // Without the recording there is nothing to save, so if it fails, stop Hermium too.
             let error = record(
@@ -195,7 +197,7 @@ fn run() -> Result<(), String> {
                 &new_settings,
                 &buffer,
                 &recorded,
-                front,
+                &asked,
             );
             log::problem(&error);
             tray::show_status(&Status::Stopped.text(settings.clip_seconds));
@@ -211,7 +213,7 @@ fn run() -> Result<(), String> {
         buffer,
         recorded,
         updates,
-        switch,
+        asked,
         clips_window: None,
         settings_window,
         trim_window: None,
@@ -279,6 +281,21 @@ struct Recording {
     session_ended: bool,
 }
 
+/// What you asked the recording thread to do with a hotkey.
+#[derive(Debug, Clone, Default)]
+struct Asked {
+    /// Record the game in front, without waiting. The thread turns this off again.
+    switch: Arc<AtomicBool>,
+    /// Don't record anything until this is off again.
+    pause: Arc<AtomicBool>,
+}
+
+impl Asked {
+    fn is_paused(&self) -> bool {
+        self.pause.load(Ordering::Relaxed)
+    }
+}
+
 /// Everything the main thread needs to do what the hotkeys and the menu ask for.
 struct App {
     settings: Settings,
@@ -288,8 +305,7 @@ struct App {
     recorded: Arc<Recorded>,
     /// Sends new settings to the recording thread.
     updates: Sender<Settings>,
-    /// Asks the recording thread to record the game in front.
-    switch: Arc<AtomicBool>,
+    asked: Asked,
     /// The window with all clips, while it is open.
     clips_window: Option<Child>,
     /// The settings window, while it is open.
@@ -331,9 +347,10 @@ impl App {
                 std::process::exit(0);
             }
             TAKE_SCREENSHOT => self.report(self.take_screenshot()),
-            SWITCH_GAME => self.switch.store(true, Ordering::Relaxed),
+            SWITCH_GAME => self.asked.switch.store(true, Ordering::Relaxed),
             LONG_RECORDING => self.start_or_end_long_recording(),
             BOOKMARK => self.add_bookmark(),
+            PAUSE => self.pause_or_go_on(),
             _ => {
                 // An extra hotkey saves its own length, the normal one the usual length or the
                 // one for holding it.
@@ -377,8 +394,17 @@ impl App {
     /// `seconds` is the length of the clip, or `None` for the usual length.
     fn save_clip(&self, seconds: Option<u32>) -> Result<(PathBuf, String), String> {
         let recorded = lock(&self.recorded); // held until the clip is saved
+        let paused = self.asked.is_paused();
         let Some(recording) = recorded.as_ref() else {
-            return Err("no game has been recorded yet, so there is nothing to save".to_string());
+            let why = if paused {
+                format!(
+                    "Hermium is paused. Press {} to go on",
+                    self.settings.pause_hotkey
+                )
+            } else {
+                "no game has been recorded yet, so there is nothing to save".to_string()
+            };
+            return Err(why);
         };
         let folder = self.settings.output_folder.join(&recording.game_folder);
         create_folder(&folder)?;
@@ -414,6 +440,12 @@ impl App {
             let problems = problems.join(", and ");
             format!("Clip saved, but some sound is missing: {problems}")
         };
+        // Easy to forget. Without this, you would think it saved what you see now.
+        let text = if paused {
+            format!("{text}\nHermium is paused, so it is from before that")
+        } else {
+            text
+        };
         Ok((output, text))
     }
 
@@ -444,6 +476,22 @@ impl App {
                 Err(error) => self.warn(&format!("The long recording didn't start: {error}")),
             },
         }
+    }
+
+    /// The hotkey for pausing. What was recorded before can still be saved.
+    fn pause_or_go_on(&self) {
+        let paused = !self.asked.pause.fetch_xor(true, Ordering::Relaxed);
+        // The recording thread waits for new settings, so this wakes it up. It only fails if that
+        // thread is gone, and then Hermium stops anyway.
+        let _ = self.updates.send(self.settings.clone());
+        let text = if paused {
+            let key = &self.settings.pause_hotkey;
+            format!("Recording paused\nPress {key} to go on")
+        } else {
+            "Recording is on again".to_string()
+        };
+        log::say(&text.replace('\n', ". "));
+        popup(&self.settings, &text, Ding::Never);
     }
 
     /// The hotkey for bookmarks.
@@ -577,6 +625,7 @@ impl App {
         hotkey::release(SWITCH_GAME);
         hotkey::release(LONG_RECORDING);
         hotkey::release(BOOKMARK);
+        hotkey::release(PAUSE);
         let mut clip_key = claim(SAVE_CLIP, &new.hotkey);
         if let Err(error) = &clip_key
             && new.hotkey != self.settings.hotkey
@@ -590,6 +639,9 @@ impl App {
             self.warn(&format!("No clip hotkey works right now: {error}"));
         }
         self.settings = new;
+        if self.settings.pause_hotkey.is_empty() {
+            self.asked.pause.store(false, Ordering::Relaxed); // no key could do it anymore
+        }
         self.claim_screenshot_key();
         self.claim_bonus_keys();
         self.claim_extra_keys();
@@ -611,7 +663,7 @@ impl App {
         }
     }
 
-    /// The keys for switching games, long recordings and bookmarks are a bonus too.
+    /// The keys for switching games, long recordings, bookmarks and pausing are a bonus too.
     fn claim_bonus_keys(&self) {
         let keys = [
             (
@@ -628,6 +680,11 @@ impl App {
                 BOOKMARK,
                 &self.settings.bookmark_hotkey,
                 "mark a moment in a long recording",
+            ),
+            (
+                PAUSE,
+                &self.settings.pause_hotkey,
+                "pause the recording and go on with it",
             ),
         ];
         // An empty one is turned off.
@@ -783,8 +840,12 @@ fn keep_session(settings: &Settings, buffer: &Path, recorded: &Recorded) {
     }
 }
 
-/// The game closed, so `record_session` may record it again the next time.
-fn forget_ended_session(recorded: &Recorded) {
+/// After the game closed, `record_session` may record it again the next time. While Hermium is paused, the
+/// game can still be open.
+fn forget_ended_session(recorded: &Recorded, asked: &Asked) {
+    if asked.is_paused() {
+        return;
+    }
     if let Some(recording) = lock(recorded).as_mut() {
         recording.session_ended = false;
     }
@@ -949,7 +1010,7 @@ fn record(
     new_settings: &Receiver<Settings>,
     buffer: &Path,
     recorded: &Recorded,
-    mut front: FrontWatch,
+    asked: &Asked,
 ) -> String {
     let mut games = match game_list(&yours) {
         Ok(games) => games,
@@ -960,6 +1021,7 @@ fn record(
     let mut started = Instant::now(); // when FFmpeg was last started
     let mut crashes = Crashes::default();
     let mut warned = false; // so a problem is reported once, not every 2 seconds
+    let mut front = FrontWatch::default();
     let mut picture = PictureWatch::default();
     let mut game_place = ScreenWatch::default();
     let mut playing = String::new(); // the game that is being recorded, or "your screen"
@@ -982,7 +1044,7 @@ fn record(
             restarting = true;
         }
 
-        match target(games.as_deref(), &playing, &mut front, &settings) {
+        match target(games.as_deref(), &playing, &mut front, asked, &settings) {
             Ok(Some(target)) if ffmpeg.is_none() && !restarting => {
                 picture = PictureWatch::started(&settings);
                 playing = target.to_string();
@@ -1004,10 +1066,9 @@ fn record(
             }
             Ok(None) => {
                 crashes.start_over(); // also if it closed before starting again
-                forget_ended_session(recorded);
+                forget_ended_session(recorded, asked);
                 if ffmpeg.is_some() {
-                    stop(&mut ffmpeg, recorded, "The game closed");
-                    say_nothing_to_record(&settings, &playing);
+                    stop_for_now(&mut ffmpeg, recorded, &settings, &playing, asked);
                     game_place = ScreenWatch::default(); // the next time it may be elsewhere
                 }
             }
@@ -1045,7 +1106,7 @@ fn record(
             } else if restarting {
                 Status::Restarting
             } else {
-                Status::waiting(start)
+                Status::waiting(start, asked.is_paused())
             }
         });
 
@@ -1101,8 +1162,19 @@ fn say_other_game(target: &str, playing: &str) {
     ));
 }
 
-/// Writes in the log why nothing is recorded now. The last seconds of a closed game can still be saved.
-fn say_nothing_to_record(settings: &Settings, playing: &str) {
+/// Ends the recording without starting another one, and writes in the log why. The last seconds of a closed
+/// game can still be saved.
+fn stop_for_now(
+    ffmpeg: &mut Option<Child>,
+    recorded: &Recorded,
+    settings: &Settings,
+    playing: &str,
+    asked: &Asked,
+) {
+    if asked.is_paused() {
+        return stop(ffmpeg, recorded, "You paused Hermium"); // the log says so already
+    }
+    stop(ffmpeg, recorded, "The game closed");
     if playing == SCREEN {
         return log::say("Waiting for a game to start..."); // you turned off recording the screen
     }
@@ -1515,8 +1587,6 @@ struct FrontWatch {
     /// The other game, and at how many checks in a row it was in front.
     game: String,
     checks: u32,
-    /// Whether you pressed the key for switching. Then it doesn't wait.
-    asked: Arc<AtomicBool>,
 }
 
 impl FrontWatch {
@@ -1661,17 +1731,21 @@ fn target<'a>(
     games: Option<&'a [Game]>,
     playing: &str,
     front: &mut FrontWatch,
+    asked: &Asked,
     settings: &Settings,
 ) -> std::io::Result<Option<&'a str>> {
-    let asked = front.asked.swap(false, Ordering::Relaxed);
+    let switch = asked.switch.swap(false, Ordering::Relaxed);
+    if asked.is_paused() {
+        return Ok(None);
+    }
     let Some(games) = games else {
         return Ok(Some(SCREEN));
     };
     let running = games::running_programs()?;
     let name = |game: &'a Game| game.name.as_str();
     let in_front = games::in_front(games, &running, playing).map(name);
-    let other = front.check(in_front, playing, asked);
-    if asked && other.is_none() {
+    let other = front.check(in_front, playing, switch);
+    if switch && other.is_none() {
         log::say("Not switched: no other game is in front.");
         popup(settings, "No other game is in front", Ding::Never);
     }
