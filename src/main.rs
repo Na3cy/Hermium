@@ -1177,10 +1177,12 @@ fn stop_for_now(
     if asked.is_paused() {
         return stop(ffmpeg, recorded, "You paused Hermium"); // the log says so already
     }
-    stop(ffmpeg, recorded, "The game closed");
     if playing == SCREEN {
-        return log::say("Waiting for a game to start..."); // you turned off recording the screen
+        // No game closed: you turned off recording the screen.
+        stop(ffmpeg, recorded, "Your screen isn't recorded anymore");
+        return log::say("Waiting for a game to start...");
     }
+    stop(ffmpeg, recorded, "The game closed");
     log::say(&format!(
         "The game closed. You can still press {} to save its last {} seconds, until the next game starts.",
         settings.hotkey, settings.clip_seconds
