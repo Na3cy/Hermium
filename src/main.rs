@@ -49,7 +49,7 @@ use games::Game;
 use hotkey::{Hotkey, HotkeyError};
 use long_recording::{LongError, LongRecording};
 use popup_window::Ding;
-use replay::{ReplayError, StartTime};
+use replay::{NewClip, ReplayError, StartTime};
 use settings::Settings;
 use shrink::Shrunk;
 use sound::{Moment, Sound, Source};
@@ -420,11 +420,14 @@ impl App {
         replay::save_clip(
             &self.buffer,
             &recording.settings,
-            seconds,
+            NewClip {
+                seconds,
+                game: &recording.game_folder,
+                output: &output,
+            },
             sounds,
             volume,
             &recording.start,
-            &output,
         )
         .map_err(|error| not_saved(&error))?;
         clip_list::add(

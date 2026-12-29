@@ -413,9 +413,28 @@ fn made_so_far(line: &str) -> Option<Duration> {
     (time > 0).then(|| Duration::from_micros(time))
 }
 
-/// Glues the newest pieces into `output`, with the `sounds` that belong to them if there are any.
-/// `settings` are what they were recorded with. `clip_seconds` is the length of
-/// this clip, at most `settings.longest_clip()`. `microphone_volume` is in percent.
+/// A clip that is going to be saved.
+#[derive(Debug, Clone, Copy)]
+pub struct NewClip<'a> {
+    /// Its length, at most `settings.longest_clip()`.
+    pub seconds: u32,
+    /// The game in it, or `""` if it is your screen.
+    pub game: &'a str,
+    pub output: &'a Path,
+}
+
+/// The instructions for FFmpeg that write the name of the `game` in the video, so you can still tell
+/// after you rename or move it. Windows and video players call this the album. The title stays empty:
+/// some players show that instead of the name you gave the file.
+pub fn game_args(game: &str) -> Vec<String> {
+    if game.is_empty() {
+        return Vec::new();
+    }
+    vec!["-metadata".to_string(), format!("album={game}")]
+}
+
+/// Glues the newest pieces into the new `clip`, with the `sounds` that belong to them if there are any.
+/// `settings` are what they were recorded with. `microphone_volume` is in percent.
 /// `start` is when the first picture was recorded. Takes about a second.
 ///
 /// Until the clip is done, the file has another name. So if Hermium or the PC stops while saving,
@@ -423,11 +442,10 @@ fn made_so_far(line: &str) -> Option<Duration> {
 pub fn save_clip(
     folder: &Path,
     settings: &Settings,
-    clip_seconds: u32,
+    clip: NewClip,
     sounds: &[Sound],
     microphone_volume: u32,
     start: &StartTime,
-    output: &Path,
 ) -> Result<(), ReplayError> {
     let io_error = |source| ReplayError::Io {
         path: folder.to_path_buf(),
@@ -460,9 +478,9 @@ pub fn save_clip(
         return Err(ReplayError::NothingRecorded);
     }
     // While waiting, a new piece may have started. Then the clip needs one more from before.
-    let count = pieces_per_clip(clip_seconds) + u32::from(times.is_some());
+    let count = pieces_per_clip(clip.seconds) + u32::from(times.is_some());
     let end = times.map(|(start, end)| end.seconds_since(start));
-    let part = choose_part(finished, current_start, count, clip_seconds, end);
+    let part = choose_part(finished, current_start, count, clip.seconds, end);
 
     let concat_path = folder.join("clip-list.txt");
     let concat = concat_list(&part.pieces, current);
@@ -499,11 +517,12 @@ pub fn save_clip(
             .args(["-t", &format!("{:.3}", end.seconds_since(clip_start))]);
     }
     save.args(["-c:v", "copy"]) // copy the video as it is: no re-encoding
+        .args(game_args(clip.game))
         .args(["-movflags", "+faststart"]); // lets players start the MP4 right away
     if let Some(tag) = settings.codec.mp4_tag() {
         save.args(["-tag:v", tag]);
     }
-    let unfinished = shrink::unfinished_name(output);
+    let unfinished = shrink::unfinished_name(clip.output);
     save.args(["-f", "mp4"]).arg(&unfinished); // its name doesn't tell FFmpeg what to make
     let mut ffmpeg = save.spawn().map_err(start_error)?;
     // If Hermium closes while saving, this FFmpeg stops too.
@@ -511,7 +530,7 @@ pub fn save_clip(
     let status = ffmpeg.wait().map_err(io_error)?;
 
     let saved = if status.success() {
-        give_name(&unfinished, output).map_err(ReplayError::Name)
+        give_name(&unfinished, clip.output).map_err(ReplayError::Name)
     } else {
         Err(ReplayError::SaveFailed(status))
     };
@@ -861,6 +880,15 @@ mod tests {
 
     /// A 16:9 screen.
     const WIDE: (u32, u32) = (2560, 1440);
+
+    #[test]
+    fn a_video_of_a_game_says_which_one() {
+        assert_eq!(
+            game_args("Rocket League"),
+            ["-metadata", "album=Rocket League"]
+        );
+        assert_eq!(game_args("").len(), 0); // your screen
+    }
 
     #[test]
     fn thirty_seconds_needs_fifteen_pieces() {

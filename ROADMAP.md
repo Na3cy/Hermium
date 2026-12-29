@@ -123,7 +123,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 
 - [ ] Full library with thumbnails, built on **My clips...** from version 1: also show screenshots
 - [x] Search and a game filter in **My clips...**
-- [ ] Clip title and game name saved with each clip
+- [x] Game name saved in each clip (its title is the name of the file)
 - [ ] Favorites and a trash folder
 - [x] Storage limit that deletes the oldest clips (renamed clips always stay)
 - [ ] Import existing videos
