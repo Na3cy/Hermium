@@ -7,7 +7,8 @@ Thanks for wanting to help! Hermium is a beginner-friendly project, so questions
 - **Report a bug or suggest an idea:** open an [issue](https://github.com/Na3cy/Hermium/issues/new/choose).
 - **Add a game to the detection list:** add a line to [games.json](games.json) with the game's name and its
   program name (start the game, then look in Task Manager on the Details tab). Use the game itself, not its
-  launcher. Run `cargo test` to check the file, and open a pull request.
+  launcher. If the program keeps running after you close the game, add `"needs_window": true`, like Roblox has.
+  Run `cargo test` to check the file, and open a pull request.
 - **Write code:** pick an issue, say in a comment that you're on it, and open a pull request.
 
 ## Setting up
