@@ -28,6 +28,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Pause the recording with a hotkey, the new `pause_hotkey` setting. Press it again to go on.
 - Mark a moment during a long recording with a hotkey, the new `bookmark_hotkey` setting. In the video, every bookmark
   is a chapter.
+- Hermium knows 8 more games: Aimlabs, Bloons TD 6, Chained Together, FINAL FANTASY VII REMAKE INTERGRADE, LEGO
+  Batman: Legacy of the Dark Knight, Madrun, PEAK and Stick Fight: The Game.
 
 ## [0.1.0-beta.5] - 2026-12-25
 
