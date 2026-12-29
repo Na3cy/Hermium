@@ -25,12 +25,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Length of one piece of video, in seconds.
-const SEGMENT_SECONDS: u32 = 2;
+pub const SEGMENT_SECONDS: u32 = 2;
 /// How much longer than asked a clip can get, in seconds. It starts with a whole piece, so a bit
 /// of extra time is normal.
-const LONGER_CLIP: u32 = 2 * SEGMENT_SECONDS;
+pub const LONGER_CLIP: u32 = 2 * SEGMENT_SECONDS;
 /// File FFmpeg keeps up to date with the names of the finished pieces, oldest first.
-const SEGMENT_LIST: &str = "segments.txt";
+pub const SEGMENT_LIST: &str = "segments.txt";
 /// The widest picture NVIDIA's H.264 encoder takes. H.265 and AV1 go up to 8192.
 const H264_MAX_WIDTH: u64 = 4096;
 /// The most memory FFmpeg gets when the processor makes the video, in megabytes. The encoder of
@@ -138,7 +138,7 @@ pub fn start(
 
 /// Sorts a "could not start FFmpeg" error into the right `ReplayError`.
 /// Only a missing program means "not found"; anything else keeps its real reason.
-fn start_error(error: std::io::Error) -> ReplayError {
+pub fn start_error(error: std::io::Error) -> ReplayError {
     if error.kind() == std::io::ErrorKind::NotFound {
         ReplayError::FfmpegNotFound
     } else {
@@ -153,7 +153,7 @@ fn pieces_per_clip(clip_seconds: u32) -> u32 {
 
 /// How many file names FFmpeg reuses in its loop. A few spare ones so the piece being
 /// recorded never overwrites one a clip still needs.
-fn loop_size(clip_seconds: u32) -> u32 {
+pub fn loop_size(clip_seconds: u32) -> u32 {
     pieces_per_clip(clip_seconds) + 3
 }
 
@@ -350,11 +350,17 @@ impl StartTime {
     }
 
     /// At the moment `now`, the recording was `made` long, and FFmpeg had `delay` more to itself.
-    fn update(&self, now: Moment, made: Duration, delay: Duration) {
+    pub fn update(&self, now: Moment, made: Duration, delay: Duration) {
         let mut progress = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let found = now.plus_seconds(-(made + delay).as_secs_f64());
         progress.start = Some(progress.start.map_or(found, |start| start.min(found)));
         progress.made = made;
+    }
+
+    /// When the first picture was made, and how much video there is. `None` before the first picture.
+    pub fn progress(&self) -> Option<(Moment, Duration)> {
+        let progress = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        Some((progress.start?, progress.made))
     }
 
     /// How much video there is, and how much is missing until now. On a still screen the second one
@@ -371,7 +377,7 @@ impl StartTime {
     ///
     /// After a long still moment, FFmpeg first makes copies of the last picture for all that time, and
     /// that can take many seconds. This waits for that, but at most for `CATCH_UP_TIME`.
-    fn wait_until_made(&self, end: Moment) {
+    pub fn wait_until_made(&self, end: Moment) {
         let started = Instant::now();
         let (mut last, mut last_new) = (Duration::ZERO, started);
         while started.elapsed() < CATCH_UP_TIME {
@@ -407,9 +413,28 @@ fn made_so_far(line: &str) -> Option<Duration> {
     (time > 0).then(|| Duration::from_micros(time))
 }
 
-/// Glues the newest pieces into `output`, with the `sounds` that belong to them if there are any.
-/// `settings` are what they were recorded with. `clip_seconds` is the length of
-/// this clip, at most `settings.longest_clip()`. `microphone_volume` is in percent.
+/// A clip that is going to be saved.
+#[derive(Debug, Clone, Copy)]
+pub struct NewClip<'a> {
+    /// Its length, at most `settings.longest_clip()`.
+    pub seconds: u32,
+    /// The game in it, or `""` if it is your screen.
+    pub game: &'a str,
+    pub output: &'a Path,
+}
+
+/// The instructions for FFmpeg that write the name of the `game` in the video, so you can still tell
+/// after you rename or move it. Windows and video players call this the album. The title stays empty:
+/// some players show that instead of the name you gave the file.
+pub fn game_args(game: &str) -> Vec<String> {
+    if game.is_empty() {
+        return Vec::new();
+    }
+    vec!["-metadata".to_string(), format!("album={game}")]
+}
+
+/// Glues the newest pieces into the new `clip`, with the `sounds` that belong to them if there are any.
+/// `settings` are what they were recorded with. `microphone_volume` is in percent.
 /// `start` is when the first picture was recorded. Takes about a second.
 ///
 /// Until the clip is done, the file has another name. So if Hermium or the PC stops while saving,
@@ -417,11 +442,10 @@ fn made_so_far(line: &str) -> Option<Duration> {
 pub fn save_clip(
     folder: &Path,
     settings: &Settings,
-    clip_seconds: u32,
+    clip: NewClip,
     sounds: &[Sound],
     microphone_volume: u32,
     start: &StartTime,
-    output: &Path,
 ) -> Result<(), ReplayError> {
     let io_error = |source| ReplayError::Io {
         path: folder.to_path_buf(),
@@ -454,9 +478,9 @@ pub fn save_clip(
         return Err(ReplayError::NothingRecorded);
     }
     // While waiting, a new piece may have started. Then the clip needs one more from before.
-    let count = pieces_per_clip(clip_seconds) + u32::from(times.is_some());
+    let count = pieces_per_clip(clip.seconds) + u32::from(times.is_some());
     let end = times.map(|(start, end)| end.seconds_since(start));
-    let part = choose_part(finished, current_start, count, clip_seconds, end);
+    let part = choose_part(finished, current_start, count, clip.seconds, end);
 
     let concat_path = folder.join("clip-list.txt");
     let concat = concat_list(&part.pieces, current);
@@ -493,11 +517,12 @@ pub fn save_clip(
             .args(["-t", &format!("{:.3}", end.seconds_since(clip_start))]);
     }
     save.args(["-c:v", "copy"]) // copy the video as it is: no re-encoding
+        .args(game_args(clip.game))
         .args(["-movflags", "+faststart"]); // lets players start the MP4 right away
     if let Some(tag) = settings.codec.mp4_tag() {
         save.args(["-tag:v", tag]);
     }
-    let unfinished = shrink::unfinished_name(output);
+    let unfinished = shrink::unfinished_name(clip.output);
     save.args(["-f", "mp4"]).arg(&unfinished); // its name doesn't tell FFmpeg what to make
     let mut ffmpeg = save.spawn().map_err(start_error)?;
     // If Hermium closes while saving, this FFmpeg stops too.
@@ -505,7 +530,7 @@ pub fn save_clip(
     let status = ffmpeg.wait().map_err(io_error)?;
 
     let saved = if status.success() {
-        give_name(&unfinished, output).map_err(ReplayError::Name)
+        give_name(&unfinished, clip.output).map_err(ReplayError::Name)
     } else {
         Err(ReplayError::SaveFailed(status))
     };
@@ -518,7 +543,7 @@ pub fn save_clip(
 /// Gives the `unfinished` file its real name. A virus scanner may look at a new file for a moment,
 /// and then it can't get another name. A clip is too important for that, so this tries again.
 /// Windows would replace a file that already has the name, so it never does that.
-fn give_name(unfinished: &Path, output: &Path) -> std::io::Result<()> {
+pub fn give_name(unfinished: &Path, output: &Path) -> std::io::Result<()> {
     let started = Instant::now();
     loop {
         if output.exists() {
@@ -543,7 +568,7 @@ const LIMITER: &str = "alimiter=level=0:latency=1";
 ///
 /// With more than one sound, there is an extra first track with everything together, because
 /// Discord and most video players only play the first track.
-fn sound_args(sounds: &[(&str, u32)]) -> Vec<String> {
+pub fn sound_args(sounds: &[(&str, u32)]) -> Vec<String> {
     let together = sounds.len() > 1;
     let mut filters = Vec::new();
     let mut tracks = Vec::new(); // where each track comes from, and its name
@@ -594,29 +619,35 @@ fn sound_args(sounds: &[(&str, u32)]) -> Vec<String> {
 /// One finished piece of video, as FFmpeg lists it: its file name and when it
 /// starts and ends, in seconds since recording began.
 #[derive(Debug, Clone, PartialEq)]
-struct Piece {
-    name: String,
-    start: f64,
-    end: f64,
+pub struct Piece {
+    pub name: String,
+    pub start: f64,
+    pub end: f64,
     /// The same as `start`, unless a clip uses less of this piece.
     first_picture: f64,
 }
 
+impl Piece {
+    pub fn new(name: String, start: f64, end: f64) -> Piece {
+        Piece {
+            name,
+            start,
+            end,
+            first_picture: start,
+        }
+    }
+}
+
 /// Reads FFmpeg's list of finished pieces (oldest first). Each line looks like
 /// `seg0003.mkv,6.000000,8.000000`. Lines that don't look like that are skipped.
-fn parse_piece_list(text: &str) -> Vec<Piece> {
+pub fn parse_piece_list(text: &str) -> Vec<Piece> {
     text.lines()
         .filter_map(|line| {
             let mut parts = line.trim().split(',');
             let name = parts.next()?.to_string();
             let start = parts.next()?.parse().ok()?;
             let end = parts.next()?.parse().ok()?;
-            Some(Piece {
-                name,
-                start,
-                end,
-                first_picture: start,
-            })
+            Some(Piece::new(name, start, end))
         })
         .collect()
 }
@@ -632,7 +663,7 @@ const CATCH_UP_TIME: Duration = Duration::from_secs(60);
 /// Like `first_picture`, for the piece that is being recorded right now. If it is brand new, its first
 /// picture may not be on the disk yet, so this waits a moment for it. Until then, there can also be
 /// an old piece with the same name, from before the `newest` finished one started.
-fn wait_for_picture(piece: &Path, newest: f64) -> Option<f64> {
+pub fn wait_for_picture(piece: &Path, newest: f64) -> Option<f64> {
     let started = Instant::now();
     loop {
         let start = first_picture(piece).filter(|&start| start > newest);
@@ -645,7 +676,7 @@ fn wait_for_picture(piece: &Path, newest: f64) -> Option<f64> {
 
 /// When the first picture in the video `piece` was made, in seconds since recording began. `None`
 /// if there is no picture on the disk yet.
-fn first_picture(piece: &Path) -> Option<f64> {
+pub fn first_picture(piece: &Path) -> Option<f64> {
     let mut start = Vec::new();
     let file = std::fs::File::open(piece).ok()?;
     file.take(4096).read_to_end(&mut start).ok()?; // the first picture is far before that
@@ -753,7 +784,7 @@ fn without_gaps(mut pieces: Vec<Piece>, is_there: impl Fn(&Piece) -> bool) -> Ve
 
 /// Makes every piece last until the next one starts. FFmpeg says a piece ends at its last picture,
 /// but if nothing moved after that, the same picture stayed on the screen.
-fn with_still_moments(mut pieces: Vec<Piece>) -> Vec<Piece> {
+pub fn with_still_moments(mut pieces: Vec<Piece>) -> Vec<Piece> {
     let starts: Vec<f64> = pieces.iter().skip(1).map(|next| next.start).collect();
     for (piece, next_start) in pieces.iter_mut().zip(starts) {
         piece.end = piece.end.max(next_start);
@@ -775,7 +806,7 @@ const JUST_AFTER: f64 = 0.0005;
 /// FFmpeg also has to know when the first picture of a piece was made. It can't find out by itself
 /// if there are only one or two. `current` is the name of the piece being recorded right now, and
 /// when it started.
-fn concat_list(finished: &[Piece], current: Option<(String, f64)>) -> String {
+pub fn concat_list(finished: &[Piece], current: Option<(String, f64)>) -> String {
     let mut lines: Vec<String> = finished
         .iter()
         .enumerate()
@@ -824,14 +855,14 @@ fn recent_pieces(pieces: &[Piece], earliest: f64) -> &[Piece] {
 
 /// Makes a `piece` that began before `earliest` shorter, if nothing moved in most of it. All its
 /// pictures are at its start, so those stay, and only the still moment after them gets shorter.
-fn skip_still_moment(piece: &mut Piece, earliest: f64) {
+pub fn skip_still_moment(piece: &mut Piece, earliest: f64) {
     let still = piece.end - f64::from(LONGER_CLIP);
     piece.start = piece.start.max(earliest.min(still));
 }
 
 /// The file name FFmpeg uses after `name` (for example `seg0004.mkv` after `seg0003.mkv`),
 /// going back to `seg0000.mkv` after the last one, like a loop.
-fn piece_after(name: &str, wrap: u32) -> Option<String> {
+pub fn piece_after(name: &str, wrap: u32) -> Option<String> {
     let number: u32 = name
         .strip_prefix("seg")?
         .strip_suffix(".mkv")?
@@ -849,6 +880,15 @@ mod tests {
 
     /// A 16:9 screen.
     const WIDE: (u32, u32) = (2560, 1440);
+
+    #[test]
+    fn a_video_of_a_game_says_which_one() {
+        assert_eq!(
+            game_args("Rocket League"),
+            ["-metadata", "album=Rocket League"]
+        );
+        assert_eq!(game_args("").len(), 0); // your screen
+    }
 
     #[test]
     fn thirty_seconds_needs_fifteen_pieces() {

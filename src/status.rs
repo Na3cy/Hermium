@@ -2,6 +2,7 @@
 //! clip is ready.
 
 use crate::sound::Moment;
+use std::time::Duration;
 
 /// What Hermium is doing right now.
 #[derive(Debug, Clone, Copy)]
@@ -10,21 +11,34 @@ pub enum Status<'a> {
     Waiting { clip: bool },
     /// The recording starts again in a moment, after a crash or with the screen's new size.
     Restarting,
+    /// You paused the recording with the hotkey.
+    Paused,
     /// The recording can't go on. Hermium quits after its error message is closed.
     Stopped,
     /// Recording `what`. `seconds` is how much was recorded, or `None` if nothing can be saved yet.
     Recording { what: &'a str, seconds: Option<f64> },
+    /// Also keeping everything for a long recording, for `minutes` already.
+    LongRecording { what: &'a str, minutes: u64 },
 }
 
 impl<'a> Status<'a> {
-    /// Recording `what`. `start` is when the first picture was recorded, if there is one yet.
-    pub fn recording(what: &'a str, start: Option<Moment>) -> Status<'a> {
+    /// Recording `what`. `start` is when the first picture was recorded, if there is one yet, and
+    /// `long` is how long a long recording runs, if there is one.
+    pub fn recording(what: &'a str, start: Option<Moment>, long: Option<Duration>) -> Status<'a> {
+        if let Some(long) = long {
+            let minutes = long.as_secs() / 60;
+            return Status::LongRecording { what, minutes };
+        }
         let seconds = start.map(|start| Moment::now().seconds_since(start));
         Status::Recording { what, seconds }
     }
 
-    /// No game runs. `start` belongs to the last recording, if there was one.
-    pub fn waiting(start: Option<Moment>) -> Status<'a> {
+    /// No game runs, or you paused the recording. `start` belongs to the last recording, if there was
+    /// one.
+    pub fn waiting(start: Option<Moment>, paused: bool) -> Status<'a> {
+        if paused {
+            return Status::Paused;
+        }
         Status::Waiting {
             clip: start.is_some(),
         }
@@ -38,6 +52,7 @@ impl<'a> Status<'a> {
                 "Hermium: waiting for a game\nThe last clip can still be saved".to_string()
             }
             Status::Restarting => "Hermium: starting again".to_string(),
+            Status::Paused => "Hermium: paused, not recording".to_string(),
             Status::Stopped => "Hermium: not recording".to_string(),
             Status::Recording { what, seconds } => {
                 let ready = match seconds {
@@ -49,6 +64,9 @@ impl<'a> Status<'a> {
                     Some(seconds) => format!("{:.0} of {length} seconds ready", seconds.floor()),
                 };
                 format!("Hermium: recording {what}\n{ready}")
+            }
+            Status::LongRecording { what, minutes } => {
+                format!("Hermium: recording {what}\nLong recording: {minutes} min")
             }
         }
     }
@@ -80,6 +98,13 @@ mod tests {
             format!("{first}The last 60 seconds are ready")
         );
         assert_eq!(recording(Some(9000.0)), recording(Some(60.0)));
+    }
+
+    #[test]
+    fn says_how_long_a_long_recording_is() {
+        let what = "VALORANT";
+        let text = Status::LongRecording { what, minutes: 12 }.text(60);
+        assert_eq!(text, "Hermium: recording VALORANT\nLong recording: 12 min");
     }
 
     #[test]

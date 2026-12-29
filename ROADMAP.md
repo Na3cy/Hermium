@@ -110,18 +110,20 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 
 ### Phase 9: Recording modes (medium)
 
-- [ ] Recording modes: instant replay, record the whole session, or off
-- [ ] Desktop mode: record a monitor when no game is running, then switch to the game when one starts
+- [x] Record the whole session of a game by itself, next to instant replay
+- [x] Turn recording off for a while without quitting Hermium
+- [x] Desktop mode: record a monitor when no game is running, then switch to the game when one starts
 - [x] Switch to a game automatically after it has had focus for 20 seconds
 - [x] Switch hotkey for games
-- [ ] Long recording start/stop hotkey, and a bookmark hotkey during long recordings
+- [x] Long recording start/stop hotkey
+- [x] Bookmark hotkey during long recordings
 - [x] Per-game settings (quality, clip length)
 
 ### Phase 10: Clip library and storage (medium)
 
 - [ ] Full library with thumbnails, built on **My clips...** from version 1: also show screenshots
 - [x] Search and a game filter in **My clips...**
-- [ ] Clip title and game name saved with each clip
+- [x] Game name saved in each clip (its title is the name of the file)
 - [ ] Favorites and a trash folder
 - [x] Storage limit that deletes the oldest clips (renamed clips always stay)
 - [ ] Import existing videos

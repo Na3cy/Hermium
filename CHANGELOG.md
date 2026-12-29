@@ -15,10 +15,20 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   the first one until you closed it. The new `switch_hotkey` setting does it right away.
 - Give a game its own clip length and quality with the `per_game` setting. This one is only in `settings.json` for
   now, too.
+- The new `desktop_mode` setting records your screen while no game is running, and the game once one starts. For
+  now, it is only in `settings.json`.
 - Hermium remembers which clips it saved. So the storage limit never deletes a video from another program, whatever
   your clips are called.
 - The side buttons of your mouse can be hotkeys: `Mouse4` and `Mouse5`, also with Ctrl, Alt, Shift or Win.
 - Buttons of an Xbox controller can be hotkeys too, one or more together, like `PadView+PadRB`.
+- Start and stop a long recording with a hotkey, for example for a whole match. Choose the key with the
+  `record_hotkey` setting. You can still save clips in between.
+- Hermium can record every game from its start until it closes. Turn it on with the `record_session` setting.
+- Clips and long recordings have the name of the game in the file, so it isn't lost when you rename or move them.
+  Windows shows it as the album in the properties of the video.
+- Pause the recording with a hotkey, the new `pause_hotkey` setting. Press it again to go on.
+- Mark a moment during a long recording with a hotkey, the new `bookmark_hotkey` setting. In the video, every bookmark
+  is a chapter.
 
 ## [0.1.0-beta.5] - 2026-12-25
 

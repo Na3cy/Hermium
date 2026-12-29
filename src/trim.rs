@@ -152,6 +152,9 @@ fn picture_args(clip: &Path, at: f64) -> Vec<String> {
 
 /// The instructions for FFmpeg. Kept separate so tests can check them.
 fn cut_args(clip: &Path, start: f64, end: f64, sounds: &[Sound], output: &Path) -> Vec<String> {
+    // The bookmarks of a long recording are kept too. Without this length, the last one would go on
+    // after the new end, and players would show a video that is too long.
+    let length = format!("{:.3}", end - start);
     let (start, end) = (format!("{start:.3}"), format!("{end:.3}"));
     let (clip, output) = (clip.display().to_string(), output.display().to_string());
     // -n: never overwrite a file. "-c copy": copy video and sound as they are.
@@ -162,7 +165,7 @@ fn cut_args(clip: &Path, start: f64, end: f64, sounds: &[Sound], output: &Path) 
     let tracks: Vec<&str> = tracks.iter().flat_map(|track| ["-map", track]).collect();
     let copy = ["-c", "copy", "-movflags", "+faststart"];
     // The name of an unfinished file doesn't say what is in it, so -f does.
-    let to = ["-f", "mp4", &output];
+    let to = ["-t", &length, "-f", "mp4", &output];
     [&from[..], &[&clip], &tracks, &copy, &to]
         .concat()
         .into_iter()
@@ -173,7 +176,9 @@ fn cut_args(clip: &Path, start: f64, end: f64, sounds: &[Sound], output: &Path) 
 /// The tracks for the new clip, the way FFmpeg calls them.
 fn kept_tracks(sounds: &[Sound]) -> Vec<String> {
     if sounds.iter().all(|sound| sound.keep) {
-        return vec!["0".to_string()]; // everything in the clip
+        // The ? is for clips without sound. Bookmarks are in a track of their own, which FFmpeg makes
+        // again. With just "0", the new clip would get it twice.
+        return ["0:v", "0:a?"].map(String::from).to_vec();
     }
     // The track with everything together has the muted sound in it too, so it can't stay.
     let kept = sounds.iter().filter(|sound| sound.keep);
@@ -207,9 +212,9 @@ mod tests {
         let args = cut_args(Path::new("a.mp4"), 1.5, 20.0, &[], Path::new("b.mp4")).join(" ");
         // The times have to come before the clip. After it, FFmpeg reads everything before them.
         assert!(args.contains("-ss 1.500 -to 20.000 -i a.mp4"));
-        assert!(args.contains("-map 0 -c copy"));
+        assert!(args.contains("-map 0:v -map 0:a? -c copy"));
         assert!(args.contains(" -n "));
-        assert!(args.ends_with("-f mp4 b.mp4"));
+        assert!(args.ends_with("-t 18.500 -f mp4 b.mp4"));
     }
 
     /// What FFmpeg says about a clip with the PC sound and the microphone, without the parts that
@@ -248,11 +253,11 @@ At least one output file must be specified";
             (sounds[0].keep, sounds[1].keep) = (pc, microphone);
             kept_tracks(&sounds)
         };
-        assert_eq!(tracks(true, true), ["0"]);
+        assert_eq!(tracks(true, true), ["0:v", "0:a?"]);
         assert_eq!(tracks(true, false), ["0:v", "0:a:1"]);
         assert_eq!(tracks(false, true), ["0:v", "0:a:2"]);
         assert_eq!(tracks(false, false), ["0:v"]);
-        assert_eq!(kept_tracks(&[]), ["0"]); // a clip without sound
+        assert_eq!(kept_tracks(&[]), ["0:v", "0:a?"]); // a clip without sound
     }
 
     #[test]

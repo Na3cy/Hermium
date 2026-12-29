@@ -35,10 +35,24 @@ pub struct Settings {
     /// The shortcut that records the game in front right away, if another one is recorded. Leave it
     /// empty ("") to turn it off. Hermium also does it by itself after about 20 seconds.
     pub switch_hotkey: String,
+    /// The shortcut that starts a long recording, for example of a whole match, and stops it again.
+    /// Leave it empty ("") to turn it off.
+    pub record_hotkey: String,
+    /// Keep everything from the start of a game until it closes, as a long recording that starts by itself.
+    pub record_session: bool,
+    /// The shortcut that marks a moment while a long recording runs. In the video it is a chapter.
+    /// Leave it empty ("") to turn it off.
+    pub bookmark_hotkey: String,
+    /// The shortcut that pauses the recording, and goes on with it when you press it again. Leave it
+    /// empty ("") to turn it off.
+    pub pause_hotkey: String,
     /// More clip hotkeys, each with its own length, for example a short one for quick moments.
     pub extra_hotkeys: Vec<ExtraHotkey>,
     /// Record only while a game from the list is running. Turn it off to record all the time.
     pub game_detection: bool,
+    /// Record your screen while no listed game is running, and the game once one starts. Without
+    /// `game_detection` it makes no difference, because then the screen is always recorded.
+    pub desktop_mode: bool,
     /// Your own games to add to the list, by program name, for example `["MyGame.exe"]`.
     /// You can find the name in Task Manager, on the Details tab.
     pub extra_games: Vec<String>,
@@ -283,8 +297,13 @@ impl Default for Settings {
             hold_seconds: 0,
             screenshot_hotkey: "Alt+F7".to_string(),
             switch_hotkey: String::new(),
+            record_hotkey: String::new(),
+            record_session: false,
+            bookmark_hotkey: String::new(),
+            pause_hotkey: String::new(),
             extra_hotkeys: Vec::new(),
             game_detection: true,
+            desktop_mode: false,
             extra_games: Vec::new(),
             per_game: Vec::new(),
             quality_preset: QualityPreset::default(),
@@ -459,7 +478,13 @@ impl Settings {
         ClipName::parse(&self.clip_name)?;
         // Every key may do only one thing.
         let mut keys = vec![Hotkey::parse(&self.hotkey)?];
-        for key in [&self.screenshot_hotkey, &self.switch_hotkey] {
+        for key in [
+            &self.screenshot_hotkey,
+            &self.switch_hotkey,
+            &self.record_hotkey,
+            &self.bookmark_hotkey,
+            &self.pause_hotkey,
+        ] {
             if !key.is_empty() {
                 keys.push(Hotkey::parse(key)?);
             }
@@ -597,6 +622,12 @@ mod tests {
         let off = Settings::from_json(r#"{ "screenshot_hotkey": "" }"#).unwrap();
         assert_eq!(off.screenshot_hotkey, "");
         let same = Settings::from_json(r#"{ "switch_hotkey": "F9", "screenshot_hotkey": "f9" }"#);
+        assert!(matches!(same, Err(SettingsError::SameHotkey)));
+        let same = Settings::from_json(r#"{ "pause_hotkey": "F9", "bookmark_hotkey": "f9" }"#);
+        assert!(matches!(same, Err(SettingsError::SameHotkey)));
+        let same = Settings::from_json(r#"{ "bookmark_hotkey": "F9", "record_hotkey": "f9" }"#);
+        assert!(matches!(same, Err(SettingsError::SameHotkey)));
+        let same = Settings::from_json(r#"{ "record_hotkey": "F9", "switch_hotkey": "f9" }"#);
         assert!(matches!(same, Err(SettingsError::SameHotkey)));
         let same = Settings::from_json(r#"{ "hotkey": "F9", "screenshot_hotkey": "f9" }"#);
         assert!(matches!(same, Err(SettingsError::SameHotkey)));

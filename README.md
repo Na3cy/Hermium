@@ -21,6 +21,7 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Hardware encoding on NVIDIA graphics cards (NVENC)
 - [x] No NVIDIA card? Then your processor makes the video, up to 720p at 60 fps or 1080p at 30 fps
 - [x] Instant replay: press a hotkey to save the last 30 seconds, instantly (no re-encoding)
+- [x] Long recordings: start and stop one with a hotkey, for example for a whole match (off until you choose a key)
 - [x] Tray icon with a menu: save a clip, open the last clip, your clips, trim or shrink the last clip, open the clips folder or the settings, quit
 - [x] Point at the tray icon to see what is recorded and how many seconds are ready to save
 - [x] Settings window, opened from the tray icon
@@ -77,9 +78,9 @@ Did you try one of these? Please tell us in the [beta test](https://github.com/N
 1. Download `hermium-<version>-setup.exe` from [Releases](https://github.com/Na3cy/Hermium/releases).
    It includes FFmpeg, so you don't need to install anything else.
 2. Run it. It installs for your user only and doesn't need admin rights.
-3. The installer isn't signed yet, so Windows may show "Windows protected your PC". Click
+3. The installer isn't signed, so Windows may show "Windows protected your PC". Click
    **More info**, check that the file is the one you downloaded, then click **Run anyway**.
-   If Smart App Control is on, Windows blocks Hermium, because it isn't signed yet.
+   If Smart App Control is on, Windows blocks Hermium, because it isn't signed.
 4. Start Hermium from the Start menu. Its icon appears next to the clock, maybe behind the small arrow.
 5. Start a game from [games.json](games.json), play for a moment and press **Alt+F8**. That saves the last
    30 seconds to `Videos\Hermium`, in a folder with the name of the game.
@@ -142,8 +143,13 @@ can't be saved. Changing only the microphone volume doesn't do that.
 | `hold_seconds`  | `0`                | Holding the clip hotkey for half a second saves this many seconds instead, for example `120` (up to 3600). Tapping it still saves `clip_seconds`. `0` turns this off. Like a long extra hotkey, it takes disk space, not RAM. Also in the settings window |
 | `screenshot_hotkey` | `Alt+F7`       | Shortcut that saves a PNG screenshot; `""` turns it off |
 | `switch_hotkey` | `""`               | Shortcut that records the game in front right away, if another game is recorded. Without it, Hermium waits until a game has been in front for 20 seconds. `""` turns it off |
+| `record_hotkey` | `""`               | Shortcut that starts a long recording, for example of a whole match, and stops it again. You can still save clips in between. It also stops by itself when the game closes, when Hermium starts to record something else (another game, or your screen with `desktop_mode`), when you quit Hermium, and before the disk is full. The video is in your clips folder a minute or two later, and `storage_limit_gb` never deletes it. While it runs, an hour at Standard quality takes about 6 GB on the disk with Windows, and 0.7 GB more with a microphone. Saving needs that much again for a moment, on the disk with your clips. `""` turns it off |
+| `record_session` | `false`           | `true` starts a long recording by itself whenever a listed game starts, and saves it when the game closes. With `record_hotkey` you can still stop it earlier. Every session stays until you delete it, and an hour at Standard quality is about 6 GB, so keep an eye on your disk |
+| `bookmark_hotkey` | `""`             | Shortcut that marks a moment while a long recording runs. In the video, every bookmark is a chapter, so players that show chapters, like VLC, can jump to it. `""` turns it off |
+| `pause_hotkey`  | `""`               | Shortcut that pauses the recording, and goes on with it when you press it again. What was recorded before can still be saved. A long recording ends when you pause. After Hermium starts again, it always records. `""` turns it off |
 | `extra_hotkeys` | `[]`               | More clip hotkeys, each with its own length, for example `[{ "hotkey": "Alt+F6", "seconds": 15 }]`. Hermium keeps enough recording for the longest one. That takes disk space, not RAM: an hour (`3600`) at Standard quality is about 6 GB, or 7 GB with a microphone. Avoid keys other apps already use, like Alt+F9 and Alt+F10 (NVIDIA's overlay). Also in the settings window |
 | `game_detection` | `true`            | Record only while a listed game is running; `false` records all the time. If two of them are open, Hermium switches to the one that has been in front for 20 seconds |
+| `desktop_mode`  | `false`            | `true` records your screen while no listed game is running, and the game once one starts. The recording starts again at every change, so save a clip of a game before you close it |
 | `extra_games`   | `[]`               | Your own games, by program name, like `["MyGame.exe"]` (see Task Manager, Details tab) |
 | `per_game`      | `[]`               | Games with their own `clip_seconds` or `quality_preset`, for example `[{ "game": "VALORANT", "clip_seconds": 60, "quality_preset": "high" }]`. What you leave out stays like your normal settings. `game` is the name of the game's folder in your clips folder. Hermium tells you if it doesn't know the game |
 | `quality_preset` | `standard`        | `low` (720p, 30 fps, 5 Mbps), `standard` (1080p, 60 fps, 12 Mbps), `high` (screen size, 60 fps, 30 Mbps) or `custom` |
@@ -185,8 +191,8 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## Code signing policy
 
-Windows releases are going to be signed through the SignPath Foundation open source program.
-How, by whom, and what Hermium does with your data: [Code signing policy](CODE_SIGNING.md).
+Hermium's releases are not signed right now. What is in them, how they are made, and what Hermium does
+with your data: [Code signing policy](CODE_SIGNING.md).
 
 ## License
 
