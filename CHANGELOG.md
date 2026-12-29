@@ -29,6 +29,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Mark a moment during a long recording with a hotkey, the new `bookmark_hotkey` setting. In the video, every bookmark
   is a chapter.
 
+### Fixed
+
+- On a PC with an NVIDIA card and a second graphics chip, like many laptops, recording and shrinking work if Windows
+  picks the other chip. Before, the recording kept stopping.
+
 ## [0.1.0-beta.5] - 2026-12-25
 
 The fifth test version. Clips are smoother on fast screens, and have the right length after moments without movement.
