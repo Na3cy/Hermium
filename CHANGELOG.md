@@ -30,6 +30,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   is a chapter.
 - Hermium knows 8 more games: Aimlabs, Bloons TD 6, Chained Together, FINAL FANTASY VII REMAKE INTERGRADE, LEGO
   Batman: Legacy of the Dark Knight, Madrun, PEAK and Stick Fight: The Game.
+- Hermium knows Roblox. It stops when you close the window, even though Roblox keeps running in the background.
 
 ## [0.1.0-beta.5] - 2026-12-25
 

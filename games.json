@@ -35,6 +35,7 @@
   { "name": "PUBG: Battlegrounds", "programs": ["TslGame.exe"] },
   { "name": "Rainbow Six Siege", "programs": ["RainbowSix.exe"] },
   { "name": "Red Dead Redemption 2", "programs": ["RDR2.exe"] },
+  { "name": "Roblox", "programs": ["RobloxPlayerBeta.exe"], "needs_window": true },
   { "name": "Rocket League", "programs": ["RocketLeague.exe"] },
   { "name": "Rust", "programs": ["RustClient.exe"] },
   { "name": "Sea of Thieves", "programs": ["SoTGame.exe"] },

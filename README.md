@@ -57,8 +57,10 @@ Hermium is tested on Windows 11 with RTX 50 series cards, on 1080p and 1440p scr
 screens (one of them turned on its side) and with Windows scaling at 125%. The processor fallback was also
 tested on a gaming laptop with an i7-10750H. The game we tested the most is VALORANT, with sound, the
 microphone and also in exclusive fullscreen. We also checked that recording
-starts by itself in Attack on Titan 3, BOMBANANA, Call of Duty: Modern Warfare, Counter-Strike 2 and
-HITMAN World of Assassination.
+starts by itself in Aimlabs, Apex Legends, Attack on Titan 3, Bloons TD 6, BOMBANANA, Call of Duty: Modern
+Warfare, Chained Together, Counter-Strike 2, Dead by Daylight, FINAL FANTASY VII REMAKE INTERGRADE, HITMAN World
+of Assassination, LEGO Batman: Legacy of the Dark Knight, Madrun, osu!, Overwatch 2, PEAK, Roblox, Stick Fight:
+The Game and Terraria.
 
 Not tested yet:
 
