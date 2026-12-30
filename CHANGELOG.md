@@ -43,6 +43,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - The text in all windows is easier to read. It has the letters of Windows now, like the popups.
 - **My clips...** shows your clips as cards, grouped by day, with a bigger picture and the length of every clip. Click the
   picture to play a clip. **Rename** and **Delete** are behind the three dots.
+- A clip that is small enough for Discord has **Copy for Discord** in **My clips...**. Click it, and paste the clip in
+  a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
 - A clip in **My clips...** shows on its own card how far shrinking is. At the bottom, you see how much room your clips
   take, also as a bar if you have a storage limit, and there is a button for the folder.
 
