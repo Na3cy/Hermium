@@ -6,7 +6,7 @@ use crate::icons::Icon;
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Margin, Rect, Response,
     RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextStyle, Ui, UiBuilder,
-    Vec2, WidgetInfo, pos2, vec2,
+    Vec2, Widget, WidgetInfo, pos2, vec2,
 };
 
 /// The size of an on/off switch.
@@ -116,14 +116,18 @@ pub fn card<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 4.0;
-            // Fields are as dark as the page and buttons lighter than the card, or you couldn't
-            // see them here.
-            let here = ui.visuals_mut();
-            here.extreme_bg_color = visuals.panel_fill;
-            here.widgets.inactive.weak_bg_fill = visuals.widgets.hovered.weak_bg_fill;
+            on_card(ui);
             content(ui)
         })
         .inner
+}
+
+/// Call this before drawing on a card that you don't make with `card`. Fields get as dark as the
+/// page and buttons lighter than the card, or you couldn't see them there.
+pub fn on_card(ui: &mut Ui) {
+    let visuals = ui.visuals_mut();
+    visuals.extreme_bg_color = visuals.panel_fill;
+    visuals.widgets.inactive.weak_bg_fill = visuals.widgets.hovered.weak_bg_fill;
 }
 
 /// One setting: its name, what it does in a few words, and on the right what you change it with.
@@ -158,10 +162,40 @@ pub fn tall_row(
 }
 
 /// A field to type one line in. Its text is in the middle, like the text of a button next to it.
-pub fn field(text: &mut String, width: f32) -> TextEdit<'_> {
-    TextEdit::singleline(text)
-        .desired_width(width)
-        .align(Align2::LEFT_CENTER)
+pub fn field(text: &mut String, width: f32) -> Field<'_> {
+    let field = TextEdit::singleline(text).desired_width(width);
+    Field(field.align(Align2::LEFT_CENTER))
+}
+
+/// A field to type more than one line in, as wide as there is room for.
+pub fn big_field(text: &mut String, rows: usize) -> Field<'_> {
+    let field = TextEdit::multiline(text).desired_rows(rows);
+    Field(field.desired_width(f32::INFINITY))
+}
+
+/// A field to type in. The one you are typing in has a border in the accent color.
+pub struct Field<'a>(TextEdit<'a>);
+
+impl Field<'_> {
+    /// Gray text for when the field is empty.
+    pub fn hint_text(self, hint: &'static str) -> Self {
+        Self(self.0.hint_text(hint))
+    }
+}
+
+impl Widget for Field<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let field = ui.add(self.0);
+        if field.has_focus() {
+            // egui's own border has the color of the text on the accent, which is hard to see.
+            let visuals = ui.visuals();
+            let border = Stroke::new(2.0, visuals.selection.bg_fill);
+            let corners = visuals.widgets.active.corner_radius;
+            ui.painter()
+                .rect_stroke(field.rect, corners, border, StrokeKind::Inside);
+        }
+        field
+    }
 }
 
 /// A row with an on/off switch. If `off_because` says why it can't be used now, it is gray.

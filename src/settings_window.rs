@@ -14,8 +14,8 @@ use crate::settings::{
 use crate::{log, parts, screens, shell, sound, style, window};
 use eframe::egui::{
     self, Align, Button, ComboBox, CornerRadius, DragValue, Frame, Image, Label, Layout, Margin,
-    Rect, Response, RichText, Role, Sense, Slider, Stroke, StrokeKind, TextEdit, TextStyle,
-    TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Rect, Response, RichText, Role, Sense, Slider, Stroke, StrokeKind, TextStyle, TextureHandle,
+    TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -392,7 +392,7 @@ impl SettingsWindow {
                 ui.add(limit.range(1..=1000).suffix(" MB"))
             });
             let about = if settings.storage_limit_gb == 0 {
-                "Deletes your oldest clips when they take more than this. 0 keeps every clip."
+                "Deletes your oldest clips for good when they take more than this. 0 keeps all."
             } else {
                 "Deletes your oldest clips for good when they take more than this, not even the \
                  Recycle Bin has them. Clips you renamed always stay."
@@ -591,8 +591,7 @@ impl SettingsWindow {
             let on = self.settings.game_detection;
             let about = "One per line, like MyGame.exe. Task Manager shows the name under Details.";
             parts::tall_row(ui, "Games that Hermium doesn't know", about, |ui| {
-                let games = TextEdit::multiline(&mut self.extra_games).desired_rows(3);
-                ui.add_enabled(on, games.desired_width(f32::INFINITY))
+                ui.add_enabled(on, parts::big_field(&mut self.extra_games, 3))
             });
         });
     }
