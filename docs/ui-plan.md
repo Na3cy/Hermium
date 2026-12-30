@@ -1,7 +1,8 @@
 # Front-end plan (draft)
 
 **Status:** a draft for N, A and Y to agree on. The colors are chosen (see [Colors](#colors)), and the
-three windows and the popups have all four looks to choose from (`src/style.rs`). The rest isn't built yet.
+three windows and the popups have all four looks to choose from (`src/style.rs`). The settings window has the new cards, rows
+and switches (`src/parts.rs`). The rest isn't built yet.
 
 This plan says how Hermium's windows should look, feel and fit together, so every window we
 build from now on looks like the same app. It is based on what Medal's app does well, on
@@ -162,7 +163,8 @@ More tools come later, in one row between the player and the timeline:
 ## The look
 
 Everything goes into one small style file in the code (for example `src/style.rs`) that every
-window uses, so a change there changes every window.
+window uses, so a change there changes every window. The parts that windows are made of, like cards, rows
+and switches, are in `src/parts.rs`. Tell the others before you change one of these two files.
 
 ### Colors
 

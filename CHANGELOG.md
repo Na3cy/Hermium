@@ -38,6 +38,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - Hermium starts in space gray with green now. It takes the place of the black look. If you already use Hermium, your
   windows keep the colors they have, and you can choose space gray under **Look** in the settings.
+- The settings window is easier to read: every setting has a line that says what it does, and things you turn on or
+  off have a switch. Buttons and texts are a little bigger in all windows.
 
 ## [0.1.0-beta.5] - 2026-12-25
 

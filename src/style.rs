@@ -4,7 +4,8 @@
 
 use crate::settings::Look;
 use eframe::egui::{
-    Button, Color32, CornerRadius, RichText, Stroke, Theme, ThemePreference, Ui, Visuals,
+    Button, Color32, CornerRadius, FontId, RichText, Stroke, Style, TextStyle, Theme,
+    ThemePreference, Ui, Visuals, vec2,
 };
 
 /// The roundness of every button and field.
@@ -101,8 +102,28 @@ pub fn apply(ui: &mut Ui, look: Look) {
     }
     let window = ui.ctx();
     window.set_theme(ThemePreference::Dark);
-    window.set_visuals_of(Theme::Dark, colors.visuals());
-    *ui.visuals_mut() = colors.visuals(); // the line above only counts from the next drawing on
+    window.style_mut_of(Theme::Dark, |style| {
+        style.visuals = colors.visuals();
+        sizes(style);
+    });
+    // The lines above only count from the next drawing on.
+    let style = ui.style_mut();
+    style.visuals = colors.visuals();
+    sizes(style);
+}
+
+/// How big texts and buttons are.
+fn sizes(style: &mut Style) {
+    for (text, size) in [
+        (TextStyle::Heading, 18.0),
+        (TextStyle::Body, 14.0),
+        (TextStyle::Button, 14.0),
+        (TextStyle::Small, 13.0), // hints and descriptions
+    ] {
+        style.text_styles.insert(text, FontId::proportional(size));
+    }
+    style.spacing.button_padding = vec2(12.0, 4.0);
+    style.spacing.interact_size.y = 32.0; // the height of buttons and fields
 }
 
 /// The button for what you most likely want to do. At most one per window.
