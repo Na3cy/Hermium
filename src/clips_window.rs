@@ -161,13 +161,16 @@ impl ClipsWindow {
             self.looked = Some(Instant::now());
         }
         let edge = Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(EDGE, 12));
+        let card = style::colors(self.settings.look).card;
         Panel::bottom("space")
-            .frame(edge)
+            .frame(edge.fill(card))
+            .show_separator_line(false)
             .show(ui, |ui| self.show_space(ui));
         let shrinking = self.shrinking_clip().filter(|_| !self.shrinking_seen);
         let shrinking = shrinking.map(file_name);
         if shrinking.is_some() || !self.message.is_empty() {
-            Panel::bottom("message").frame(edge).show(ui, |ui| {
+            let message = Panel::bottom("message").frame(edge.fill(card));
+            message.show_separator_line(false).show(ui, |ui| {
                 if let Some(name) = shrinking {
                     ui.add(Label::new(format!("Shrinking {name}")).truncate());
                     self.show_progress(ui);
@@ -179,6 +182,7 @@ impl ClipsWindow {
         }
         Panel::top("filter")
             .frame(edge)
+            .show_separator_line(false)
             .show(ui, |ui| self.show_top(ui));
         // No edge on the right, so the scroll bar is at the edge of the window.
         let edge = Frame::central_panel(ui.style()).inner_margin(Margin {
@@ -250,6 +254,7 @@ impl ClipsWindow {
 
     /// Draws how much room the clips take, and the button for their folder.
     fn show_space(&mut self, ui: &mut Ui) {
+        let colors = style::colors(self.settings.look);
         // From right to left, so the bar gets what the button leaves.
         let from_the_right = Layout::right_to_left(Align::Center);
         let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
@@ -273,8 +278,10 @@ impl ClipsWindow {
                 ui.label(RichText::new(text).small())
                     .on_hover_text("Clips you renamed don't count. They always stay.");
                 let full = part_of(counted, u64::from(limit) * crate::BYTES_PER_GB);
-                let quiet = style::colors(self.settings.look).quiet_text;
-                let bar = ProgressBar::new(full).desired_height(6.0).fill(quiet);
+                ui.visuals_mut().extreme_bg_color = colors.background; // the empty part
+                let bar = ProgressBar::new(full)
+                    .desired_height(6.0)
+                    .fill(colors.quiet_text);
                 ui.add(bar.desired_width(ui.available_width().min(420.0)));
             });
         });
@@ -339,14 +346,11 @@ impl ClipsWindow {
     /// Draws one clip: its picture, its name and its buttons.
     fn show_card(&mut self, ui: &mut Ui, place: Rect, clip: &Clip, moment: Option<&Moment>) {
         let colors = style::colors(self.settings.look);
-        let line = Stroke::new(1.0, colors.line);
-        let corner = CornerRadius::same(CARD_CORNER);
-        ui.painter()
-            .rect(place, corner, colors.card, line, StrokeKind::Inside);
+        ui.painter().rect_filled(place, CARD_CORNER, colors.card);
         let inside = UiBuilder::new().id_salt(&clip.path).max_rect(place);
         let mut card = ui.new_child(inside);
         let picture = vec2(place.width(), picture_height(place.width()));
-        let picture = Rect::from_min_size(place.min, picture).shrink(1.0); // inside the line
+        let picture = Rect::from_min_size(place.min, picture);
         if self.show_picture(&mut card, picture, clip).clicked() && !shell::open(&clip.path) {
             self.message = format!("Could not play {}.", file_name(&clip.path));
         }
@@ -357,12 +361,14 @@ impl ClipsWindow {
         ui.spacing_mut().button_padding.x = 8.0; // so all buttons fit in a narrow card
         // Like in `parts::card`: fields are darker than the card, and buttons lighter.
         ui.visuals_mut().extreme_bg_color = colors.background;
-        ui.visuals_mut().widgets.inactive.weak_bg_fill = colors.raised;
+        let button = &mut ui.visuals_mut().widgets.inactive;
+        button.weak_bg_fill = colors.raised;
+        button.bg_stroke = Stroke::NONE; // calmer, with so many buttons
         if self.renaming.as_ref().is_some_and(|r| r.clip == clip.path) {
             self.show_renaming(ui);
             return;
         }
-        ui.add(Label::new(RichText::new(clips::name(&clip.path)).strong()).truncate());
+        ui.add(Label::new(style::thick(&clips::name(&clip.path))).truncate());
         let size = size(clip.size);
         let quiet = |text: String| RichText::new(text).small().weak();
         let line = vec2(
@@ -456,7 +462,7 @@ impl ClipsWindow {
             self.shrink_next = Some(clip.to_path_buf());
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let dots = Button::new("•••");
+            let dots = Button::new("•••").frame_when_inactive(false);
             let (more, _) = MenuButton::from_button(dots).ui(ui, |ui| self.show_more(ui, clip));
             let name = format!("More for {}", clips::name(clip));
             name_for_screen_readers(&more, &name);
@@ -586,7 +592,7 @@ fn show_day(ui: &mut Ui, place: Rect, name: &str, clips: usize) {
     let line = Layout::left_to_right(Align::Center);
     let inside = UiBuilder::new().max_rect(place).layout(line);
     let mut ui = ui.new_child(inside);
-    ui.label(RichText::new(name).size(16.0).strong());
+    ui.label(style::thick(name).size(16.0));
     ui.weak(number_of_clips(clips));
 }
 
