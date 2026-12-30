@@ -17,6 +17,10 @@ use std::time::Instant;
 
 /// Pictures per second. Enough to find the right moment, and half the work of 60.
 const FPS: u32 = 30;
+/// How many seconds FFmpeg works ahead. Pictures are big, so only a few. The sound is small, and
+/// Windows wants 0.2 seconds of it before it can start.
+const PICTURES_AHEAD: &str = "0.1";
+const SOUND_AHEAD: &str = "0.5";
 /// How many pictures are kept ready.
 const READY: usize = 2;
 
@@ -61,7 +65,7 @@ impl Player {
             done: false,
             switch: Arc::default(),
         };
-        let mut video = player.run(clip, &picture_args())?;
+        let mut video = player.run(clip, PICTURES_AHEAD, &picture_args())?;
         let size = BIG_WIDTH * height * 3;
         std::thread::spawn(move || {
             loop {
@@ -73,7 +77,7 @@ impl Player {
             }
         });
         if let Some(args) = sound_args(sounds) {
-            let sound = player.run(clip, &args)?;
+            let sound = player.run(clip, SOUND_AHEAD, &args)?;
             let switch = player.switch.clone();
             std::thread::spawn(move || {
                 if let Err(error) = speaker::play(sound, &switch) {
@@ -85,13 +89,13 @@ impl Player {
     }
 
     /// Starts an FFmpeg that makes something out of this part of the clip.
-    fn run(&mut self, clip: &Path, args: &[String]) -> Result<ChildStdout, TrimError> {
+    /// It works `ahead` this many seconds and not more, or a lot would wait in its memory.
+    fn run(&mut self, clip: &Path, ahead: &str, args: &[String]) -> Result<ChildStdout, TrimError> {
         let mut ffmpeg = ffmpeg::command()
             // One thread: quick enough for this, and it needs the least memory.
             .args(["-nostdin", "-v", "fatal", "-threads", "1"])
             .args(["-filter_threads", "1"])
-            // Work half a second ahead and not more, or many big pictures wait in FFmpeg's memory.
-            .args(["-readrate", "1", "-readrate_initial_burst", "0.5"])
+            .args(["-readrate", "1", "-readrate_initial_burst", ahead])
             .args(["-ss", &format!("{:.3}", self.from), "-i"])
             .arg(clip)
             .args(["-t", &format!("{:.3}", self.until - self.from)])
