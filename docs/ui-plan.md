@@ -47,7 +47,7 @@ What works well in Medal's app, and how we use it:
 | Medal | Hermium |
 | --- | --- |
 | A dark page, slightly lighter cards, one accent color used only for what matters | The same idea with our own colors |
-| Settings in groups with small gray headers (Recording, Storage, App), and a search box | Our sections (Clips, Video, Sound, Games, App) as a list on the left once there are more of them |
+| Settings in groups with small gray headers (Recording, Storage, App), and a search box | Our sections (Clips, Hotkeys, Video, Sound, Games, App) as a list on the left |
 | Every settings page starts with an icon, a title and one line saying what it is for | The same |
 | Every setting is a row: a bold name, a gray line explaining it, the control on the right | The same, for every setting |
 | Quality choices show what you get: resolution, fps, the size of a 30-second clip, hours that fit | The same for our Low, Standard, High and Custom |
@@ -82,6 +82,35 @@ see [Open decisions](#open-decisions).
 - A small **?** next to settings that need more words (like H.265 vs H.264). Hovering shows the
   explanation.
 - **Reset settings** apart from the rest, at the bottom. It only fills in the defaults until you Save.
+
+#### The settings that are only in `settings.json`
+
+Eight settings have no place in the window yet. Four of them are hotkeys. Together with the
+clip hotkey, the extra clip hotkeys and the screenshot hotkey, that is enough for a section of its own,
+between Clips and Video: **Hotkeys**.
+
+| Setting | Section | Name | Control | The gray line under the name |
+| --- | --- | --- | --- | --- |
+| `clip_name` | Clips, under the clips folder | Clip names | A text box, with an example of a finished name under it | Write what you like around the game, the date and the time. |
+| `switch_hotkey` | Hotkeys, "While you play" | Record the game in front | A hotkey | For when two games are open. Without it, Hermium waits until a game is in front for 20 seconds. |
+| `pause_hotkey` | Hotkeys, "While you play" | Pause Hermium | A hotkey | Press it again to go on. A long recording ends when you pause. |
+| `record_hotkey` | Hotkeys, "Long recordings" | Start or stop a long recording | A hotkey | For a whole match. You can still save clips in between. |
+| `bookmark_hotkey` | Hotkeys, "Long recordings" | Set a bookmark | A hotkey | Marks a moment in a long recording, so you can jump to it later. |
+| `desktop_mode` | Games, "When to record" | Record your screen when no game is open | A switch | It switches to the game when one starts. That begins a new recording, so save your clip first. |
+| `record_session` | Games, "When to record" | Record every game from start to end | A switch | Makes a long recording each time you play. An hour takes about 6 GB, and nothing deletes it for you. |
+| `per_game` | Games, in a card of its own | Games with their own length or quality | A row for each game, with a list for the length, a list for the quality and a button to remove it. Under them, a list to add a game | |
+
+- The four hotkeys are off until you choose one. An empty one says so, and a filled one has a button
+  to turn it off again.
+- Two hotkeys can't be the same. The window says which other one has it, and Save waits until it is fixed.
+- The example under `clip_name` changes while you type. If a name can't work, for example without
+  `{date}`, the reason is there instead of the example.
+- The size of an hour in the `record_session` line follows the chosen quality.
+- "Normal length" and "Normal quality" are the first choices in a `per_game` row. They mean that the
+  game uses the same as all the others. The list to add a game also has your own games, and leaves out
+  the ones that already have a row.
+- `desktop_mode`, `record_session`, `switch_hotkey` and `per_game` do nothing when **Record only while
+  a game is open** is off. Then they are grayed out, and hovering says why. What you chose stays saved.
 
 ### My clips
 
@@ -256,7 +285,9 @@ Small pull requests, one at a time, each checked with `check-ram.ps1`:
    and reading Windows' "Animation effects" setting. Used by every window, in the default look, without
    changing the layouts yet.
 2. **Settings:** section headers, cards and rows, switches, one row of buttons for clip length, the
-   **?** hints, hold to confirm for the storage limit, and choosing a look (issue #151).
+   **?** hints, hold to confirm for the storage limit, and choosing a look (issue #151). After that, in
+   pull requests of their own, the Hotkeys section and the
+   [settings that are only in `settings.json`](#the-settings-that-are-only-in-settingsjson).
 3. **Quality choices** that show the size of a 30-second clip and how many hours fit.
 4. **My clips:** the card grid grouped by day, the progress bar for shrinking, the storage bar,
    and keeping the scroll position.
