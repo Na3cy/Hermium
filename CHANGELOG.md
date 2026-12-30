@@ -20,6 +20,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Hermium remembers which clips it saved. So the storage limit never deletes a video from another program, whatever
   your clips are called.
 - The side buttons of your mouse can be hotkeys: `Mouse4` and `Mouse5`, also with Ctrl, Alt, Shift or Win.
+- If your microphone only fills the left or the right side, you hear your voice in both ears now. Hermium notices
+  that by itself.
 - Start and stop a long recording with a hotkey, for example for a whole match. Choose the key with the
   `record_hotkey` setting. You can still save clips in between.
 - Hermium can record every game from its start until it closes. Turn it on with the `record_session` setting.
