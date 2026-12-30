@@ -40,6 +40,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   windows keep the colors they have, and you can choose space gray under **Look** in the settings.
 - The settings window is easier to read: every setting has a line that says what it does, and things you turn on or
   off have a switch. Buttons and texts are a little bigger in all windows.
+- The text in all windows is easier to read. It has the letters of Windows now, like the popups.
 
 ## [0.1.0-beta.5] - 2026-12-25
 
