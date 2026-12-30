@@ -41,6 +41,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   off have a switch. Buttons and texts are a little bigger in all windows.
 - The settings window has a page for each kind of setting, with a list of them on the left. You choose a look from
   small pictures of its colors, **Undo changes** goes back to what you saved last, and the Tab key scrolls along.
+- The settings window is calmer: there are no lines around and inside the boxes anymore. Only what you can type in has
+  a border, and the choice you made.
 - Every setting is in the settings window now, also the hotkeys for pausing, bookmarks and long recordings. The new
   **Hotkeys** page tells you if two hotkeys are the same, and a button turns a hotkey off.
 - Every quality in the settings says how much space a 30-second clip and an hour take.

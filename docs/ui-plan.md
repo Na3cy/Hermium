@@ -221,6 +221,8 @@ Text must be easy to read on its background: a contrast of at least 4.5 to 1 for
 - Spacing in steps of 4 pixels: 4, 8, 12, 16, 24, 32. Things that belong together are close; groups
   have more space between them (the law of proximity).
 - The same rounded corners on every card, button and field.
+- No lines around cards or between their rows, and no borders on buttons in a card: the colors and the
+  space show what belongs together. Text boxes have a border, and so does the chosen choice.
 - Buttons and click areas at least 32 pixels high, the main button bigger (Fitts's law).
 
 ### Buttons

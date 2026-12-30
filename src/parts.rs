@@ -12,7 +12,7 @@ use eframe::egui::{
 
 /// The size of an on/off switch.
 const SWITCH: Vec2 = vec2(40.0, 22.0);
-/// Room between a row and the line above and below it.
+/// Room above and below every row of a card.
 const ROW_SPACE: f32 = 8.0;
 /// With less room than this for its texts, a row puts what you change below them.
 const SMALLEST_TEXT: f32 = 170.0;
@@ -107,13 +107,12 @@ pub fn header(ui: &mut Ui, name: &str) {
     ui.add_space(4.0);
 }
 
-/// A box, a little lighter than the page, for things that belong together. Its rows get a line
-/// between them.
+/// A box, a little lighter than the page, for things that belong together. It has no border and no
+/// lines between its rows: the color and the space are enough, and the window looks calmer.
 pub fn card<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
     let visuals = ui.visuals().clone();
     Frame::new()
         .fill(visuals.window_fill)
-        .stroke(visuals.window_stroke)
         .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::symmetric(16, 4))
         .show(ui, |ui| {
@@ -126,11 +125,13 @@ pub fn card<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 /// Call this before drawing on a card that you don't make with `card`. Fields get as dark as the
-/// page and buttons lighter than the card, or you couldn't see them there.
+/// page and buttons lighter than the card, or you couldn't see them there. So buttons don't need a
+/// border, and only what you can type in has one.
 pub fn on_card(ui: &mut Ui) {
     let visuals = ui.visuals_mut();
     visuals.extreme_bg_color = visuals.panel_fill;
     visuals.widgets.inactive.weak_bg_fill = visuals.widgets.hovered.weak_bg_fill;
+    visuals.widgets.inactive.bg_stroke = Stroke::NONE;
 }
 
 /// One setting: its name, what it does in a few words, and on the right what you change it with.
@@ -227,14 +228,18 @@ impl Field<'_> {
 impl Widget for Field<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let field = ui.add(self.0);
-        if field.has_focus() {
+        let visuals = ui.visuals();
+        let border = if field.has_focus() {
             // egui's own border has the color of the text on the accent, which is hard to see.
-            let visuals = ui.visuals();
-            let border = Stroke::new(2.0, visuals.selection.bg_fill);
-            let corners = visuals.widgets.active.corner_radius;
-            ui.painter()
-                .rect_stroke(field.rect, corners, border, StrokeKind::Inside);
-        }
+            Stroke::new(2.0, visuals.selection.bg_fill)
+        } else if field.hovered() {
+            visuals.widgets.hovered.bg_stroke
+        } else {
+            visuals.window_stroke // on a card, egui draws none
+        };
+        let corners = visuals.widgets.active.corner_radius;
+        ui.painter()
+            .rect_stroke(field.rect, corners, border, StrokeKind::Inside);
         field
     }
 }
@@ -308,7 +313,7 @@ fn beside<R>(
     if ui.available_width() < width + gap + SMALLEST_TEXT {
         return below(ui, name, about, control);
     }
-    line(ui);
+    ui.add_space(ROW_SPACE);
     let all = ui.available_rect_before_wrap();
     let mut texts = all;
     texts.set_width(all.width() - width - gap);
@@ -338,7 +343,7 @@ fn below<R>(
     about: impl Into<RichText>,
     control: impl FnOnce(&mut Ui) -> R,
 ) -> (R, Id) {
-    line(ui);
+    ui.add_space(ROW_SPACE);
     let name = describe(ui, name, about);
     ui.add_space(2.0);
     let control = ui.horizontal_wrapped(control).inner;
@@ -361,16 +366,4 @@ fn describe(ui: &mut Ui, name: &str, about: impl Into<RichText>) -> Id {
         ui.label(about.small().weak());
     }
     name
-}
-
-/// The line between two rows of a card. The first row has none above it.
-fn line(ui: &mut Ui) {
-    if ui.min_rect().height() > 0.0 {
-        ui.painter().hline(
-            ui.max_rect().x_range(),
-            ui.next_widget_position().y,
-            ui.visuals().window_stroke,
-        );
-    }
-    ui.add_space(ROW_SPACE);
 }
