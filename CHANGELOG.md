@@ -9,14 +9,13 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Choose what new clips are called with the `clip_name` setting, for example `{date} {time} in {game}`. For now, you
-  can only change it in `settings.json`.
+- Choose what new clips are called with the `clip_name` setting, for example `{date} {time} in {game}`. The settings
+  window shows an example while you type.
 - If two games are open, Hermium switches to the one that has been in front for 20 seconds. Before, it kept recording
   the first one until you closed it. The new `switch_hotkey` setting does it right away.
-- Give a game its own clip length and quality with the `per_game` setting. This one is only in `settings.json` for
-  now, too.
-- The new `desktop_mode` setting records your screen while no game is running, and the game once one starts. For
-  now, it is only in `settings.json`.
+- Give a game its own clip length and quality with the `per_game` setting. In the settings window it is
+  under **Games**.
+- The new `desktop_mode` setting records your screen while no game is running, and the game once one starts.
 - Hermium remembers which clips it saved. So the storage limit never deletes a video from another program, whatever
   your clips are called.
 - The side buttons of your mouse can be hotkeys: `Mouse4` and `Mouse5`, also with Ctrl, Alt, Shift or Win.
@@ -42,6 +41,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   off have a switch. Buttons and texts are a little bigger in all windows.
 - The settings window has a page for each kind of setting, with a list of them on the left. You choose a look from
   small pictures of its colors, **Undo changes** goes back to what you saved last, and the Tab key scrolls along.
+- Every setting is in the settings window now, also the hotkeys for pausing, bookmarks and long recordings. The new
+  **Hotkeys** page tells you if two hotkeys are the same, and a button turns a hotkey off.
 - Every quality in the settings says how much space a 30-second clip and an hour take.
 - The text in all windows is easier to read. It has the letters of Windows now, like the popups.
 

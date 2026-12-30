@@ -20,6 +20,7 @@ mod ffmpeg; // the code in ffmpeg.rs
 mod folder_picker; // the code in folder_picker.rs
 mod games; // the code in games.rs
 mod hotkey; // the code in hotkey.rs
+mod hotkey_page; // the code in hotkey_page.rs
 mod icons; // the code in icons.rs
 mod instance; // the code in instance.rs
 mod job; // the code in job.rs
@@ -28,6 +29,7 @@ mod long_recording; // the code in long_recording.rs
 mod memory; // the code in memory.rs
 mod message_box; // the code in message_box.rs
 mod parts; // the code in parts.rs
+mod per_game_card; // the code in per_game_card.rs
 mod picture; // the code in picture.rs
 mod popup_window; // the code in popup_window.rs
 mod replay; // the code in replay.rs
