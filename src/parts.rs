@@ -2,6 +2,7 @@
 //!
 //! The colors come from `style.rs`. `docs/ui-plan.md` says how the parts should look.
 
+use crate::style;
 use eframe::egui::{
     Align, Align2, CornerRadius, Frame, Id, Layout, Margin, Rect, Response, RichText, Role,
     ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
@@ -196,7 +197,7 @@ fn below<R>(ui: &mut Ui, name: &str, about: &str, control: impl FnOnce(&mut Ui) 
 /// screen reader can say it.
 fn describe(ui: &mut Ui, name: &str, about: &str) -> Id {
     ui.spacing_mut().item_spacing.y = 2.0;
-    let name = ui.label(RichText::new(name).strong()).id;
+    let name = ui.label(style::thick(name)).id;
     if !about.is_empty() {
         ui.label(RichText::new(about).small().weak());
     }

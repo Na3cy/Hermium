@@ -4,9 +4,17 @@
 
 use crate::settings::Look;
 use eframe::egui::{
-    Button, Color32, CornerRadius, FontId, RichText, Stroke, Style, TextStyle, Theme,
-    ThemePreference, Ui, Visuals, vec2,
+    Button, Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId,
+    RichText, Stroke, Style, TextStyle, Theme, ThemePreference, Ui, Visuals, vec2,
 };
+use std::path::Path;
+use std::sync::Arc;
+
+/// The letters of Windows itself, which are easier to read than the thin ones of egui. They are on
+/// every PC, so Hermium doesn't have to bring them. The popups use them too.
+const LETTERS: &str = "segoeui.ttf";
+/// The same letters, a bit thicker.
+const THICK_LETTERS: &str = "seguisb.ttf";
 
 /// The roundness of every button and field.
 const CORNERS: CornerRadius = CornerRadius::same(6);
@@ -112,15 +120,53 @@ pub fn apply(ui: &mut Ui, look: Look) {
     sizes(style);
 }
 
+/// Gives a window its letters. Call it once, before drawing anything. If Windows doesn't have the
+/// files, the letters of egui stay.
+pub fn load_letters(window: &Context) {
+    let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    window.set_fonts(letters(&Path::new(&windows).join("Fonts")));
+}
+
+/// The letters from this folder, in front of the ones of egui. Those still help out with signs that
+/// the others don't have.
+fn letters(folder: &Path) -> FontDefinitions {
+    let mut fonts = FontDefinitions::default();
+    let usual = fonts.families.get(&FontFamily::Proportional).cloned();
+    let usual = usual.unwrap_or_default();
+    for (family, file) in [
+        (FontFamily::Proportional, LETTERS),
+        (thick_family(), THICK_LETTERS),
+    ] {
+        let mut names = usual.clone();
+        if let Ok(font) = std::fs::read(folder.join(file)) {
+            let font = Arc::new(FontData::from_owned(font));
+            fonts.font_data.insert(file.to_string(), font);
+            names.insert(0, file.to_string());
+        }
+        fonts.families.insert(family, names);
+    }
+    fonts
+}
+
+/// What egui calls the thicker letters.
+fn thick_family() -> FontFamily {
+    FontFamily::Name("thick".into())
+}
+
+/// A text in thicker letters, for the name of something.
+pub fn thick(text: &str) -> RichText {
+    RichText::new(text).strong().family(thick_family())
+}
+
 /// How big texts and buttons are.
 fn sizes(style: &mut Style) {
-    for (text, size) in [
-        (TextStyle::Heading, 18.0),
-        (TextStyle::Body, 14.0),
-        (TextStyle::Button, 14.0),
-        (TextStyle::Small, 13.0), // hints and descriptions
+    for (text, size, family) in [
+        (TextStyle::Heading, 18.0, thick_family()),
+        (TextStyle::Body, 14.0, FontFamily::Proportional),
+        (TextStyle::Button, 14.0, FontFamily::Proportional),
+        (TextStyle::Small, 13.0, FontFamily::Proportional), // hints and descriptions
     ] {
-        style.text_styles.insert(text, FontId::proportional(size));
+        style.text_styles.insert(text, FontId::new(size, family));
     }
     style.spacing.button_padding = vec2(12.0, 4.0);
     style.spacing.interact_size.y = 32.0; // the height of buttons and fields
@@ -188,6 +234,19 @@ mod tests {
             }
         };
         0.2126 * part(color.r()) + 0.7152 * part(color.g()) + 0.0722 * part(color.b())
+    }
+
+    #[test]
+    fn a_pc_without_the_letters_of_windows_keeps_the_ones_of_egui() {
+        let fonts = letters(Path::new("C:\\no such folder"));
+        for family in [FontFamily::Proportional, thick_family()] {
+            let names = &fonts.families[&family];
+            assert!(fonts.font_data.contains_key(&names[0])); // or there would be no text at all
+            assert!(names.iter().all(|name| fonts.font_data.contains_key(name)));
+        }
+        let fonts = letters(Path::new("C:\\Windows\\Fonts"));
+        assert_eq!(fonts.families[&FontFamily::Proportional][0], LETTERS);
+        assert_eq!(fonts.families[&thick_family()][0], THICK_LETTERS);
     }
 
     #[test]
