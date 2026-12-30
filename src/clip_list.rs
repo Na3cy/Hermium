@@ -88,6 +88,20 @@ pub fn ours(folder: &Path, names: &ClipName) -> std::io::Result<Vec<Clip>> {
     Ok(clips)
 }
 
+/// How many bytes `clips`, which are all in `folder`, count for the storage limit. Only looks: unlike
+/// `ours`, it never makes or changes the list.
+pub fn counted(folder: &Path, clips: &[Clip], names: &ClipName) -> std::io::Result<u64> {
+    let (mut places, damaged) = match open(folder, false) {
+        Err(error) if error.kind() == ErrorKind::NotFound => (Places::new(), true),
+        opened => read(&mut opened?)?,
+    };
+    if damaged {
+        places.extend(recognized(folder, names));
+    }
+    let counts = |clip: &&Clip| place(folder, &clip.path).is_some_and(|at| places.contains(&at));
+    Ok(clips.iter().filter(counts).map(|clip| clip.size).sum())
+}
+
 /// The places of the clips in `folder` that Hermium made up the name of.
 fn recognized(folder: &Path, names: &ClipName) -> Vec<String> {
     let clips = clips::list(folder).into_iter();
@@ -357,6 +371,26 @@ mod tests {
         add(&folder, &clip, &like_obs());
         assert_eq!(names(&folder), ["2026-12-22 14-20-55"]);
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn only_clips_on_the_list_count_for_the_storage_limit() {
+        let folder = folder("clip-list-counted");
+        let video = |name: &str, bytes: usize| {
+            let path = folder.join("VALORANT").join(name);
+            std::fs::write(&path, vec![0; bytes]).unwrap();
+            path
+        };
+        let clip = video("VALORANT 2026-12-22 14-20-55.mp4", 100);
+        video("Tutorial.mp4", 1000); // from another program
+        let counted = || super::counted(&folder, &clips::list(&folder), &ClipName::default());
+        assert_eq!(counted().unwrap(), 100);
+        assert!(!folder.join(FILE).exists()); // looking doesn't make a list
+        add(&folder, &clip, &ClipName::default());
+        assert_eq!(counted().unwrap(), 100);
+        clips::rename(&clip, "Ace").unwrap(); // clips you renamed always stay
+        assert_eq!(counted().unwrap(), 0);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

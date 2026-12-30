@@ -68,6 +68,8 @@ struct ClipsWindow {
     clips: Vec<Clip>,
     /// Which of them to show.
     filter: Filter,
+    /// How many bytes of them count for the storage limit. `None` without a limit.
+    counted: Option<u64>,
     /// When we last looked for clips.
     looked: Option<Instant>,
     /// The pictures and lengths of the clips you can see.
@@ -77,6 +79,8 @@ struct ClipsWindow {
     /// The clip to shrink as soon as no picture is being made.
     shrink_next: Option<PathBuf>,
     shrinking: Option<Shrinking>,
+    /// Whether you can see the card of the clip that is being shrunk. The progress is on there.
+    shrinking_seen: bool,
     /// While you trim a clip, this is shown instead of the list.
     trimming: Option<TrimWindow>,
     renaming: Option<Renaming>,
@@ -116,11 +120,13 @@ impl ClipsWindow {
             settings,
             clips: Vec::new(),
             filter: Filter::default(),
+            counted: None,
             looked: None,
             previews: Vec::new(),
             loading: None,
             shrink_next: None,
             shrinking: None,
+            shrinking_seen: false,
             trimming: None,
             renaming: None,
             message: String::new(),
@@ -151,14 +157,24 @@ impl ClipsWindow {
             }
             self.clips = clips::list(&self.settings.output_folder);
             self.filter.forget_empty_game(&self.clips);
+            self.counted = count(&self.settings, &self.clips);
             self.looked = Some(Instant::now());
         }
         let edge = Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(EDGE, 12));
-        let shrinking = self.shrinking.is_some() || self.shrink_next.is_some();
-        if shrinking || !self.message.is_empty() {
+        Panel::bottom("space")
+            .frame(edge)
+            .show(ui, |ui| self.show_space(ui));
+        let shrinking = self.shrinking_clip().filter(|_| !self.shrinking_seen);
+        let shrinking = shrinking.map(file_name);
+        if shrinking.is_some() || !self.message.is_empty() {
             Panel::bottom("message").frame(edge).show(ui, |ui| {
-                self.show_shrinking(ui);
-                ui.label(&self.message);
+                if let Some(name) = shrinking {
+                    ui.add(Label::new(format!("Shrinking {name}")).truncate());
+                    self.show_progress(ui);
+                }
+                if !self.message.is_empty() {
+                    ui.label(&self.message);
+                }
             });
         }
         Panel::top("filter")
@@ -174,6 +190,8 @@ impl ClipsWindow {
             .frame(edge)
             .show(ui, |ui| self.show_list(ui))
             .inner;
+        let shrinking = self.shrinking_clip();
+        self.shrinking_seen = visible.iter().any(|clip| Some(&*clip.path) == shrinking);
         // Forget the pictures you can't see anymore, so they don't pile up in memory.
         self.previews.retain(|seen| visible.contains(&seen.clip));
         self.start_next(ui.ctx(), &visible);
@@ -224,17 +242,52 @@ impl ClipsWindow {
         visible
     }
 
-    /// Draws how far shrinking is, with a button to cancel it. Nothing if no clip is being shrunk.
-    fn show_shrinking(&mut self, ui: &mut Ui) {
-        // A clip that has to wait for a picture first is at 0%.
-        let (clip, done, stopping) = match (&self.shrinking, &self.shrink_next) {
-            (Some(Shrinking { clip, progress, .. }), _) => {
-                (clip, progress.done(), progress.is_cancelled())
+    /// The clip that is being shrunk, or that is next.
+    fn shrinking_clip(&self) -> Option<&Path> {
+        let now = self.shrinking.as_ref().map(|shrinking| &shrinking.clip);
+        now.or(self.shrink_next.as_ref()).map(PathBuf::as_path)
+    }
+
+    /// Draws how much room the clips take, and the button for their folder.
+    fn show_space(&mut self, ui: &mut Ui) {
+        // From right to left, so the bar gets what the button leaves.
+        let from_the_right = Layout::right_to_left(Align::Center);
+        let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
+        ui.allocate_ui_with_layout(row, from_the_right, |ui| {
+            let folder = &self.settings.output_folder;
+            if ui.button("Open folder").clicked() && !shell::open(folder) {
+                self.message = "Could not open the folder.".to_string();
             }
-            (None, Some(clip)) => (clip, 0.0, false),
+            ui.add_space(16.0);
+            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                let Some(counted) = self.counted else {
+                    let all = self.clips.iter().map(|clip| clip.size).sum();
+                    let count = number_of_clips(self.clips.len());
+                    ui.add_space(6.0); // in the middle of the button's height
+                    ui.label(format!("{count}, {}", size(all)));
+                    return;
+                };
+                ui.spacing_mut().item_spacing.y = 6.0;
+                let limit = self.settings.storage_limit_gb;
+                let text = format!("{} of your {limit} GB limit", size(counted));
+                ui.label(RichText::new(text).small())
+                    .on_hover_text("Clips you renamed don't count. They always stay.");
+                let full = part_of(counted, u64::from(limit) * crate::BYTES_PER_GB);
+                let quiet = style::colors(self.settings.look).quiet_text;
+                let bar = ProgressBar::new(full).desired_height(6.0).fill(quiet);
+                ui.add(bar.desired_width(ui.available_width().min(420.0)));
+            });
+        });
+    }
+
+    /// Draws how far shrinking is, with a button to cancel it. Nothing if no clip is being shrunk.
+    fn show_progress(&mut self, ui: &mut Ui) {
+        // A clip that has to wait for a picture first is at 0%.
+        let (done, stopping) = match (&self.shrinking, &self.shrink_next) {
+            (Some(Shrinking { progress, .. }), _) => (progress.done(), progress.is_cancelled()),
+            (None, Some(_)) => (0.0, false),
             (None, None) => return,
         };
-        ui.add(Label::new(format!("Shrinking {}", file_name(clip))).truncate());
         // From right to left, so the bar gets all the space that Cancel leaves.
         let from_the_right = Layout::right_to_left(Align::Center);
         let cancel = ui.horizontal(|ui| {
@@ -242,7 +295,7 @@ impl ClipsWindow {
                 let cancel = ui.add_enabled(!stopping, Button::new("Cancel"));
                 // Next to the bar, because no text color is easy to read on both of its colors.
                 ui.label(format!("{:.0}%", (done * 100.0).floor()));
-                ui.add(ProgressBar::new(done));
+                ui.add(ProgressBar::new(done).desired_height(8.0));
                 cancel.clicked()
             })
         });
@@ -310,7 +363,7 @@ impl ClipsWindow {
             return;
         }
         ui.add(Label::new(RichText::new(clips::name(&clip.path)).strong()).truncate());
-        let size = megabytes(clip.size);
+        let size = size(clip.size);
         let quiet = |text: String| RichText::new(text).small().weak();
         let line = vec2(
             ui.available_width(),
@@ -331,7 +384,11 @@ impl ClipsWindow {
             });
         });
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            ui.horizontal(|ui| self.show_buttons(ui, &clip.path));
+            if self.shrinking_clip() == Some(&*clip.path) {
+                self.show_progress(ui);
+            } else {
+                ui.horizontal(|ui| self.show_buttons(ui, &clip.path));
+            }
         });
     }
 
@@ -530,8 +587,28 @@ fn show_day(ui: &mut Ui, place: Rect, name: &str, clips: usize) {
     let inside = UiBuilder::new().max_rect(place).layout(line);
     let mut ui = ui.new_child(inside);
     ui.label(RichText::new(name).size(16.0).strong());
-    let s = if clips == 1 { "" } else { "s" };
-    ui.weak(format!("{clips} clip{s}"));
+    ui.weak(number_of_clips(clips));
+}
+
+/// Like `1 clip` or `3 clips`.
+fn number_of_clips(count: usize) -> String {
+    let s = if count == 1 { "" } else { "s" };
+    format!("{count} clip{s}")
+}
+
+/// How many bytes of `clips` count for the storage limit. `None` if there is no limit, or if the
+/// list of clips can't be read.
+fn count(settings: &Settings, clips: &[Clip]) -> Option<u64> {
+    if settings.storage_limit_gb == 0 {
+        return None;
+    }
+    clip_list::counted(&settings.output_folder, clips, &settings.names()).ok()
+}
+
+/// How big a part `bytes` are of `limit`, from 0 to 1.
+fn part_of(bytes: u64, limit: u64) -> f32 {
+    let thousandths = bytes.saturating_mul(1000) / limit.max(1);
+    f32::from(u16::try_from(thousandths.min(1000)).unwrap_or(1000)) / 1000.0
 }
 
 /// Tells screen readers what this is for, when no text next to it says so.
@@ -558,10 +635,15 @@ fn minutes(length: Duration) -> String {
     }
 }
 
-/// Like `12.3 MB`. Counts like the limit for Discord: a MB is a million bytes.
-fn megabytes(bytes: u64) -> String {
-    let tenths = bytes / 100_000;
-    format!("{}.{} MB", tenths / 10, tenths % 10)
+/// Like `12.3 MB` or `37.8 GB`. A MB is a million bytes, like for the limit of Discord. A GB is as big as
+/// in the storage limit.
+fn size(bytes: u64) -> String {
+    let (tenths, unit) = if bytes < crate::BYTES_PER_GB {
+        (bytes / 100_000, "MB")
+    } else {
+        (bytes.saturating_mul(10) / crate::BYTES_PER_GB, "GB")
+    };
+    format!("{}.{} {unit}", tenths / 10, tenths % 10)
 }
 
 #[cfg(test)]
@@ -575,8 +657,20 @@ mod tests {
         assert_eq!(minutes(29.97), "0:30");
         assert_eq!(minutes(120.4), "2:00");
         assert_eq!(minutes(3725.0), "1:02:05");
-        assert_eq!(megabytes(19_960_000), "19.9 MB");
-        assert_eq!(megabytes(50_000), "0.0 MB");
+        assert_eq!(size(19_960_000), "19.9 MB");
+        assert_eq!(size(50_000), "0.0 MB");
+        assert_eq!(size(1_073_741_823), "1073.7 MB");
+        assert_eq!(size(50 * crate::BYTES_PER_GB), "50.0 GB");
+        assert_eq!(number_of_clips(1), "1 clip");
+        assert_eq!(number_of_clips(0), "0 clips");
+    }
+
+    #[test]
+    fn the_storage_bar_never_goes_over_the_end() {
+        assert_eq!(part_of(0, 50), 0.0);
+        assert_eq!(part_of(25, 50), 0.5);
+        assert_eq!(part_of(80, 50), 1.0); // until the next saved clip makes room
+        assert_eq!(part_of(5, 0), 1.0);
     }
 
     #[test]
