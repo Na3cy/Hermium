@@ -131,6 +131,9 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 ### Phase 11: Editor extras (medium to hard)
 
 - [ ] Timeline with bookmark markers
+- [ ] Undo, redo and zoom in the trim window
+- [ ] Save the picture you see as a screenshot
+- [ ] Split a clip and remove a part
 - [x] Mute single audio tracks
 - [ ] Crop for vertical video
 - [ ] Slow motion
