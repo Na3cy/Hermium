@@ -13,9 +13,9 @@ use crate::settings::{
 };
 use crate::{log, parts, screens, shell, sound, style, window};
 use eframe::egui::{
-    self, Align, Button, ComboBox, CornerRadius, DragValue, Frame, Image, Label, Layout, Margin,
-    Rect, Response, Role, Sense, Slider, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui,
-    Vec2, WidgetInfo, pos2, vec2,
+    self, Align, Align2, Button, ComboBox, CornerRadius, DragValue, FontId, Frame, Image, Label,
+    Layout, Margin, Rect, Response, Role, Sense, Slider, Stroke, StrokeKind, TextStyle,
+    TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -30,6 +30,21 @@ const LOOKS: [(Look, &str); 4] = [
     (Look::Pine, "Deep pine and white wing"),
     (Look::Plum, "Plum and honey"),
 ];
+
+/// The qualities, what they are called, and what they mean.
+const QUALITIES: [(QualityPreset, &str, &str); 4] = [
+    (QualityPreset::Low, "Low", "720p, 30 fps"),
+    (QualityPreset::Standard, "Standard", "1080p, 60 fps"),
+    (QualityPreset::High, "High", "Your screen's size, 60 fps"),
+    (
+        QualityPreset::Custom,
+        "Custom",
+        "Choose everything yourself",
+    ),
+];
+
+/// About how many kilobits the sound of a clip takes each second.
+const SOUND_BITRATE: u64 = 192;
 
 /// What the window says after saving.
 const SAVED: &str = "Saved. Hermium uses this in a few seconds.";
@@ -448,22 +463,11 @@ impl SettingsWindow {
 
     fn video(&mut self, ui: &mut Ui) {
         let settings = &mut self.settings;
-        ui.add_space(8.0);
-        parts::card(ui, |ui| {
-            choice(
-                ui,
-                "Quality",
-                "How sharp your clips are, and how much space they take.",
-                &mut settings.quality_preset,
-                &[
-                    (QualityPreset::Low, "Low (720p, 30 fps)"),
-                    (QualityPreset::Standard, "Standard (1080p, 60 fps)"),
-                    (QualityPreset::High, "High (your screen's size, 60 fps)"),
-                    (QualityPreset::Custom, "Custom"),
-                ],
-            );
-            // These three only count for "Custom", so only show them then.
-            if settings.quality_preset == QualityPreset::Custom {
+        parts::header(ui, "Quality");
+        qualities(ui, settings);
+        // These three only count for "Custom", so only show them then.
+        if settings.quality_preset == QualityPreset::Custom {
+            parts::card(ui, |ui| {
                 choice(
                     ui,
                     "Picture size",
@@ -485,8 +489,8 @@ impl SettingsWindow {
                     let bitrate = DragValue::new(&mut settings.bitrate_mbps);
                     ui.add(bitrate.range(1..=200).suffix(" Mbps"))
                 });
-            }
-        });
+            });
+        }
 
         parts::header(ui, "Picture");
         parts::card(ui, |ui| {
@@ -668,6 +672,124 @@ impl SettingsWindow {
     }
 }
 
+/// The qualities to choose from, each with how much space it takes.
+fn qualities(ui: &mut Ui, settings: &mut Settings) {
+    ui.spacing_mut().item_spacing.y = 8.0;
+    for (quality, name, about) in QUALITIES {
+        let chosen = quality == settings.quality_preset;
+        // Your own numbers only count once you choose them, so until then there is no size.
+        let sizes = (chosen || quality != QualityPreset::Custom).then(|| {
+            let like_this = Settings {
+                quality_preset: quality,
+                ..settings.clone()
+            };
+            let bitrate = like_this.video().bitrate_mbps;
+            [
+                format!("A 30-second clip: about {}", size_of(bitrate, 30)),
+                format!("An hour: about {}", size_of(bitrate, 3600)),
+            ]
+        });
+        if quality_card(ui, name, about, sizes.as_ref(), chosen).clicked() {
+            settings.quality_preset = quality;
+        }
+    }
+}
+
+/// How much space a video of this many seconds takes, in words. The sound is a small part of it.
+fn size_of(bitrate_mbps: u32, seconds: u32) -> String {
+    let kilobits = u64::from(bitrate_mbps) * 1000 + SOUND_BITRATE;
+    let megabytes = (kilobits * u64::from(seconds)).div_ceil(8000);
+    if megabytes < 1000 {
+        return format!("{megabytes} MB");
+    }
+    let tenths = (megabytes + 50) / 100;
+    if tenths < 100 {
+        format!("{}.{} GB", tenths / 10, tenths % 10)
+    } else {
+        format!("{} GB", (tenths + 5) / 10)
+    }
+}
+
+/// One of the qualities: a round mark, its name, and on the right how much space it takes.
+fn quality_card(
+    ui: &mut Ui,
+    name: &str,
+    about: &str,
+    sizes: Option<&[String; 2]>,
+    chosen: bool,
+) -> Response {
+    // In a narrow window, the sizes go under the name.
+    let narrow = ui.available_width() < 480.0;
+    let height = if narrow && sizes.is_some() {
+        96.0
+    } else {
+        58.0
+    };
+    let (place, card) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+    let words = match sizes {
+        Some([clip, hour]) => format!("{name}, {about}. {clip}. {hour}."),
+        None => format!("{name}, {about}"),
+    };
+    card.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, chosen, &words));
+
+    let visuals = ui.visuals();
+    let accent = visuals.selection;
+    let painter = ui.painter();
+    let fill = if chosen {
+        visuals.widgets.hovered.bg_fill
+    } else {
+        visuals.window_fill
+    };
+    let border = card_border(ui, &card, chosen);
+    painter.rect(place, 8.0, fill, border, StrokeKind::Inside);
+
+    let mark = pos2(place.left() + 26.0, place.top() + 29.0);
+    if chosen {
+        painter.circle_filled(mark, 10.0, accent.bg_fill);
+        let check = [(-3.5, 0.5), (-1.0, 3.0), (3.5, -2.5)].map(|(x, y)| mark + vec2(x, y));
+        painter.line(check.to_vec(), Stroke::new(2.0, accent.stroke.color));
+    } else {
+        painter.circle_stroke(mark, 9.5, visuals.window_stroke);
+    }
+
+    let small = TextStyle::Small.resolve(ui.style());
+    let (text, quiet) = (visuals.text_color(), visuals.weak_text_color());
+    let line = |x: f32, y: f32, text: &str, font: &FontId, color| {
+        painter.text(pos2(x, y), Align2::LEFT_CENTER, text, font.clone(), color);
+    };
+    let left = place.left() + 50.0;
+    line(
+        left,
+        place.top() + 20.0,
+        name,
+        &style::thick_font(14.0),
+        text,
+    );
+    line(left, place.top() + 39.0, about, &small, quiet);
+    if let Some([clip, hour]) = sizes {
+        let (x, y) = if narrow {
+            (left, place.top() + 58.0)
+        } else {
+            (place.right() - 226.0, place.top() + 20.0)
+        };
+        line(x, y, clip, &small, quiet);
+        line(x, y + 19.0, hour, &small, quiet);
+    }
+    card
+}
+
+/// The border of a card you can choose. The chosen one stands out.
+fn card_border(ui: &Ui, card: &Response, chosen: bool) -> Stroke {
+    let visuals = ui.visuals();
+    if chosen {
+        Stroke::new(2.0, visuals.selection.bg_fill)
+    } else if card.has_focus() || card.hovered() {
+        visuals.widgets.hovered.bg_stroke
+    } else {
+        visuals.window_stroke
+    }
+}
+
 /// The four looks to choose from, each with a small picture of its colors.
 fn looks(ui: &mut Ui, chosen: &mut Look) {
     let gap = 8.0;
@@ -691,13 +813,7 @@ fn look_card(ui: &mut Ui, width: f32, look: Look, name: &str, chosen: bool) -> R
     let (place, card) = ui.allocate_exact_size(vec2(width, 124.0), Sense::click());
     card.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, chosen, name));
     let visuals = ui.visuals();
-    let border = if chosen {
-        Stroke::new(2.0, visuals.selection.bg_fill)
-    } else if card.has_focus() || card.hovered() {
-        visuals.widgets.hovered.bg_stroke
-    } else {
-        visuals.window_stroke
-    };
+    let border = card_border(ui, &card, chosen);
     let painter = ui.painter();
     painter.rect(place, 8.0, visuals.window_fill, border, StrokeKind::Inside);
 
@@ -891,6 +1007,16 @@ mod tests {
             .unwrap();
         window.use_chosen_folder();
         assert_eq!(window.output_folder, "D:\\My clips");
+    }
+
+    #[test]
+    fn sizes_are_easy_to_read() {
+        assert_eq!(size_of(12, 30), "46 MB");
+        assert_eq!(size_of(12, 3600), "5.5 GB");
+        assert_eq!(size_of(5, 3600), "2.3 GB");
+        assert_eq!(size_of(30, 3600), "14 GB");
+        assert_eq!(size_of(1, 1), "1 MB"); // never nothing
+        assert_eq!(size_of(200, 3600), "90 GB");
     }
 
     #[test]

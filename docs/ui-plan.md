@@ -78,8 +78,8 @@ see [Open decisions](#open-decisions).
 - A header on every section: icon, title, one line about what it is for.
 - Settings in cards, one card per group. Every row: the name in bold, one gray line under it, the
   control on the right. Text boxes have their label above them.
-- **Quality** as a list of choices that each show resolution and fps, the size of a 30-second clip
-  and how many hours fit in the storage limit. Custom shows its own fields only when it is chosen.
+- **Quality** as a list of choices that each show resolution and fps, and the size of a 30-second clip
+  and of an hour. Custom shows its own fields only when it is chosen.
 - A small **?** next to settings that need more words (like H.265 vs H.264). Hovering shows the
   explanation.
 - **Reset settings** apart from the rest, at the bottom. It only fills in the defaults until you Save.
@@ -316,7 +316,7 @@ Small pull requests, one at a time, each checked with `check-ram.ps1`:
    **?** hints, hold to confirm for the storage limit, and choosing a look (issue #151). After that, in
    pull requests of their own, the Hotkeys section and the
    [settings that are only in `settings.json`](#the-settings-that-are-only-in-settingsjson).
-3. **Quality choices** that show the size of a 30-second clip and how many hours fit.
+3. **Quality choices** that show the size of a 30-second clip and of an hour.
 4. **My clips:** the card grid grouped by day, the progress bar for shrinking, the storage bar,
    and keeping the scroll position.
 5. **Popups:** the new look, the icons, "Ready to clip" and the setting for the corner, without motion.
