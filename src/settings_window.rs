@@ -6,17 +6,33 @@
 
 use crate::folder_picker::{self, Choice};
 use crate::hotkey::Hotkey;
+use crate::icons::Icon;
 use crate::settings::{
     AspectRatio, Codec, ExtraHotkey, FrameRateMode, Look, MAX_VOLUME, QualityPreset, Resolution,
     Settings,
 };
 use crate::{log, parts, screens, shell, sound, style, window};
-use eframe::egui::{self, Align, Button, ComboBox, DragValue, Layout, Slider, TextEdit, Ui};
+use eframe::egui::{
+    self, Align, Button, ComboBox, CornerRadius, DragValue, Frame, Image, Label, Layout, Margin,
+    Rect, Response, RichText, Role, Sense, Slider, Stroke, StrokeKind, TextEdit, TextStyle,
+    TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
+};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 /// The clip lengths with their own button, in seconds.
 const CLIP_LENGTHS: [(u32, &str); 4] = [(15, "15 s"), (30, "30 s"), (60, "1 min"), (120, "2 min")];
+
+/// The looks, and what they are called.
+const LOOKS: [(Look, &str); 4] = [
+    (Look::Gray, "Space gray and wing green"),
+    (Look::Ink, "Ink blue and wing green"),
+    (Look::Pine, "Deep pine and white wing"),
+    (Look::Plum, "Plum and honey"),
+];
+
+/// What the window says after saving.
+const SAVED: &str = "Saved. Hermium uses this in a few seconds.";
 
 /// How wide a list to choose from is.
 const CHOICE: f32 = 230.0;
@@ -26,14 +42,74 @@ pub fn run() -> Result<(), String> {
     let mut window = SettingsWindow::load();
     window.microphones = sound::microphones();
     window.screens = screens::labels();
-    window::run("Hermium settings", [680.0, 790.0], move |ui| {
+    window::run("Hermium settings", [900.0, 760.0], move |ui| {
         window.show(ui);
     })
 }
 
+/// The pages of the window, in the order of the list on the left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Page {
+    Clips,
+    Hotkeys,
+    Video,
+    Sound,
+    Games,
+    App,
+}
+
+impl Page {
+    const ALL: [Page; 6] = [
+        Page::Clips,
+        Page::Hotkeys,
+        Page::Video,
+        Page::Sound,
+        Page::Games,
+        Page::App,
+    ];
+
+    /// Its icon, its name, and what it is for.
+    fn about(self) -> (Icon, &'static str, &'static str) {
+        match self {
+            Page::Clips => (
+                Icon::Clips,
+                "Clips",
+                "How long a clip is, and where your clips go.",
+            ),
+            Page::Hotkeys => (
+                Icon::Hotkeys,
+                "Hotkeys",
+                "For example Alt+F8, or Mouse4 for a side button of your mouse.",
+            ),
+            Page::Video => (
+                Icon::Video,
+                "Video",
+                "How sharp your clips are, and how much space they take.",
+            ),
+            Page::Sound => (Icon::Sound, "Sound", "What you hear in your clips."),
+            Page::Games => (
+                Icon::Games,
+                "Games",
+                "When Hermium records, and which games it knows.",
+            ),
+            Page::App => (
+                Icon::App,
+                "App",
+                "How Hermium looks, and what it does with Windows.",
+            ),
+        }
+    }
+}
+
 /// Everything the window remembers while it is open.
 struct SettingsWindow {
+    /// The page you are on.
+    page: Page,
+    /// Hermium's icon, once it is drawn for the first time.
+    logo: Option<TextureHandle>,
     settings: Settings,
+    /// The settings before you changed anything, or since you last saved.
+    saved: Settings,
     /// The `extra_games` list as text, one game per line.
     extra_games: String,
     /// The `output_folder` as text.
@@ -73,6 +149,9 @@ impl SettingsWindow {
             extra_games: settings.extra_games.join("\n"),
             output_folder: settings.output_folder.display().to_string(),
             choosing: None,
+            page: Page::Clips,
+            logo: None,
+            saved: settings.clone(),
             settings,
             microphones: Vec::new(),
             screens: Vec::new(),
@@ -85,35 +164,99 @@ impl SettingsWindow {
     fn show(&mut self, ui: &mut Ui) {
         self.use_chosen_folder();
         style::apply(ui, self.settings.look); // right away, so you see what you choose
-        egui::Panel::bottom("save").show(ui, |ui| self.save_row(ui));
-        egui::CentralPanel::default().show(ui, |ui| {
-            parts::page(ui, |ui| {
-                self.clips(ui);
-                self.video(ui);
-                self.sound(ui);
-                self.games(ui);
-                self.app(ui);
-                self.help(ui);
+        let visuals = ui.visuals();
+        let (page, card) = (visuals.panel_fill, visuals.window_fill);
+        let bar = Frame::new()
+            .fill(card)
+            .inner_margin(Margin::symmetric(24, 12));
+        egui::Panel::bottom("save")
+            .frame(bar)
+            .show(ui, |ui| self.save_row(ui));
+
+        let room_for_list = ui.available_width() >= 640.0;
+        if room_for_list {
+            let list = Frame::new()
+                .fill(page)
+                .inner_margin(Margin::symmetric(12, 20));
+            egui::Panel::left("pages")
+                .exact_size(188.0)
+                .resizable(false)
+                .frame(list)
+                .show(ui, |ui| self.list(ui));
+        }
+        let side = if room_for_list { 28 } else { 4 };
+        let content = Frame::new().fill(page).inner_margin(Margin {
+            left: side,
+            top: 12,
+            ..Margin::ZERO
+        });
+        egui::CentralPanel::default().frame(content).show(ui, |ui| {
+            // Every page remembers how far you scrolled it.
+            ui.push_id(self.page, |ui| {
+                parts::page(ui, |ui| {
+                    ui.set_max_width(ui.available_width().min(720.0)); // longer lines are hard to read
+                    if !room_for_list {
+                        self.small_list(ui);
+                    }
+                    let (icon, name, about) = self.page.about();
+                    parts::title(ui, icon, name, about);
+                    match self.page {
+                        Page::Clips => self.clips(ui),
+                        Page::Hotkeys => self.hotkeys(ui),
+                        Page::Video => self.video(ui),
+                        Page::Sound => self.sound(ui),
+                        Page::Games => self.games(ui),
+                        Page::App => self.app(ui),
+                    }
+                });
             });
         });
     }
 
+    /// The list of pages on the left.
+    fn list(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.horizontal(|ui| {
+            ui.add_space(8.0);
+            let logo = self.logo.get_or_insert_with(|| {
+                ui.ctx()
+                    .load_texture("logo", window::icon_picture(), TextureOptions::LINEAR)
+            });
+            let logo = Image::new((logo.id(), Vec2::splat(28.0)));
+            ui.add(logo.corner_radius(CornerRadius::same(6)));
+            ui.label(RichText::new("Hermium").size(16.0).strong());
+        });
+        ui.add_space(12.0);
+        for page in Page::ALL {
+            let (icon, name, _) = page.about();
+            if parts::list_item(ui, icon, name, page == self.page).clicked() {
+                self.page = page;
+            }
+        }
+    }
+
+    /// The same as a menu, for a window without room for the list.
+    fn small_list(&mut self, ui: &mut Ui) {
+        ComboBox::from_id_salt("pages")
+            .width(ui.available_width())
+            .height(300.0) // so all pages fit
+            .selected_text(self.page.about().1)
+            .show_ui(ui, |ui| {
+                for page in Page::ALL {
+                    ui.selectable_value(&mut self.page, page, page.about().1);
+                }
+            })
+            .response
+            .widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, "Page"));
+        ui.add_space(12.0);
+    }
+
     fn app(&mut self, ui: &mut Ui) {
-        parts::header(ui, "App");
+        parts::header(ui, "Look");
+        looks(ui, &mut self.settings.look);
+        parts::header(ui, "Windows");
         let settings = &mut self.settings;
         parts::card(ui, |ui| {
-            choice(
-                ui,
-                "Look",
-                "The colors of Hermium's windows and popups.",
-                &mut settings.look,
-                &[
-                    (Look::Gray, "Space gray and wing green"),
-                    (Look::Ink, "Ink blue and wing green"),
-                    (Look::Pine, "Deep pine and white wing"),
-                    (Look::Plum, "Plum and honey"),
-                ],
-            );
             parts::switch_row(
                 ui,
                 "Show small popups",
@@ -138,6 +281,7 @@ impl SettingsWindow {
                 None,
             );
         });
+        self.help(ui);
     }
 
     /// For when something doesn't work.
@@ -171,9 +315,13 @@ impl SettingsWindow {
         self.output_folder = settings.output_folder.display().to_string();
         self.choosing = None; // a folder you are still choosing would change it again
         self.settings = settings;
-        self.message = "These are the defaults, also for the clips folder and your own games. \
-                        Press Save to use them, or close the window to keep yours."
-            .to_string();
+        self.message = if self.changed() {
+            "These are the defaults, also for the clips folder and your own games. Press Save to \
+             use them, or Undo changes to keep yours."
+        } else {
+            "These already are the defaults."
+        }
+        .to_string();
     }
 
     /// Puts the folder you chose in the text field, once you are done choosing.
@@ -195,8 +343,8 @@ impl SettingsWindow {
     }
 
     fn clips(&mut self, ui: &mut Ui) {
-        parts::header(ui, "Clips");
         let settings = &mut self.settings;
+        ui.add_space(8.0);
         parts::card(ui, |ui| {
             let about = "What a tap on the clip hotkey saves.";
             parts::tall_row(ui, "Clip length", about, |ui| {
@@ -206,28 +354,68 @@ impl SettingsWindow {
                 let seconds = DragValue::new(&mut settings.clip_seconds);
                 ui.add(seconds.range(1..=3600).suffix(" seconds"))
             });
-            let about = "For example Alt+F8, or Mouse4 (a side button of your mouse).";
-            hotkey(ui, "Clip hotkey", about, &mut settings.hotkey);
             let about = if settings.hold_seconds == 0 {
                 "Hold the clip hotkey for half a second to save more. 0 turns this off."
             } else {
                 "Holding the clip hotkey for half a second saves this much."
             };
-            parts::row(ui, "Length when held", about, 110.0, |ui| {
+            parts::row(ui, "Hold for a longer clip", about, 110.0, |ui| {
                 let seconds = DragValue::new(&mut settings.hold_seconds);
                 ui.add(seconds.range(0..=3600).suffix(" seconds"))
             });
-            let about = "Leave it empty to turn screenshots off.";
-            let screenshot = &mut settings.screenshot_hotkey;
-            hotkey(ui, "Screenshot hotkey", about, screenshot);
+        });
 
+        parts::header(ui, "Your files");
+        parts::card(ui, |ui| {
+            let about = "Every game gets its own folder in it.";
+            parts::tall_row(ui, "Save clips in", about, |ui| {
+                let button = Button::new("Choose...");
+                let width = ui.available_width() - 90.0;
+                let field = parts::field(&mut self.output_folder, width);
+                let field = ui.add(field);
+                if ui.add_enabled(self.choosing.is_none(), button).clicked() {
+                    let window = ui.ctx().clone();
+                    let folder = Path::new(self.output_folder.trim());
+                    let choice = folder_picker::open(folder, move || window.request_repaint());
+                    self.choosing = Some(choice);
+                }
+                field
+            });
+        });
+
+        parts::header(ui, "Space");
+        let settings = &mut self.settings;
+        parts::card(ui, |ui| {
+            let about = "Discord allows 20 MB for free and 50 MB with Nitro Basic.";
+            parts::row(ui, "Shrink for Discord to", about, 110.0, |ui| {
+                let limit = DragValue::new(&mut settings.upload_limit_mb);
+                ui.add(limit.range(1..=1000).suffix(" MB"))
+            });
+            let about = if settings.storage_limit_gb == 0 {
+                "Deletes your oldest clips when they take more than this. 0 keeps every clip."
+            } else {
+                "Deletes your oldest clips for good when they take more than this, not even the \
+                 Recycle Bin has them. Clips you renamed always stay."
+            };
+            parts::row(ui, "Storage limit", about, 110.0, |ui| {
+                let limit = DragValue::new(&mut settings.storage_limit_gb);
+                ui.add(limit.range(0..=10_000).suffix(" GB"))
+            });
+        });
+    }
+
+    fn hotkeys(&mut self, ui: &mut Ui) {
+        let settings = &mut self.settings;
+        parts::header(ui, "Clips");
+        parts::card(ui, |ui| {
+            let about = format!("Saves the last {} seconds.", settings.clip_seconds);
+            hotkey(ui, "Save a clip", &about, &mut settings.hotkey);
             // One row per extra clip hotkey, each with its own length.
             let mut remove = None;
             for (at, extra) in settings.extra_hotkeys.iter_mut().enumerate() {
-                let about = typing_hint(&extra.hotkey).unwrap_or_else(|| {
-                    "For example Alt+F6. NVIDIA's overlay uses Alt+F9 and Alt+F10.".to_string()
-                });
-                parts::tall_row(ui, "Extra clip hotkey", &about, |ui| {
+                let about = typing_hint(&extra.hotkey)
+                    .unwrap_or_else(|| format!("Saves the last {} seconds.", extra.seconds));
+                parts::tall_row(ui, "Save another length", &about, |ui| {
                     let field = parts::field(&mut extra.hotkey, 180.0);
                     let field = ui.add(field);
                     let seconds = DragValue::new(&mut extra.seconds);
@@ -250,49 +438,17 @@ impl SettingsWindow {
                 });
             }
         });
-        ui.add_space(8.0);
-        self.files(ui);
-    }
-
-    /// Where the clips go, and how much room they get.
-    fn files(&mut self, ui: &mut Ui) {
+        parts::header(ui, "While you play");
         parts::card(ui, |ui| {
-            let about = "Every game gets its own folder in it.";
-            parts::tall_row(ui, "Save clips in", about, |ui| {
-                let button = Button::new("Choose...");
-                let width = ui.available_width() - 90.0;
-                let field = parts::field(&mut self.output_folder, width);
-                let field = ui.add(field);
-                if ui.add_enabled(self.choosing.is_none(), button).clicked() {
-                    let window = ui.ctx().clone();
-                    let folder = Path::new(self.output_folder.trim());
-                    let choice = folder_picker::open(folder, move || window.request_repaint());
-                    self.choosing = Some(choice);
-                }
-                field
-            });
-            let settings = &mut self.settings;
-            let about = "Discord allows 20 MB for free and 50 MB with Nitro Basic.";
-            parts::row(ui, "Shrink for Discord to", about, 110.0, |ui| {
-                let limit = DragValue::new(&mut settings.upload_limit_mb);
-                ui.add(limit.range(1..=1000).suffix(" MB"))
-            });
-            let about = if settings.storage_limit_gb == 0 {
-                "Deletes your oldest clips when they take more than this. 0 keeps every clip."
-            } else {
-                "Deletes your oldest clips for good when they take more than this, not even the \
-                 Recycle Bin has them. Clips you renamed always stay."
-            };
-            parts::row(ui, "Storage limit", about, 110.0, |ui| {
-                let limit = DragValue::new(&mut settings.storage_limit_gb);
-                ui.add(limit.range(0..=10_000).suffix(" GB"))
-            });
+            let about = "Saves a picture next to your clips. Leave it empty to turn this off.";
+            let screenshot = &mut settings.screenshot_hotkey;
+            hotkey(ui, "Take a screenshot", about, screenshot);
         });
     }
 
     fn video(&mut self, ui: &mut Ui) {
-        parts::header(ui, "Video");
         let settings = &mut self.settings;
+        ui.add_space(8.0);
         parts::card(ui, |ui| {
             choice(
                 ui,
@@ -330,6 +486,10 @@ impl SettingsWindow {
                     ui.add(bitrate.range(1..=200).suffix(" Mbps"))
                 });
             }
+        });
+
+        parts::header(ui, "Picture");
+        parts::card(ui, |ui| {
             screen(ui, &self.screens, &mut settings.monitor);
             choice(
                 ui,
@@ -349,6 +509,10 @@ impl SettingsWindow {
                 &mut settings.show_cursor,
                 None,
             );
+        });
+
+        parts::header(ui, "For editing and sharing");
+        parts::card(ui, |ui| {
             choice(
                 ui,
                 "Format",
@@ -374,8 +538,8 @@ impl SettingsWindow {
     }
 
     fn sound(&mut self, ui: &mut Ui) {
-        parts::header(ui, "Sound");
         let settings = &mut self.settings;
+        ui.add_space(8.0);
         parts::card(ui, |ui| {
             parts::switch_row(
                 ui,
@@ -384,6 +548,10 @@ impl SettingsWindow {
                 &mut settings.game_sound,
                 None,
             );
+        });
+
+        parts::header(ui, "Your voice");
+        parts::card(ui, |ui| {
             microphone(ui, &self.microphones, &mut settings.microphone);
             // Without a microphone there is nothing to make louder.
             let on = !settings.microphone.is_empty();
@@ -406,7 +574,7 @@ impl SettingsWindow {
     }
 
     fn games(&mut self, ui: &mut Ui) {
-        parts::header(ui, "Games");
+        parts::header(ui, "When to record");
         parts::card(ui, |ui| {
             parts::switch_row(
                 ui,
@@ -415,36 +583,143 @@ impl SettingsWindow {
                 &mut self.settings.game_detection,
                 None,
             );
+        });
+
+        parts::header(ui, "Your own games");
+        parts::card(ui, |ui| {
             // Without game detection the list is not used, so it can't be edited either.
             let on = self.settings.game_detection;
             let about = "One per line, like MyGame.exe. Task Manager shows the name under Details.";
-            parts::tall_row(ui, "Your own games", about, |ui| {
+            parts::tall_row(ui, "Games that Hermium doesn't know", about, |ui| {
                 let games = TextEdit::multiline(&mut self.extra_games).desired_rows(3);
                 ui.add_enabled(on, games.desired_width(f32::INFINITY))
             });
         });
     }
 
-    fn save_row(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
-            if ui.add(style::main_button(ui, "Save")).clicked() {
-                self.settings.extra_games = lines(&self.extra_games);
-                let saved = full_path(&self.output_folder).and_then(|folder| {
-                    self.output_folder = folder.display().to_string();
-                    self.settings.output_folder = folder;
-                    save(&self.settings, &Settings::file_path(), self.broken)
-                });
-                self.message = match saved {
-                    Ok(()) => {
-                        self.broken = false;
-                        "Saved. Hermium uses this in a few seconds.".to_string()
-                    }
-                    Err(error) => format!("Not saved: {error}"),
-                };
+    /// True if something is different from what is saved.
+    fn changed(&self) -> bool {
+        self.settings != self.saved
+            || lines(&self.extra_games) != self.saved.extra_games
+            || self.output_folder != self.saved.output_folder.display().to_string()
+    }
+
+    /// Goes back to what is saved.
+    fn undo(&mut self) {
+        *self = SettingsWindow {
+            page: self.page,
+            logo: self.logo.take(),
+            microphones: std::mem::take(&mut self.microphones),
+            screens: std::mem::take(&mut self.screens),
+            broken: self.broken,
+            ..SettingsWindow::new(self.saved.clone(), String::new())
+        };
+    }
+
+    fn save(&mut self) {
+        let saved = full_path(&self.output_folder).and_then(|folder| {
+            let settings = Settings {
+                extra_games: lines(&self.extra_games),
+                output_folder: folder,
+                ..self.settings.clone()
+            };
+            save(&settings, &Settings::file_path(), self.broken)?;
+            Ok(settings)
+        });
+        match saved {
+            Ok(settings) => {
+                self.output_folder = settings.output_folder.display().to_string();
+                self.saved = settings.clone();
+                self.settings = settings;
+                self.broken = false;
+                self.message = SAVED.to_string();
             }
-            ui.label(&self.message);
+            Err(error) => self.message = format!("Not saved: {error}"),
+        }
+    }
+
+    /// The bar at the bottom: what happened on the left, and the buttons on the right.
+    fn save_row(&mut self, ui: &mut Ui) {
+        let changed = self.changed();
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.set_min_height(ui.spacing().interact_size.y);
+            // A broken file can be replaced without changing anything first.
+            let can_save = changed || self.broken;
+            let save = if can_save {
+                style::main_button(ui, "Save")
+            } else {
+                Button::new("Save")
+            };
+            let save = ui.add_enabled(can_save, save.min_size(vec2(88.0, 0.0)));
+            if save.on_disabled_hover_text("Nothing to save").clicked() {
+                self.save();
+            }
+            if changed && ui.button("Undo changes").clicked() {
+                self.undo();
+            }
+            let message = if changed && (self.message.is_empty() || self.message == SAVED) {
+                "Not saved yet."
+            } else {
+                &self.message
+            };
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(Label::new(message).wrap());
+            });
         });
     }
+}
+
+/// The four looks to choose from, each with a small picture of its colors.
+fn looks(ui: &mut Ui, chosen: &mut Look) {
+    let gap = 8.0;
+    let columns = if ui.available_width() < 520.0 { 2 } else { 4 };
+    let all_gaps = if columns == 2 { gap } else { 3.0 * gap };
+    let width = (ui.available_width() - all_gaps) / if columns == 2 { 2.0 } else { 4.0 };
+    ui.spacing_mut().item_spacing = vec2(gap, gap);
+    for looks in LOOKS.chunks(columns) {
+        ui.horizontal(|ui| {
+            for &(look, name) in looks {
+                if look_card(ui, width, look, name, look == *chosen).clicked() {
+                    *chosen = look;
+                }
+            }
+        });
+    }
+}
+
+/// One of the looks: a page with two lines of text and a button, and its name.
+fn look_card(ui: &mut Ui, width: f32, look: Look, name: &str, chosen: bool) -> Response {
+    let (place, card) = ui.allocate_exact_size(vec2(width, 124.0), Sense::click());
+    card.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, chosen, name));
+    let visuals = ui.visuals();
+    let border = if chosen {
+        Stroke::new(2.0, visuals.selection.bg_fill)
+    } else if card.has_focus() || card.hovered() {
+        visuals.widgets.hovered.bg_stroke
+    } else {
+        visuals.window_stroke
+    };
+    let painter = ui.painter();
+    painter.rect(place, 8.0, visuals.window_fill, border, StrokeKind::Inside);
+
+    let colors = style::colors(look);
+    let page = Rect::from_min_size(place.min + vec2(9.0, 9.0), vec2(width - 18.0, 62.0));
+    let line = Stroke::new(1.0, colors.line);
+    painter.rect(page, 5.0, colors.background, line, StrokeKind::Inside);
+    for (top, length, height, color) in [
+        (11.0, 0.52, 7.0, colors.text),
+        (24.0, 0.67, 5.0, colors.quiet_text),
+        (38.0, 0.25, 13.0, colors.accent),
+    ] {
+        let corner = page.min + vec2(11.0, top);
+        let bar = Rect::from_min_size(corner, vec2(page.width() * length, height));
+        painter.rect_filled(bar, 3.0, color);
+    }
+    let font = TextStyle::Body.resolve(ui.style());
+    let name = painter.layout(name.to_string(), font, visuals.text_color(), width - 22.0);
+    let corner = pos2(place.left() + 11.0, page.bottom() + 7.0);
+    painter.galley(corner, name, visuals.text_color());
+    card
 }
 
 /// The clips folder that someone typed or pasted. File Explorer copies a path with quotes, so
@@ -620,6 +895,32 @@ mod tests {
     }
 
     #[test]
+    fn undo_goes_back_to_what_is_saved() {
+        let settings = Settings {
+            extra_games: vec!["A.exe".to_string()],
+            ..Settings::default()
+        };
+        let changes: [fn(&mut SettingsWindow); 4] = [
+            |window| window.settings.clip_seconds = 99,
+            |window| window.extra_games.push_str("\nB.exe"),
+            |window| window.output_folder = "Clips".to_string(),
+            SettingsWindow::reset,
+        ];
+        for change in changes {
+            let mut window = SettingsWindow::new(settings.clone(), String::new());
+            window.page = Page::Games;
+            assert!(!window.changed());
+            change(&mut window);
+            assert!(window.changed());
+            window.undo();
+            assert!(!window.changed());
+            assert_eq!(window.settings, settings);
+            assert_eq!(window.extra_games, "A.exe");
+            assert_eq!(window.page, Page::Games); // you stay where you are
+        }
+    }
+
+    #[test]
     fn reset_fills_in_the_defaults() {
         let settings = Settings {
             clip_seconds: 99,
@@ -671,7 +972,14 @@ mod tests {
 
     #[test]
     fn the_window_draws_with_every_preset_and_changes_nothing_by_itself() {
-        for preset in [QualityPreset::Standard, QualityPreset::Custom] {
+        // Every page, in a window with and without room for the list on the left.
+        let sizes = [vec2(900.0, 760.0), vec2(420.0, 320.0)];
+        let all = sizes
+            .iter()
+            .flat_map(|&size| Page::ALL.map(|page| (size, page)));
+        for ((size, page), preset) in all.flat_map(|one| {
+            [QualityPreset::Standard, QualityPreset::Custom].map(|preset| (one, preset))
+        }) {
             let settings = Settings {
                 quality_preset: preset,
                 extra_games: vec!["A.exe".to_string()],
@@ -685,11 +993,17 @@ mod tests {
                 ..Settings::default()
             };
             let mut window = SettingsWindow::new(settings.clone(), String::new());
+            window.page = page;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), size)),
+                ..egui::RawInput::default()
+            };
             egui::Context::default()
-                .run_ui(egui::RawInput::default(), |ui| window.show(ui))
+                .run_ui(input, |ui| window.show(ui))
                 .drop_without_applying_deltas();
             assert_eq!(window.settings, settings);
             assert_eq!(window.extra_games, "A.exe");
+            assert!(!window.changed());
         }
     }
 }

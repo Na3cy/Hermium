@@ -2,9 +2,11 @@
 //!
 //! The colors come from `style.rs`. `docs/ui-plan.md` says how the parts should look.
 
+use crate::icons::Icon;
 use eframe::egui::{
-    Align, Align2, CornerRadius, Frame, Id, Layout, Margin, Rect, Response, RichText, Role,
-    ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    self, Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Margin, Rect, Response,
+    RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextStyle, Ui, UiBuilder,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 
 /// The size of an on/off switch.
@@ -24,15 +26,81 @@ pub fn page<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
                 bottom: 16,
                 ..Margin::same(8)
             };
-            Frame::new().inner_margin(margin).show(ui, content).inner
+            let content = Frame::new().inner_margin(margin).show(ui, content).inner;
+            scroll_to_focus(ui);
+            content
         })
         .inner
 }
 
-/// The name of a group of settings, above its card.
+/// Someone who goes through a page with the Tab key must see where they are.
+fn scroll_to_focus(ui: &Ui) {
+    let focus = ui.memory(egui::Memory::focused);
+    let Some(focus) = focus.and_then(|id| ui.ctx().read_response(id)) else {
+        return;
+    };
+    // Something you can see outside of the page, like the Save button, isn't part of it.
+    let seen = focus.interact_rect;
+    let elsewhere = seen.is_positive() && !ui.clip_rect().intersects(seen);
+    if focus.gained_focus() && !elsewhere {
+        ui.scroll_to_rect(focus.rect, None);
+    }
+}
+
+/// The top of a page: its icon, its name, and what it is for.
+pub fn title(ui: &mut Ui, icon: Icon, name: &str, about: &str) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        let (room, _) = ui.allocate_exact_size(vec2(22.0, 28.0), Sense::hover());
+        let place = Rect::from_center_size(room.center(), Vec2::splat(22.0));
+        icon.draw(ui.painter(), place, ui.visuals().selection.bg_fill);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(RichText::new(name).size(22.0).strong());
+            ui.label(RichText::new(about).weak());
+        });
+    });
+    ui.add_space(4.0);
+}
+
+/// One page in the list on the left of a window. `chosen` is the page you are on.
+pub fn list_item(ui: &mut Ui, icon: Icon, name: &str, chosen: bool) -> Response {
+    let size = vec2(ui.available_width(), 40.0);
+    let (place, item) = ui.allocate_exact_size(size, Sense::click());
+    item.widget_info(|| WidgetInfo::selected(Role::Tab, true, chosen, name));
+
+    let visuals = ui.visuals();
+    let (back, icon_color, text) = if chosen {
+        let accent = visuals.selection.bg_fill;
+        (
+            visuals.widgets.hovered.bg_fill,
+            accent,
+            visuals.text_color(),
+        )
+    } else {
+        let quiet = visuals.weak_text_color();
+        (Color32::TRANSPARENT, quiet, quiet)
+    };
+    let (border, text) = if item.has_focus() || item.hovered() {
+        (visuals.window_stroke, visuals.text_color())
+    } else {
+        (Stroke::NONE, text)
+    };
+    let painter = ui.painter();
+    painter.rect(place, 6.0, back, border, StrokeKind::Inside);
+    let middle = pos2(place.left() + 21.0, place.center().y);
+    let square = Rect::from_center_size(middle, Vec2::splat(18.0));
+    icon.draw(painter, square, icon_color);
+    let font = TextStyle::Body.resolve(ui.style());
+    let left = pos2(place.left() + 42.0, place.center().y);
+    painter.text(left, Align2::LEFT_CENTER, name, font, text);
+    item
+}
+
+/// The name of a card, above it.
 pub fn header(ui: &mut Ui, name: &str) {
     ui.add_space(12.0);
-    ui.label(RichText::new(name).heading().strong());
+    ui.label(RichText::new(name).size(16.0).strong());
     ui.add_space(4.0);
 }
 

@@ -8,12 +8,15 @@
 #![allow(unsafe_code)]
 
 use crate::memory;
-use eframe::egui::{Context, Rect, Ui, Vec2, ViewportBuilder, pos2, vec2};
+use eframe::egui::{ColorImage, Context, Rect, Ui, Vec2, ViewportBuilder, pos2, vec2};
 use std::fmt::Display;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_UNAWARE, SetThreadDpiAwarenessContext};
 use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETWORKAREA, SystemParametersInfoW};
+
+/// Hermium's icon, for the title bar of its windows.
+const ICON: &[u8] = include_bytes!("../assets/window-icon.png");
 
 /// The smallest size a window can get.
 const SMALLEST: Vec2 = vec2(420.0, 320.0);
@@ -27,7 +30,7 @@ pub fn run(
     size: [f32; 2],
     mut draw: impl FnMut(&mut Ui) + 'static,
 ) -> Result<(), String> {
-    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/window-icon.png"))
+    let icon = eframe::icon_data::from_png_bytes(ICON)
         .map_err(|e| format!("could not read the window icon: {e}"))?;
     let mut viewport = ViewportBuilder::default()
         .with_inner_size(size)
@@ -54,6 +57,13 @@ pub fn run(
         }
     })
     .map_err(|e| format!("could not open the window: {e}"))
+}
+
+/// Hermium's icon, to draw it inside a window.
+pub fn icon_picture() -> ColorImage {
+    let icon = eframe::icon_data::from_png_bytes(ICON).unwrap_or_default();
+    let size = [icon.width as usize, icon.height as usize];
+    ColorImage::from_rgba_unmultiplied(size, &icon.rgba)
 }
 
 /// The main screen without its taskbar. `None` if Windows doesn't say.
