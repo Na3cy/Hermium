@@ -18,7 +18,7 @@ use std::time::Instant;
 /// Pictures per second. Enough to find the right moment, and half the work of 60.
 const FPS: u32 = 30;
 /// How many pictures are kept ready.
-const READY: usize = 3;
+const READY: usize = 2;
 
 /// A part of a clip that is playing. It stops when you drop it.
 #[derive(Debug)]
@@ -89,6 +89,9 @@ impl Player {
         let mut ffmpeg = ffmpeg::command()
             // One thread: quick enough for this, and it needs the least memory.
             .args(["-nostdin", "-v", "fatal", "-threads", "1"])
+            .args(["-filter_threads", "1"])
+            // Work half a second ahead and not more, or many big pictures wait in FFmpeg's memory.
+            .args(["-readrate", "1", "-readrate_initial_burst", "0.5"])
             .args(["-ss", &format!("{:.3}", self.from), "-i"])
             .arg(clip)
             .args(["-t", &format!("{:.3}", self.until - self.from)])
@@ -227,12 +230,13 @@ mod tests {
         };
         assert!(player.picture().is_none());
         assert!(!player.is_over() && !player.switch.go.load(Ordering::Relaxed));
-        for number in 0..3 {
+        for number in 0..2 {
             sender.send(vec![number]).unwrap();
         }
         assert!(player.picture().is_some()); // the first one starts the clock
         assert!(player.switch.go.load(Ordering::Relaxed));
         assert!(player.now() >= 5.0);
+        sender.send(vec![2]).unwrap();
         player.started = Instant::now().checked_sub(std::time::Duration::from_secs(1));
         assert_eq!(player.picture().unwrap().dots, [2]); // late, so it skips one
         player.until = 5.5;

@@ -13,8 +13,9 @@ use std::process::ExitStatus;
 
 /// How wide the small pictures of the clip are. Their height follows from the clip's shape.
 const PICTURE_WIDTH: usize = 320;
-/// How wide the big picture of the Trim window is.
-pub const BIG_WIDTH: usize = 960;
+/// How wide the big picture of the Trim window is. That is sharp enough for the size it is shown at,
+/// and every bigger step costs memory while it plays.
+pub const BIG_WIDTH: usize = 800;
 /// If there is no picture at the chosen moment, look this many seconds earlier. The sound can
 /// go on a bit longer than the pictures, for example when the screen stood still.
 const LOOK_BACK: [f64; 4] = [0.0, 0.5, 2.0, 10.0];

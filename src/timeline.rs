@@ -66,9 +66,16 @@ impl Cut {
     }
 }
 
+/// What someone did with the timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Did {
+    Moved,
+    /// Pressed the space bar on it, to play or pause.
+    Space,
+}
+
 /// Draws the timeline. `wave` is how loud the clip is from its start to its end, from 0 to 1.
-/// `true` if something was moved.
-pub fn show(ui: &mut Ui, cut: &mut Cut, wave: &[f32]) -> bool {
+pub fn show(ui: &mut Ui, cut: &mut Cut, wave: &[f32]) -> Option<Did> {
     let before = cut.clone();
     let size = vec2(ui.available_width(), HEIGHT + TIMES);
     let (all, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -77,7 +84,7 @@ pub fn show(ui: &mut Ui, cut: &mut Cut, wave: &[f32]) -> bool {
     line.set_height(HEIGHT);
 
     // The handles come later, so they are on top of the rest.
-    move_mark(ui, line, cut, Mark::Now, line);
+    let now = move_mark(ui, line, cut, Mark::Now, line);
     let handle = |cut: &Cut, mark| {
         let x = to_x(line, cut.length, cut.get(mark));
         let place = Rect::from_min_size(pos2(x, line.top()), vec2(HANDLE, HEIGHT));
@@ -92,6 +99,9 @@ pub fn show(ui: &mut Ui, cut: &mut Cut, wave: &[f32]) -> bool {
         grabbed.on_hover_cursor(CursorIcon::ResizeHorizontal)
     });
 
+    let chosen = now.has_focus() || grabbed.iter().any(Response::has_focus);
+    let space = chosen && ui.input(|input| input.key_pressed(Key::Space));
+
     draw_wave(ui, line, cut, wave);
     let places = [Mark::Start, Mark::End].map(|mark| handle(cut, mark));
     draw_kept_part(ui, places, &grabbed);
@@ -100,7 +110,11 @@ pub fn show(ui: &mut Ui, cut: &mut Cut, wave: &[f32]) -> bool {
     ui.painter()
         .rect_filled(place, 1.0, ui.visuals().text_color());
     draw_times(ui, line, cut.length);
-    *cut != before
+    if *cut == before {
+        space.then_some(Did::Space)
+    } else {
+        Some(Did::Moved)
+    }
 }
 
 /// Moves a mark with the mouse or the keyboard. `place` is where you can grab it.

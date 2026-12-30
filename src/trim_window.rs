@@ -6,7 +6,7 @@
 use crate::player::Player;
 use crate::settings::Settings;
 use crate::shrink::{self, ShrinkError};
-use crate::timeline::{self, Cut, Mark};
+use crate::timeline::{self, Cut, Did, Mark};
 use crate::trim::{self, Picture, Sound};
 use crate::wave::wave;
 use crate::window::{self, Work};
@@ -152,7 +152,7 @@ impl TrimWindow {
             let room = ui.available_height() - UNDER;
             parts::page(ui, |ui| self.content(ui, room));
         });
-        // Not while you type: a space belongs in the text then.
+        // Not while you type: a space belongs in the text then. The timeline has its own.
         let nothing_chosen = ui.memory(|memory| memory.focused().is_none());
         if nothing_chosen && ui.input(|input| input.key_pressed(Key::Space)) {
             self.play_or_pause(ui.ctx());
@@ -292,9 +292,13 @@ impl TrimWindow {
             if self.play_button(ui) {
                 self.play_or_pause(ui.ctx());
             }
-            if timeline::show(ui, &mut self.cut, &self.wave) {
-                self.stop();
-                self.wrong = false;
+            match timeline::show(ui, &mut self.cut, &self.wave) {
+                Some(Did::Moved) => {
+                    self.stop();
+                    self.wrong = false;
+                }
+                Some(Did::Space) => self.play_or_pause(ui.ctx()),
+                None => {}
             }
         });
     }
