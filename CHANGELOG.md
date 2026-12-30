@@ -45,6 +45,9 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   a border, and the choice you made.
 - Every setting is in the settings window now, also the hotkeys for pausing, bookmarks and long recordings. The new
   **Hotkeys** page tells you if two hotkeys are the same, and a button turns a hotkey off.
+- **Trim** plays your clip, with sound. A timeline shows how loud the clip is, so you find the right moment sooner. Drag
+  its green handles, type the times, or click **Start here** and **End here** to cut at the picture you see. It also says
+  about how big the new clip gets.
 - Every quality in the settings says how much space a 30-second clip and an hour take.
 - The text in all windows is easier to read. It has the letters of Windows now, like the popups.
 

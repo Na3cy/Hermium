@@ -31,6 +31,7 @@ mod message_box; // the code in message_box.rs
 mod parts; // the code in parts.rs
 mod per_game_card; // the code in per_game_card.rs
 mod picture; // the code in picture.rs
+mod player; // the code in player.rs
 mod popup_window; // the code in popup_window.rs
 mod replay; // the code in replay.rs
 mod screens; // the code in screens.rs
@@ -40,12 +41,15 @@ mod settings_window; // the code in settings_window.rs
 mod shell; // the code in shell.rs
 mod shrink; // the code in shrink.rs
 mod sound; // the code in sound.rs
+mod speaker; // the code in speaker.rs
 mod startup; // the code in startup.rs
 mod status; // the code in status.rs
 mod style; // the code in style.rs
+mod timeline; // the code in timeline.rs
 mod tray; // the code in tray.rs
 mod trim; // the code in trim.rs
 mod trim_window; // the code in trim_window.rs
+mod wave; // the code in wave.rs
 mod window; // the code in window.rs
 
 use encoder::Encoder;
