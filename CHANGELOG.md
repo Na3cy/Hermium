@@ -41,6 +41,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - The settings window is easier to read: every setting has a line that says what it does, and things you turn on or
   off have a switch. Buttons and texts are a little bigger in all windows.
 - The text in all windows is easier to read. It has the letters of Windows now, like the popups.
+- **My clips...** shows your clips as cards, grouped by day, with a bigger picture and the length of every clip. Click the
+  picture to play a clip. **Rename** and **Delete** are behind the three dots.
 
 ## [0.1.0-beta.5] - 2026-12-25
 

@@ -2,25 +2,36 @@
 //!
 //! It runs as its own program (`hermium.exe --clips`), see `window.rs`.
 
+use crate::clip_grid::{Grid, Row, picture_height};
 use crate::clips::{self, Clip, Filter};
+use crate::day::Moment;
 use crate::settings::Settings;
 use crate::shrink::{self, Progress, Shrunk};
 use crate::trim::{self, Picture};
 use crate::trim_window::TrimWindow;
 use crate::window::{self, Work};
 use crate::{clip_list, file_name, parts, shell, style};
+use eframe::egui::containers::menu::MenuButton;
 use eframe::egui::{
-    Align, Button, CentralPanel, ComboBox, Context, Image, Key, Label, Layout, Panel, ProgressBar,
-    RichText, ScrollArea, TextureHandle, Ui, Vec2,
+    Align, Align2, Button, CentralPanel, Color32, ComboBox, Context, CornerRadius, FontId, Frame,
+    Image, Key, Label, Layout, Margin, Panel, ProgressBar, Rect, Response, RichText, Role,
+    ScrollArea, Sense, Shape, Stroke, StrokeKind, TextStyle, TextureHandle, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
-/// The space for the picture of a clip. Every row is as high as this.
-const PICTURE: Vec2 = Vec2::new(160.0, 90.0);
+/// The space between the edge of the window and everything in it.
+const EDGE: i8 = 24;
+/// The space between the edge of a card and its text and buttons.
+const CARD_EDGE: f32 = 12.0;
+/// The roundness of a card.
+const CARD_CORNER: u8 = 8;
+/// What is behind the length and the play button, so they are easy to read on every picture.
+const SHADE: Color32 = Color32::from_black_alpha(190);
 /// Which moment of a clip the picture shows, in seconds.
 const PICTURE_AT: f64 = 1.0;
 /// How often to look for new clips.
@@ -36,7 +47,7 @@ pub fn run() -> Result<(), String> {
     let settings = Settings::load().map_err(|e| e.to_string())?;
     let clips = Rc::new(RefCell::new(ClipsWindow::new(settings)));
     let drawn = clips.clone();
-    window::run("Hermium clips", [700.0, 560.0], move |ui| {
+    window::run("Hermium clips", [900.0, 720.0], move |ui| {
         drawn.borrow_mut().show(ui);
     })?;
     // Closed while shrinking or trimming? Finish that first, or half a video would stay behind.
@@ -59,10 +70,10 @@ struct ClipsWindow {
     filter: Filter,
     /// When we last looked for clips.
     looked: Option<Instant>,
-    /// The pictures of the clips you can see. `None` if a clip has no picture.
-    pictures: Vec<(Clip, Option<TextureHandle>)>,
+    /// The pictures and lengths of the clips you can see.
+    previews: Vec<Preview>,
     /// The picture that is being made right now.
-    loading: Option<(Clip, Work<Picture>)>,
+    loading: Option<(Clip, Work<Found>)>,
     /// The clip to shrink as soon as no picture is being made.
     shrink_next: Option<PathBuf>,
     shrinking: Option<Shrinking>,
@@ -71,6 +82,16 @@ struct ClipsWindow {
     renaming: Option<Renaming>,
     /// What to tell the person, at the bottom.
     message: String,
+}
+
+/// What FFmpeg found out about a clip. A broken video has no picture or no length.
+type Found = (Option<Picture>, Option<Duration>);
+
+/// What a card shows of the video itself.
+struct Preview {
+    clip: Clip,
+    picture: Option<TextureHandle>,
+    length: Option<Duration>,
 }
 
 /// The clip that is being shrunk.
@@ -96,7 +117,7 @@ impl ClipsWindow {
             clips: Vec::new(),
             filter: Filter::default(),
             looked: None,
-            pictures: Vec::new(),
+            previews: Vec::new(),
             loading: None,
             shrink_next: None,
             shrinking: None,
@@ -132,41 +153,75 @@ impl ClipsWindow {
             self.filter.forget_empty_game(&self.clips);
             self.looked = Some(Instant::now());
         }
-        Panel::bottom("message").show(ui, |ui| {
-            self.show_shrinking(ui);
-            ui.label(&self.message);
-        });
-        Panel::top("filter").show(ui, |ui| self.show_filter(ui));
-        let mut visible = Vec::new();
-        CentralPanel::default().show(ui, |ui| {
-            let matching = self.clips.iter().filter(|clip| self.filter.shows(clip));
-            let count = matching.count();
-            if self.clips.is_empty() {
-                let key = &self.settings.hotkey;
-                ui.label(format!(
-                    "No clips yet. Press {key} during a game to save one."
-                ));
-            } else if count == 0 {
-                ui.label("No clips match your search.");
-            }
-            // Draws only the rows you can see, so hundreds of clips are no problem.
-            let list = ScrollArea::vertical().auto_shrink(false);
-            list.show_rows(ui, PICTURE.y, count, |ui, rows| {
-                let matching = self.clips.iter().filter(|clip| self.filter.shows(clip));
-                visible = matching
-                    .skip(rows.start)
-                    .take(rows.len())
-                    .cloned()
-                    .collect();
-                for clip in &visible {
-                    ui.push_id(&clip.path, |ui| self.show_clip(ui, clip));
-                }
+        let edge = Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(EDGE, 12));
+        let shrinking = self.shrinking.is_some() || self.shrink_next.is_some();
+        if shrinking || !self.message.is_empty() {
+            Panel::bottom("message").frame(edge).show(ui, |ui| {
+                self.show_shrinking(ui);
+                ui.label(&self.message);
             });
+        }
+        Panel::top("filter")
+            .frame(edge)
+            .show(ui, |ui| self.show_top(ui));
+        // No edge on the right, so the scroll bar is at the edge of the window.
+        let edge = Frame::central_panel(ui.style()).inner_margin(Margin {
+            left: EDGE,
+            top: 12,
+            ..Margin::ZERO
         });
+        let visible = CentralPanel::default()
+            .frame(edge)
+            .show(ui, |ui| self.show_list(ui))
+            .inner;
         // Forget the pictures you can't see anymore, so they don't pile up in memory.
-        self.pictures.retain(|(clip, _)| visible.contains(clip));
+        self.previews.retain(|seen| visible.contains(&seen.clip));
         self.start_next(ui.ctx(), &visible);
         ui.ctx().request_repaint_after(LOOK_AGAIN);
+    }
+
+    /// Draws the cards, and says which clips you can see.
+    fn show_list(&mut self, ui: &mut Ui) -> Vec<Clip> {
+        let matching = self.clips.iter().filter(|clip| self.filter.shows(clip));
+        let shown: Vec<Clip> = matching.cloned().collect();
+        if self.clips.is_empty() {
+            let key = &self.settings.hotkey;
+            ui.label(format!(
+                "No clips yet. Press {key} during a game to save one."
+            ));
+        } else if shown.is_empty() {
+            ui.label("No clips match your search.");
+        }
+        let moments: Vec<_> = shown.iter().map(|clip| Moment::new(clip.saved)).collect();
+        let days: Vec<u64> = moments.iter().map(|m| m.map_or(0, |m| m.day)).collect();
+        let today = Moment::new(SystemTime::now());
+        let mut visible = Vec::new();
+        // Draws only the rows you can see, so hundreds of clips are no problem.
+        let list = ScrollArea::vertical().auto_shrink(false);
+        list.show_viewport(ui, |ui, part| {
+            let grid = Grid::new(ui.available_width() - f32::from(EDGE), &days);
+            ui.set_height(grid.height);
+            let start = ui.max_rect().min.to_vec2();
+            for row in grid.visible(part.y_range()) {
+                match row {
+                    Row::Day { place, clips } => {
+                        let name = match (&moments[clips.start], &today) {
+                            (Some(moment), Some(today)) => moment.day_name(today),
+                            _ => "Some time ago".to_string(),
+                        };
+                        show_day(ui, place.translate(start), &name, clips.len());
+                    }
+                    Row::Cards { top, clips } => {
+                        for (number, place) in clips.clone().zip(grid.places(*top)) {
+                            let (clip, moment) = (&shown[number], moments[number].as_ref());
+                            self.show_card(ui, place.translate(start), clip, moment);
+                            visible.push(clip.clone());
+                        }
+                    }
+                }
+            }
+        });
+        visible
     }
 
     /// Draws how far shrinking is, with a button to cancel it. Nothing if no clip is being shrunk.
@@ -202,60 +257,136 @@ impl ClipsWindow {
         ui.ctx().request_repaint_after(MOVE_BAR);
     }
 
-    /// Draws the search box and the list of games at the top.
-    fn show_filter(&mut self, ui: &mut Ui) {
+    /// Draws the title, the search box and the list of games at the top.
+    fn show_top(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            let name = ui.label("Search").id;
-            let search = parts::field(&mut self.filter.search, 200.0);
-            ui.add(search.hint_text("Name or game")).labelled_by(name);
-            let name = ui.label("Game").id;
-            let game = &mut self.filter.game;
-            ComboBox::from_id_salt("game")
-                .width(180.0)
-                .selected_text(game.as_deref().unwrap_or(ALL_GAMES))
-                .truncate()
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(game, None, ALL_GAMES);
-                    for name in clips::games(&self.clips) {
-                        ui.selectable_value(game, Some(name.clone()), name);
-                    }
-                })
-                .response
-                .labelled_by(name);
-        });
-    }
-
-    /// Draws one clip: its picture, its name and its buttons.
-    fn show_clip(&mut self, ui: &mut Ui, clip: &Clip) {
-        ui.horizontal_top(|ui| {
-            let (_, space) = ui.allocate_space(PICTURE);
-            if let Some((_, Some(picture))) = self.pictures.iter().find(|(of, _)| of == clip) {
-                ui.put(space, Image::new(picture).fit_to_exact_size(PICTURE));
-            }
-            ui.vertical(|ui| {
-                if self.renaming.as_ref().is_some_and(|r| r.clip == clip.path) {
-                    self.show_renaming(ui);
-                    return;
-                }
-                ui.add(Label::new(RichText::new(clips::name(&clip.path)).strong()).truncate());
-                let age = clip.saved.elapsed().unwrap_or_default();
-                let about = format!("{}, {}", ago(age), megabytes(clip.size));
-                ui.label(match &clip.game {
-                    Some(game) => format!("{game}, {about}"),
-                    None => about,
-                });
-                ui.horizontal_wrapped(|ui| self.show_buttons(ui, &clip.path));
+            ui.label(RichText::new("My clips").heading().strong());
+            // From right to left, so the search box gets what is left.
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let game = &mut self.filter.game;
+                let games = ComboBox::from_id_salt("game")
+                    .width(160.0)
+                    .selected_text(game.as_deref().unwrap_or(ALL_GAMES))
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(game, None, ALL_GAMES);
+                        for name in clips::games(&self.clips) {
+                            ui.selectable_value(game, Some(name.clone()), name);
+                        }
+                    });
+                name_for_screen_readers(&games.response, "Game");
+                let width = ui.available_width().min(240.0);
+                let search = parts::field(&mut self.filter.search, width);
+                let search = search.hint_text("Search name or game");
+                name_for_screen_readers(&ui.add(search), "Search");
             });
         });
     }
 
-    fn show_buttons(&mut self, ui: &mut Ui, clip: &Path) {
-        if ui.button("Play").clicked() && !shell::open(clip) {
-            self.message = format!("Could not play {}.", file_name(clip));
+    /// Draws one clip: its picture, its name and its buttons.
+    fn show_card(&mut self, ui: &mut Ui, place: Rect, clip: &Clip, moment: Option<&Moment>) {
+        let colors = style::colors(self.settings.look);
+        let line = Stroke::new(1.0, colors.line);
+        let corner = CornerRadius::same(CARD_CORNER);
+        ui.painter()
+            .rect(place, corner, colors.card, line, StrokeKind::Inside);
+        let inside = UiBuilder::new().id_salt(&clip.path).max_rect(place);
+        let mut card = ui.new_child(inside);
+        let picture = vec2(place.width(), picture_height(place.width()));
+        let picture = Rect::from_min_size(place.min, picture).shrink(1.0); // inside the line
+        if self.show_picture(&mut card, picture, clip).clicked() && !shell::open(&clip.path) {
+            self.message = format!("Could not play {}.", file_name(&clip.path));
         }
+        let about = Rect::from_min_max(pos2(place.left(), picture.bottom()), place.max);
+        let mut about = card.new_child(UiBuilder::new().max_rect(about.shrink(CARD_EDGE)));
+        let ui = &mut about;
+        ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+        ui.spacing_mut().button_padding.x = 8.0; // so all buttons fit in a narrow card
+        // Like in `parts::card`: fields are darker than the card, and buttons lighter.
+        ui.visuals_mut().extreme_bg_color = colors.background;
+        ui.visuals_mut().widgets.inactive.weak_bg_fill = colors.raised;
+        if self.renaming.as_ref().is_some_and(|r| r.clip == clip.path) {
+            self.show_renaming(ui);
+            return;
+        }
+        ui.add(Label::new(RichText::new(clips::name(&clip.path)).strong()).truncate());
+        let size = megabytes(clip.size);
+        let quiet = |text: String| RichText::new(text).small().weak();
+        let line = vec2(
+            ui.available_width(),
+            ui.text_style_height(&TextStyle::Small),
+        );
+        ui.allocate_ui(line, |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if let Some(moment) = moment {
+                    ui.label(quiet(moment.clock()));
+                }
+                let text = match &clip.game {
+                    Some(game) => format!("{game}, {size}"),
+                    None => size,
+                };
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.add(Label::new(quiet(text)).truncate());
+                });
+            });
+        });
+        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+            ui.horizontal(|ui| self.show_buttons(ui, &clip.path));
+        });
+    }
+
+    /// Draws the picture of a clip with its length. Clicking it plays the clip.
+    fn show_picture(&self, ui: &mut Ui, place: Rect, clip: &Clip) -> Response {
+        let colors = style::colors(self.settings.look);
+        let play = ui.interact(place, ui.scope_id().with("play"), Sense::click());
+        let name = format!("Play {}", clips::name(&clip.path));
+        play.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+        let corner = CornerRadius {
+            nw: CARD_CORNER,
+            ne: CARD_CORNER,
+            ..CornerRadius::ZERO
+        };
+        ui.painter().rect_filled(place, corner, colors.raised);
+        let preview = self.previews.iter().find(|preview| preview.clip == *clip);
+        if let Some(picture) = preview.and_then(|preview| preview.picture.as_ref()) {
+            Image::new(picture)
+                .uv(middle(picture.resolution_vec2(), place.size()))
+                .corner_radius(corner)
+                .paint_at(ui, place);
+        }
+        let painter = ui.painter();
+        let chosen = play.hovered() || play.has_focus();
+        let (circle, triangle) = if chosen {
+            (colors.accent, colors.text_on_accent)
+        } else {
+            (SHADE, Color32::WHITE)
+        };
+        let center = place.center();
+        painter.circle_filled(center, 20.0, circle);
+        let corners = [vec2(-5.0, -8.0), vec2(9.0, 0.0), vec2(-5.0, 8.0)];
+        let corners = corners.map(|corner| center + corner).to_vec();
+        painter.add(Shape::convex_polygon(corners, triangle, Stroke::NONE));
+        if let Some(length) = preview.and_then(|preview| preview.length) {
+            let font = FontId::proportional(12.0);
+            let text = painter.layout_no_wrap(minutes(length), font, Color32::WHITE);
+            let size = text.size() + vec2(12.0, 6.0);
+            let badge = Align2::RIGHT_BOTTOM.anchor_size(place.max - vec2(8.0, 8.0), size);
+            painter.rect_filled(badge, 4.0, SHADE);
+            painter.galley(badge.min + vec2(6.0, 3.0), text, Color32::WHITE);
+        }
+        if play.has_focus() {
+            let line = Stroke::new(2.0, colors.accent);
+            painter.rect_stroke(place, corner, line, StrokeKind::Inside);
+        }
+        play
+    }
+
+    fn show_buttons(&mut self, ui: &mut Ui, clip: &Path) {
         // Trimming and shrinking both need memory, so only one at a time.
         let free = self.shrinking.is_none() && self.shrink_next.is_none();
-        if ui.add_enabled(free, Button::new("Trim...")).clicked() {
+        let busy = "Wait until shrinking is done";
+        let trim = ui.add_enabled(free, Button::new("Trim"));
+        if trim.on_disabled_hover_text(busy).clicked() {
             self.message.clear();
             match TrimWindow::open(clip.to_path_buf()) {
                 Ok(window) => self.trimming = Some(window),
@@ -263,10 +394,20 @@ impl ClipsWindow {
             }
         }
         let shrink = ui.add_enabled(free, Button::new("Shrink for Discord"));
-        if shrink.clicked() {
+        if shrink.on_disabled_hover_text(busy).clicked() {
             self.message.clear();
             self.shrink_next = Some(clip.to_path_buf());
         }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let dots = Button::new("•••");
+            let (more, _) = MenuButton::from_button(dots).ui(ui, |ui| self.show_more(ui, clip));
+            let name = format!("More for {}", clips::name(clip));
+            name_for_screen_readers(&more, &name);
+        });
+    }
+
+    /// Draws the menu behind the three dots.
+    fn show_more(&mut self, ui: &mut Ui, clip: &Path) {
         if ui.button("Rename").clicked() {
             self.message.clear();
             self.renaming = Some(Renaming {
@@ -275,6 +416,7 @@ impl ClipsWindow {
                 is_new: true,
             });
         }
+        ui.separator();
         let delete = ui.button(style::danger(ui, "Delete"));
         if delete
             .on_hover_text("Moves it to the Recycle Bin")
@@ -296,6 +438,7 @@ impl ClipsWindow {
             return;
         };
         let typed = ui.add(parts::field(&mut renaming.name, f32::INFINITY));
+        name_for_screen_readers(&typed, "New name");
         if std::mem::take(&mut renaming.is_new) {
             typed.request_focus();
         }
@@ -327,8 +470,12 @@ impl ClipsWindow {
         if let Some((clip, work)) = &self.loading
             && let Some(result) = work.finished()
         {
-            let picture = result.ok().map(|picture| picture.load(window));
-            self.pictures.push((clip.clone(), picture));
+            let (picture, length) = result.unwrap_or_default();
+            self.previews.push(Preview {
+                clip: clip.clone(),
+                picture: picture.map(|picture| picture.load(window)),
+                length,
+            });
             self.loading = None;
         }
         if let Some(result) = self.shrinking.as_ref().and_then(|s| s.work.finished()) {
@@ -365,26 +512,50 @@ impl ClipsWindow {
             });
             return;
         }
-        let has_picture = |clip: &&Clip| self.pictures.iter().any(|(of, _)| of == *clip);
-        if let Some(clip) = visible.iter().find(|clip| !has_picture(clip)) {
+        let is_ready = |clip: &&Clip| self.previews.iter().any(|seen| seen.clip == **clip);
+        if let Some(clip) = visible.iter().find(|clip| !is_ready(clip)) {
             let path = clip.path.clone();
-            let work = Work::start(window, move || trim::picture(&path, PICTURE_AT));
+            let work = Work::start(window, move || {
+                let picture = trim::picture(&path, PICTURE_AT).ok();
+                Ok::<Found, String>((picture, shrink::length(&path).ok()))
+            });
             self.loading = Some((clip.clone(), work));
         }
     }
 }
 
-/// Like `5 minutes ago`.
-fn ago(time: Duration) -> String {
-    let minutes = time.as_secs() / 60;
-    let (count, unit) = match minutes {
-        0 => return "Just now".to_string(),
-        1..60 => (minutes, "minute"),
-        60..1440 => (minutes / 60, "hour"),
-        _ => (minutes / 1440, "day"),
-    };
-    let s = if count == 1 { "" } else { "s" };
-    format!("{count} {unit}{s} ago")
+/// Draws the name of a day and how many clips it has.
+fn show_day(ui: &mut Ui, place: Rect, name: &str, clips: usize) {
+    let line = Layout::left_to_right(Align::Center);
+    let inside = UiBuilder::new().max_rect(place).layout(line);
+    let mut ui = ui.new_child(inside);
+    ui.label(RichText::new(name).size(16.0).strong());
+    let s = if clips == 1 { "" } else { "s" };
+    ui.weak(format!("{clips} clip{s}"));
+}
+
+/// Tells screen readers what this is for, when no text next to it says so.
+fn name_for_screen_readers(response: &Response, name: &str) {
+    let window = &response.ctx;
+    window.accesskit_node_builder(response.id, |node| node.set_label(name));
+}
+
+/// The part of a picture of size `picture` that fills `place`: the middle, with a bit cut off if the
+/// shapes are different. From 0 to 1, like the graphics card wants it.
+fn middle(picture: Vec2, place: Vec2) -> Rect {
+    let scale = (place / picture).max_elem();
+    Rect::from_center_size(pos2(0.5, 0.5), place / (picture * scale))
+}
+
+/// Like `0:30` or `1:02:05`.
+fn minutes(length: Duration) -> String {
+    let seconds = (length.as_millis() + 500) / 1000;
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours == 0 {
+        format!("{minutes}:{seconds:02}")
+    } else {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    }
 }
 
 /// Like `12.3 MB`. Counts like the limit for Discord: a MB is a million bytes.
@@ -398,14 +569,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ages_and_sizes_are_easy_to_read() {
-        let ago = |minutes: u64| ago(Duration::from_secs(minutes * 60));
-        assert_eq!(ago(0), "Just now");
-        assert_eq!(ago(1), "1 minute ago");
-        assert_eq!(ago(59), "59 minutes ago");
-        assert_eq!(ago(60), "1 hour ago");
-        assert_eq!(ago(3 * 1440), "3 days ago");
+    fn lengths_and_sizes_are_easy_to_read() {
+        let minutes = |seconds| minutes(Duration::from_secs_f64(seconds));
+        assert_eq!(minutes(4.2), "0:04");
+        assert_eq!(minutes(29.97), "0:30");
+        assert_eq!(minutes(120.4), "2:00");
+        assert_eq!(minutes(3725.0), "1:02:05");
         assert_eq!(megabytes(19_960_000), "19.9 MB");
         assert_eq!(megabytes(50_000), "0.0 MB");
+    }
+
+    #[test]
+    fn a_picture_fills_its_place_without_stretching() {
+        let place = vec2(160.0, 90.0);
+        assert_eq!(
+            middle(vec2(320.0, 180.0), place),
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))
+        );
+        // An ultrawide clip loses some of its left and right.
+        let wide = middle(vec2(640.0, 180.0), place);
+        assert_eq!(wide, Rect::from_min_max(pos2(0.25, 0.0), pos2(0.75, 1.0)));
+        // A clip that is too high loses some of its top and bottom.
+        let high = middle(vec2(160.0, 180.0), place);
+        assert_eq!(high, Rect::from_min_max(pos2(0.0, 0.25), pos2(1.0, 0.75)));
     }
 }
