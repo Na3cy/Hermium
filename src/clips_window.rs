@@ -8,10 +8,10 @@ use crate::shrink::{self, Progress, Shrunk};
 use crate::trim::{self, Picture};
 use crate::trim_window::TrimWindow;
 use crate::window::{self, Work};
-use crate::{clip_list, file_name, shell, style};
+use crate::{clip_list, file_name, parts, shell, style};
 use eframe::egui::{
     Align, Button, CentralPanel, ComboBox, Context, Image, Key, Label, Layout, Panel, ProgressBar,
-    RichText, ScrollArea, TextEdit, TextureHandle, Ui, Vec2,
+    RichText, ScrollArea, TextureHandle, Ui, Vec2,
 };
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -206,9 +206,8 @@ impl ClipsWindow {
     fn show_filter(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             let name = ui.label("Search").id;
-            let search = TextEdit::singleline(&mut self.filter.search);
-            ui.add(search.hint_text("Name or game").desired_width(200.0))
-                .labelled_by(name);
+            let search = parts::field(&mut self.filter.search, 200.0);
+            ui.add(search.hint_text("Name or game")).labelled_by(name);
             let name = ui.label("Game").id;
             let game = &mut self.filter.game;
             ComboBox::from_id_salt("game")
@@ -296,7 +295,7 @@ impl ClipsWindow {
         let Some(renaming) = &mut self.renaming else {
             return;
         };
-        let typed = ui.add(TextEdit::singleline(&mut renaming.name).desired_width(f32::INFINITY));
+        let typed = ui.add(parts::field(&mut renaming.name, f32::INFINITY));
         if std::mem::take(&mut renaming.is_new) {
             typed.request_focus();
         }

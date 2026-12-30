@@ -1,7 +1,8 @@
 # Front-end plan (draft)
 
 **Status:** a draft for N, A and Y to agree on. The colors are chosen (see [Colors](#colors)), and the
-three windows and the popups have all four looks to choose from (`src/style.rs`). The rest isn't built yet.
+three windows and the popups have all four looks to choose from (`src/style.rs`). The settings window has the new cards, rows
+and switches (`src/parts.rs`). The rest isn't built yet.
 
 This plan says how Hermium's windows should look, feel and fit together, so every window we
 build from now on looks like the same app. It is based on what Medal's app does well, on
@@ -162,13 +163,15 @@ More tools come later, in one row between the player and the timeline:
 ## The look
 
 Everything goes into one small style file in the code (for example `src/style.rs`) that every
-window uses, so a change there changes every window.
+window uses, so a change there changes every window. The parts that windows are made of, like cards, rows
+and switches, are in `src/parts.rs`. Tell the others before you change one of these two files.
 
 ### Colors
 
-There are four looks. **Ink blue and wing green** is the default, and the others are a choice in the
-settings (issue #151). Issue #16 has pictures of all four. The default is not black with green, so
-Hermium doesn't look like Medal.
+There are four looks. **Space gray and wing green** is the default, and the others are a choice in the
+settings (issue #151). Space gray took the place of deep black. A `settings.json` with `black` in it
+still works and gets space gray. Beta 5 wrote its default, ink blue, into `settings.json`, so people who
+come from there keep ink blue until they choose another look.
 
 Every look has a color for each role:
 
@@ -185,18 +188,18 @@ Every look has a color for each role:
 | Danger | Delete and other things you can't undo |
 | Success | "Clip saved", "Ready to share" |
 
-| Role | Ink blue and wing green | Deep pine and white wing | Deep black and wing green | Plum and honey |
+| Role | Space gray and wing green | Ink blue and wing green | Deep pine and white wing | Plum and honey |
 | --- | --- | --- | --- | --- |
-| Background | `#16203A` | `#0E3029` | `#08090A` | `#231B2C` |
-| Card | `#202C4B` | `#164037` | `#151718` | `#2F2539` |
-| Raised | `#2D3B61` | `#205247` | `#25282A` | `#3E324B` |
-| Line | `#40507A` | `#347060` | `#363A3D` | `#544663` |
-| Text | `#F1F4FA` | `#F2F8F5` | `#F3F5F4` | `#F8F3FA` |
-| Quiet text | `#B0BCD6` | `#ACCCC1` | `#AEB4B3` | `#C1B4CD` |
-| Accent | `#1FC28E` | `#FFFFFF` | `#1FC28E` | `#F5B94F` |
-| Text on accent | `#06231A` | `#0E3029` | `#04211A` | `#2A1C05` |
-| Danger | `#FF9086` | `#FFA195` | `#FF8F85` | `#FF9595` |
-| Success | `#1FC28E` | `#5BE0B1` | `#1FC28E` | `#52D3A2` |
+| Background | `#18181A` | `#16203A` | `#0E3029` | `#231B2C` |
+| Card | `#232325` | `#202C4B` | `#164037` | `#2F2539` |
+| Raised | `#303033` | `#2D3B61` | `#205247` | `#3E324B` |
+| Line | `#47474A` | `#40507A` | `#347060` | `#544663` |
+| Text | `#F5F5F7` | `#F1F4FA` | `#F2F8F5` | `#F8F3FA` |
+| Quiet text | `#B5B5BA` | `#B0BCD6` | `#ACCCC1` | `#C1B4CD` |
+| Accent | `#1FC28E` | `#1FC28E` | `#FFFFFF` | `#F5B94F` |
+| Text on accent | `#04211A` | `#06231A` | `#0E3029` | `#2A1C05` |
+| Danger | `#FF9489` | `#FF9086` | `#FFA195` | `#FF9595` |
+| Success | `#1FC28E` | `#1FC28E` | `#5BE0B1` | `#52D3A2` |
 
 Four is the maximum, because every window has to be checked in every look. Choosing your own colors
 and a light look are not planned.

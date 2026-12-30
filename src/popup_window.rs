@@ -107,7 +107,7 @@ static POPUP: Mutex<Popup> = Mutex::new(Popup {
     monitor: 0,
     stays: false,
     ding: Ding::Never,
-    look: Look::Ink,
+    look: Look::Gray,
     warning: None,
 });
 /// Our window as a plain number, so any thread can show a popup (0 = no window).

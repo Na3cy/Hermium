@@ -26,6 +26,7 @@ mod log; // the code in log.rs
 mod long_recording; // the code in long_recording.rs
 mod memory; // the code in memory.rs
 mod message_box; // the code in message_box.rs
+mod parts; // the code in parts.rs
 mod picture; // the code in picture.rs
 mod popup_window; // the code in popup_window.rs
 mod replay; // the code in replay.rs

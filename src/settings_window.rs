@@ -10,22 +10,23 @@ use crate::settings::{
     AspectRatio, Codec, ExtraHotkey, FrameRateMode, Look, MAX_VOLUME, QualityPreset, Resolution,
     Settings,
 };
-use crate::{log, screens, shell, sound, style, window};
-use eframe::egui::{
-    self, Button, Checkbox, ComboBox, DragValue, Grid, ScrollArea, Slider, TextEdit, Ui,
-};
+use crate::{log, parts, screens, shell, sound, style, window};
+use eframe::egui::{self, Align, Button, ComboBox, DragValue, Layout, Slider, TextEdit, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 /// The clip lengths with their own button, in seconds.
 const CLIP_LENGTHS: [(u32, &str); 4] = [(15, "15 s"), (30, "30 s"), (60, "1 min"), (120, "2 min")];
 
+/// How wide a list to choose from is.
+const CHOICE: f32 = 230.0;
+
 /// Opens the window and waits until it is closed.
 pub fn run() -> Result<(), String> {
     let mut window = SettingsWindow::load();
     window.microphones = sound::microphones();
     window.screens = screens::labels();
-    window::run("Hermium settings", [500.0, 790.0], move |ui| {
+    window::run("Hermium settings", [680.0, 790.0], move |ui| {
         window.show(ui);
     })
 }
@@ -86,59 +87,79 @@ impl SettingsWindow {
         style::apply(ui, self.settings.look); // right away, so you see what you choose
         egui::Panel::bottom("save").show(ui, |ui| self.save_row(ui));
         egui::CentralPanel::default().show(ui, |ui| {
-            ScrollArea::vertical().show(ui, |ui| {
-                ui.heading("Clips");
+            parts::page(ui, |ui| {
                 self.clips(ui);
-                ui.separator();
-                ui.heading("Video");
                 self.video(ui);
-                ui.separator();
-                ui.heading("Sound");
                 self.sound(ui);
-                ui.separator();
-                ui.heading("Games");
                 self.games(ui);
-                ui.separator();
-                ui.heading("App");
-                let settings = &mut self.settings;
-                Grid::new("app").num_columns(2).show(ui, |ui| {
-                    choice(
-                        ui,
-                        "Look",
-                        &mut settings.look,
-                        &[
-                            (Look::Ink, "Ink blue and wing green"),
-                            (Look::Pine, "Deep pine and white wing"),
-                            (Look::Black, "Deep black and wing green"),
-                            (Look::Plum, "Plum and honey"),
-                        ],
-                    );
-                });
-                ui.checkbox(&mut settings.show_popups, "Show small popups");
-                // The ding comes with the popup, so it can't play when popups are off.
-                let ding = Checkbox::new(
-                    &mut settings.clip_sound,
-                    "Ding in fullscreen games when a clip or screenshot is saved",
-                );
-                ui.add_enabled(settings.show_popups, ding)
-                    .on_disabled_hover_text("Turn on popups to use this");
-                ui.checkbox(&mut settings.start_with_windows, "Start with Windows");
-                ui.horizontal(|ui| self.help(ui));
+                self.app(ui);
+                self.help(ui);
             });
+        });
+    }
+
+    fn app(&mut self, ui: &mut Ui) {
+        parts::header(ui, "App");
+        let settings = &mut self.settings;
+        parts::card(ui, |ui| {
+            choice(
+                ui,
+                "Look",
+                "The colors of Hermium's windows and popups.",
+                &mut settings.look,
+                &[
+                    (Look::Gray, "Space gray and wing green"),
+                    (Look::Ink, "Ink blue and wing green"),
+                    (Look::Pine, "Deep pine and white wing"),
+                    (Look::Plum, "Plum and honey"),
+                ],
+            );
+            parts::switch_row(
+                ui,
+                "Show small popups",
+                "Like \"Clip saved\", on the recorded screen. They are never in your clips.",
+                &mut settings.show_popups,
+                None,
+            );
+            // The ding comes with the popup, so it can't play when popups are off.
+            let no_ding = (!settings.show_popups).then_some("Turn on popups to use this");
+            parts::switch_row(
+                ui,
+                "Play a ding in fullscreen games",
+                "Some fullscreen games can't show the popup that a clip is saved.",
+                &mut settings.clip_sound,
+                no_ding,
+            );
+            parts::switch_row(
+                ui,
+                "Start with Windows",
+                "Hermium is ready as soon as you sign in.",
+                &mut settings.start_with_windows,
+                None,
+            );
         });
     }
 
     /// For when something doesn't work.
     fn help(&mut self, ui: &mut Ui) {
-        let log = ui.button("Open log folder");
-        if log
-            .on_hover_text("Add hermium.log to your bug report. It tells what Hermium did.")
-            .clicked()
-            && !shell::open(&log::folder())
-        {
+        parts::header(ui, "Help");
+        let (mut open_log, mut reset) = (false, false);
+        parts::card(ui, |ui| {
+            let about = "Add the file hermium.log to your bug report. It tells what Hermium did.";
+            open_log = parts::button_row(
+                ui,
+                "Something doesn't work?",
+                about,
+                130.0,
+                "Open log folder",
+            );
+            let about = "Fills in the default settings everywhere. Nothing changes until you save.";
+            reset = parts::button_row(ui, "Start over", about, 130.0, "Reset settings");
+        });
+        if open_log && !shell::open(&log::folder()) {
             self.message = "Could not open the folder.".to_string();
         }
-        if ui.button("Reset settings").clicked() {
+        if reset {
             self.reset();
         }
     }
@@ -174,122 +195,109 @@ impl SettingsWindow {
     }
 
     fn clips(&mut self, ui: &mut Ui) {
+        parts::header(ui, "Clips");
         let settings = &mut self.settings;
-        Grid::new("clips").num_columns(2).show(ui, |ui| {
-            ui.label("Clip length");
-            ui.horizontal(|ui| {
+        parts::card(ui, |ui| {
+            let about = "What a tap on the clip hotkey saves.";
+            parts::tall_row(ui, "Clip length", about, |ui| {
                 for (seconds, text) in CLIP_LENGTHS {
                     ui.selectable_value(&mut settings.clip_seconds, seconds, text);
                 }
                 let seconds = DragValue::new(&mut settings.clip_seconds);
-                ui.add(seconds.range(1..=3600).suffix(" seconds"));
+                ui.add(seconds.range(1..=3600).suffix(" seconds"))
             });
-            ui.end_row();
-
-            let name = ui.label("Clip hotkey").id;
-            ui.text_edit_singleline(&mut settings.hotkey)
-                .labelled_by(name)
-                .on_hover_text("For example Alt+F8, Ctrl+Shift+S or Mouse4 (a side button of your mouse)");
-            ui.end_row();
-            typing_hint(ui, &settings.hotkey);
-
-            let name = ui.label("Length when held").id;
-            ui.horizontal(|ui| {
+            let about = "For example Alt+F8, or Mouse4 (a side button of your mouse).";
+            hotkey(ui, "Clip hotkey", about, &mut settings.hotkey);
+            let about = if settings.hold_seconds == 0 {
+                "Hold the clip hotkey for half a second to save more. 0 turns this off."
+            } else {
+                "Holding the clip hotkey for half a second saves this much."
+            };
+            parts::row(ui, "Length when held", about, 110.0, |ui| {
                 let seconds = DragValue::new(&mut settings.hold_seconds);
                 ui.add(seconds.range(0..=3600).suffix(" seconds"))
-                    .labelled_by(name);
-                ui.label(if settings.hold_seconds == 0 {
-                    "0 turns holding off"
-                } else {
-                    "For holding the clip hotkey"
-                });
-            })
-            .response
-            .on_hover_text("Hold the clip hotkey for half a second to save this much. Tapping it saves the normal length");
-            ui.end_row();
-
-            let name = ui.label("Screenshot hotkey").id;
-            ui.text_edit_singleline(&mut settings.screenshot_hotkey)
-                .labelled_by(name)
-                .on_hover_text("Leave empty to turn screenshots off");
-            ui.end_row();
-            typing_hint(ui, &settings.screenshot_hotkey);
+            });
+            let about = "Leave it empty to turn screenshots off.";
+            let screenshot = &mut settings.screenshot_hotkey;
+            hotkey(ui, "Screenshot hotkey", about, screenshot);
 
             // One row per extra clip hotkey, each with its own length.
             let mut remove = None;
             for (at, extra) in settings.extra_hotkeys.iter_mut().enumerate() {
-                let name = ui.label("Extra clip hotkey").id;
-                ui.horizontal(|ui| {
-                    // Smaller than the others, so the Remove button fits next to it.
-                    ui.add(TextEdit::singleline(&mut extra.hotkey).desired_width(180.0))
-                        .labelled_by(name)
-                        .on_hover_text("For example Alt+F6. NVIDIA's overlay uses Alt+F9 and Alt+F10");
+                let about = typing_hint(&extra.hotkey).unwrap_or_else(|| {
+                    "For example Alt+F6. NVIDIA's overlay uses Alt+F9 and Alt+F10.".to_string()
+                });
+                parts::tall_row(ui, "Extra clip hotkey", &about, |ui| {
+                    let field = parts::field(&mut extra.hotkey, 180.0);
+                    let field = ui.add(field);
                     let seconds = DragValue::new(&mut extra.seconds);
                     ui.add(seconds.range(1..=3600).suffix(" seconds"));
                     if ui.button("Remove").clicked() {
                         remove = Some(at);
                     }
+                    field
                 });
-                ui.end_row();
-                typing_hint(ui, &extra.hotkey);
             }
             if let Some(at) = remove {
                 settings.extra_hotkeys.remove(at);
             }
-            ui.label("");
-            if ui.button("Add a clip hotkey").clicked() {
+            let about = "Save another length with a key of its own.";
+            let add = parts::button_row(ui, "More clip hotkeys", about, 150.0, "Add a clip hotkey");
+            if add {
                 settings.extra_hotkeys.push(ExtraHotkey {
                     hotkey: String::new(),
                     seconds: 15,
                 });
             }
-            ui.end_row();
+        });
+        ui.add_space(8.0);
+        self.files(ui);
+    }
 
-            let name = ui.label("Save clips in").id;
-            ui.horizontal(|ui| {
-                ui.text_edit_singleline(&mut self.output_folder)
-                    .labelled_by(name);
+    /// Where the clips go, and how much room they get.
+    fn files(&mut self, ui: &mut Ui) {
+        parts::card(ui, |ui| {
+            let about = "Every game gets its own folder in it.";
+            parts::tall_row(ui, "Save clips in", about, |ui| {
                 let button = Button::new("Choose...");
+                let width = ui.available_width() - 90.0;
+                let field = parts::field(&mut self.output_folder, width);
+                let field = ui.add(field);
                 if ui.add_enabled(self.choosing.is_none(), button).clicked() {
                     let window = ui.ctx().clone();
                     let folder = Path::new(self.output_folder.trim());
                     let choice = folder_picker::open(folder, move || window.request_repaint());
                     self.choosing = Some(choice);
                 }
+                field
             });
-            ui.end_row();
-
-            ui.label("Shrink clips to");
-            let limit = DragValue::new(&mut settings.upload_limit_mb);
-            ui.add(limit.range(1..=1000).suffix(" MB"))
-                .on_hover_text("Discord allows 20 MB for free, 50 MB with Nitro Basic");
-            ui.end_row();
-
-            ui.label("Storage limit");
-            ui.horizontal(|ui| {
+            let settings = &mut self.settings;
+            let about = "Discord allows 20 MB for free and 50 MB with Nitro Basic.";
+            parts::row(ui, "Shrink for Discord to", about, 110.0, |ui| {
+                let limit = DragValue::new(&mut settings.upload_limit_mb);
+                ui.add(limit.range(1..=1000).suffix(" MB"))
+            });
+            let about = if settings.storage_limit_gb == 0 {
+                "Deletes your oldest clips when they take more than this. 0 keeps every clip."
+            } else {
+                "Deletes your oldest clips for good when they take more than this, not even the \
+                 Recycle Bin has them. Clips you renamed always stay."
+            };
+            parts::row(ui, "Storage limit", about, 110.0, |ui| {
                 let limit = DragValue::new(&mut settings.storage_limit_gb);
-                ui.add(limit.range(0..=10_000).suffix(" GB"));
-                ui.label(if settings.storage_limit_gb == 0 {
-                    "0 keeps every clip"
-                } else {
-                    "Deletes the oldest clips for good"
-                });
-            })
-            .response
-            .on_hover_text(
-                "Checked when you save a clip. Deleted clips can't be brought back, not even from the \
-                 Recycle Bin. Clips you renamed don't count and always stay.",
-            );
-            ui.end_row();
+                ui.add(limit.range(0..=10_000).suffix(" GB"))
+            });
         });
     }
 
     fn video(&mut self, ui: &mut Ui) {
+        parts::header(ui, "Video");
         let settings = &mut self.settings;
-        Grid::new("video").num_columns(2).show(ui, |ui| {
+        parts::card(ui, |ui| {
             choice(
                 ui,
                 "Quality",
+                "How sharp your clips are, and how much space they take.",
                 &mut settings.quality_preset,
                 &[
                     (QualityPreset::Low, "Low (720p, 30 fps)"),
@@ -303,6 +311,7 @@ impl SettingsWindow {
                 choice(
                     ui,
                     "Picture size",
+                    "How many pixels high the video is.",
                     &mut settings.resolution,
                     &[
                         (Resolution::Native, "Your screen's size"),
@@ -312,142 +321,107 @@ impl SettingsWindow {
                         (Resolution::P2160, "2160p (4K)"),
                     ],
                 );
-                ui.label("Frames per second");
-                ui.add(DragValue::new(&mut settings.fps).range(1..=240));
-                ui.end_row();
-                ui.label("Bitrate (more is sharper and bigger)");
-                let bitrate = DragValue::new(&mut settings.bitrate_mbps);
-                ui.add(bitrate.range(1..=200).suffix(" Mbps"));
-                ui.end_row();
+                let about = "60 looks smooth. More makes bigger files.";
+                parts::row(ui, "Frames per second", about, 110.0, |ui| {
+                    ui.add(DragValue::new(&mut settings.fps).range(1..=240))
+                });
+                parts::row(ui, "Bitrate", "More is sharper and bigger.", 110.0, |ui| {
+                    let bitrate = DragValue::new(&mut settings.bitrate_mbps);
+                    ui.add(bitrate.range(1..=200).suffix(" Mbps"))
+                });
             }
+            screen(ui, &self.screens, &mut settings.monitor);
             choice(
                 ui,
                 "Shape",
+                "Another shape than your screen's cuts off the edges.",
                 &mut settings.aspect_ratio,
                 &[
-                    (AspectRatio::Match, "Your screen's shape (no black bars)"),
-                    (AspectRatio::Wide, "16:9 (cuts the sides of a wider screen)"),
-                    (AspectRatio::Classic, "4:3 (cuts the sides)"),
+                    (AspectRatio::Match, "Your screen's shape"),
+                    (AspectRatio::Wide, "16:9"),
+                    (AspectRatio::Classic, "4:3"),
                 ],
+            );
+            parts::switch_row(
+                ui,
+                "Show the mouse pointer",
+                "Turn it off if your game draws its own.",
+                &mut settings.show_cursor,
+                None,
             );
             choice(
                 ui,
                 "Format",
+                "H.264 plays everywhere. AV1 needs an RTX 40 card or newer.",
                 &mut settings.codec,
                 &[
-                    (Codec::H264, "H.264 (plays everywhere)"),
+                    (Codec::H264, "H.264"),
                     (Codec::H265, "H.265 (often smaller files)"),
-                    (Codec::Av1, "AV1 (newest, needs RTX 40 or newer)"),
+                    (Codec::Av1, "AV1 (newest)"),
                 ],
             );
             choice(
                 ui,
                 "Frame rate",
+                "Constant is best for editing. Variable can make smaller files.",
                 &mut settings.frame_rate_mode,
                 &[
-                    (FrameRateMode::Constant, "Constant (best for editing)"),
-                    (FrameRateMode::Variable, "Variable (can be smaller)"),
+                    (FrameRateMode::Constant, "Constant"),
+                    (FrameRateMode::Variable, "Variable"),
                 ],
             );
-            let label = ui.label("Screen").id;
-            let selected = usize::try_from(settings.monitor)
-                .ok()
-                .and_then(|index| self.screens.get(index))
-                .map_or_else(
-                    || {
-                        format!(
-                            "Screen {} disconnected (using main screen)",
-                            settings.monitor
-                        )
-                    },
-                    String::clone,
-                );
-            ComboBox::from_id_salt("screen")
-                .width(260.0)
-                .selected_text(selected)
-                .show_ui(ui, |ui| {
-                    for (index, name) in (0u32..).zip(&self.screens) {
-                        ui.selectable_value(&mut settings.monitor, index, name);
-                    }
-                })
-                .response
-                .labelled_by(label);
-            ui.end_row();
         });
-        ui.checkbox(&mut settings.show_cursor, "Show the mouse pointer");
     }
 
     fn sound(&mut self, ui: &mut Ui) {
-        ui.checkbox(
-            &mut self.settings.game_sound,
-            "Record the PC's sound (the game and all else you hear)",
-        );
-        let volume = &mut self.settings.microphone_volume;
-        let chosen = &mut self.settings.microphone;
-        // The chosen one stays in the list when it is not connected.
-        let special = ["", sound::DEFAULT_MICROPHONE, sound::CALLS_MICROPHONE];
-        let gone = !special.contains(&chosen.as_str()) && !self.microphones.contains(chosen);
-        let names = gone.then(|| chosen.clone());
-        let names = names.iter().chain(&self.microphones).map(String::as_str);
-        let options: Vec<String> = special
-            .into_iter()
-            .chain(names)
-            .map(ToString::to_string)
-            .collect();
-        let text = |name: &str| match name {
-            "" => "Off".to_string(),
-            sound::DEFAULT_MICROPHONE => "The one Windows uses".to_string(),
-            sound::CALLS_MICROPHONE => "The one Windows uses for calls".to_string(),
-            name if gone && name == options[special.len()] => format!("{name} (not connected)"),
-            name => name.to_string(),
-        };
-        Grid::new("sound").num_columns(2).show(ui, |ui| {
-            let label = ui.label("Microphone").id;
-            ComboBox::from_id_salt("microphone")
-                .width(260.0)
-                .selected_text(text(chosen))
-                .truncate()
-                .show_ui(ui, |ui| {
-                    for option in &options {
-                        ui.selectable_value(chosen, option.clone(), text(option));
-                    }
-                })
-                .response
-                .labelled_by(label)
-                .on_hover_text(
-                    "Your voice gets its own track. Windows can use another microphone for calls. \
-                     If your voice is missing in clips, try that one, or choose yours by name.\n\n\
-                     With some Bluetooth headsets, everything sounds worse while the microphone \
-                     is on.",
-                );
-            ui.end_row();
-
-            let label = ui.label("Microphone volume").id;
+        parts::header(ui, "Sound");
+        let settings = &mut self.settings;
+        parts::card(ui, |ui| {
+            parts::switch_row(
+                ui,
+                "Record your PC's sound",
+                "The game, and also music and voice chat.",
+                &mut settings.game_sound,
+                None,
+            );
+            microphone(ui, &self.microphones, &mut settings.microphone);
             // Without a microphone there is nothing to make louder.
-            ui.add_enabled_ui(!chosen.is_empty(), |ui| {
-                ui.spacing_mut().slider_width = 200.0;
-                let volume = Slider::new(volume, 0..=MAX_VOLUME).suffix("%");
-                ui.add(volume).labelled_by(label).on_hover_text(
-                    "Make it higher if the game drowns out your voice. After you press Save, \
-                     the next clip uses it.",
-                );
+            let on = !settings.microphone.is_empty();
+            let about = if on {
+                "Make it higher if the game drowns out your voice. The next clip after Save uses it."
+            } else {
+                "Choose a microphone first."
+            };
+            parts::row(ui, "Microphone volume", about, CHOICE, |ui| {
+                // The slider, and the number to the right of it. Together they are `CHOICE` wide.
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.spacing_mut().slider_width = 160.0;
+                    ui.spacing_mut().interact_size.x = 62.0;
+                    let volume = &mut settings.microphone_volume;
+                    ui.add_enabled(on, Slider::new(volume, 0..=MAX_VOLUME).suffix("%"))
+                })
+                .inner
             });
-            ui.end_row();
         });
     }
 
     fn games(&mut self, ui: &mut Ui) {
-        ui.checkbox(
-            &mut self.settings.game_detection,
-            "Record only while a game is open",
-        );
-        // Without game detection the list is not used, so it can't be edited either.
-        ui.add_enabled_ui(self.settings.game_detection, |ui| {
-            let name = ui
-                .label("Your own games, one per line, like MyGame.exe (see Task Manager, Details)")
-                .id;
-            let games = TextEdit::multiline(&mut self.extra_games).desired_rows(3);
-            ui.add(games).labelled_by(name);
+        parts::header(ui, "Games");
+        parts::card(ui, |ui| {
+            parts::switch_row(
+                ui,
+                "Record only while a game is open",
+                "When this is off, Hermium records all the time.",
+                &mut self.settings.game_detection,
+                None,
+            );
+            // Without game detection the list is not used, so it can't be edited either.
+            let on = self.settings.game_detection;
+            let about = "One per line, like MyGame.exe. Task Manager shows the name under Details.";
+            parts::tall_row(ui, "Your own games", about, |ui| {
+                let games = TextEdit::multiline(&mut self.extra_games).desired_rows(3);
+                ui.add_enabled(on, games.desired_width(f32::INFINITY))
+            });
         });
     }
 
@@ -498,21 +472,99 @@ fn save(settings: &Settings, path: &Path, broken: bool) -> Result<(), String> {
     settings.save(path).map_err(|e| e.to_string())
 }
 
-/// One row with a name and a list to choose from.
-fn choice<T: Copy + PartialEq>(ui: &mut Ui, name: &str, value: &mut T, options: &[(T, &str)]) {
-    let label = ui.label(name).id;
+/// One row with a list to choose from.
+fn choice<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    name: &str,
+    about: &str,
+    value: &mut T,
+    options: &[(T, &str)],
+) {
     let current = options.iter().find(|(option, _)| option == value);
-    ComboBox::from_id_salt(name)
-        .width(260.0)
-        .selected_text(current.map_or("", |(_, text)| text))
-        .show_ui(ui, |ui| {
-            for (option, text) in options {
-                ui.selectable_value(value, *option, *text);
-            }
-        })
-        .response
-        .labelled_by(label);
-    ui.end_row();
+    parts::row(ui, name, about, CHOICE, |ui| {
+        ComboBox::from_id_salt(name)
+            .width(CHOICE)
+            .selected_text(current.map_or("", |(_, text)| text))
+            .show_ui(ui, |ui| {
+                for (option, text) in options {
+                    ui.selectable_value(value, *option, *text);
+                }
+            })
+            .response
+    });
+}
+
+/// The row for the screen that Hermium records.
+fn screen(ui: &mut Ui, screens: &[String], monitor: &mut u32) {
+    let chosen = usize::try_from(*monitor).ok();
+    let chosen = chosen.and_then(|at| screens.get(at)).map_or_else(
+        || format!("Screen {monitor} disconnected (using main screen)"),
+        String::clone,
+    );
+    parts::row(
+        ui,
+        "Screen",
+        "Which screen Hermium records.",
+        CHOICE,
+        |ui| {
+            ComboBox::from_id_salt("screen")
+                .width(CHOICE)
+                .selected_text(chosen)
+                .truncate()
+                .show_ui(ui, |ui| {
+                    for (index, name) in (0u32..).zip(screens) {
+                        ui.selectable_value(monitor, index, name);
+                    }
+                })
+                .response
+        },
+    );
+}
+
+/// The row for the microphone. The chosen one stays in the list when it is not connected.
+fn microphone(ui: &mut Ui, connected: &[String], chosen: &mut String) {
+    let special = ["", sound::DEFAULT_MICROPHONE, sound::CALLS_MICROPHONE];
+    let gone = !special.contains(&chosen.as_str()) && !connected.contains(chosen);
+    let names = gone.then(|| chosen.clone());
+    let names = names.iter().chain(connected).map(String::as_str);
+    let options: Vec<String> = special
+        .into_iter()
+        .chain(names)
+        .map(ToString::to_string)
+        .collect();
+    let text = |name: &str| match name {
+        "" => "Off".to_string(),
+        sound::DEFAULT_MICROPHONE => "The one Windows uses".to_string(),
+        sound::CALLS_MICROPHONE => "The one Windows uses for calls".to_string(),
+        name if gone && name == options[special.len()] => format!("{name} (not connected)"),
+        name => name.to_string(),
+    };
+    let about = "Your voice also gets its own track. If it is missing in clips, try the one for \
+                 calls, or choose yours by name.";
+    parts::row(ui, "Microphone", about, CHOICE, |ui| {
+        ComboBox::from_id_salt("microphone")
+            .width(CHOICE)
+            .selected_text(text(chosen))
+            .truncate()
+            .show_ui(ui, |ui| {
+                for option in &options {
+                    ui.selectable_value(chosen, option.clone(), text(option));
+                }
+            })
+            .response
+            .on_hover_text(
+                "With some Bluetooth headsets, everything sounds worse while the microphone is on.",
+            )
+    });
+}
+
+/// One row with a hotkey to type. A hotkey that is a key you type with says so.
+fn hotkey(ui: &mut Ui, name: &str, about: &str, keys: &mut String) {
+    let hint = typing_hint(keys);
+    let about = hint.as_deref().unwrap_or(about);
+    parts::row(ui, name, about, 180.0, |ui| {
+        ui.add(parts::field(keys, 180.0))
+    });
 }
 
 /// The lines of `text`, without empty ones and without spaces around them.
@@ -524,16 +576,13 @@ fn lines(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// A line under a hotkey that is a key you type with, because that key stops working elsewhere.
-fn typing_hint(ui: &mut Ui, hotkey: &str) {
-    if Hotkey::parse(hotkey).is_ok_and(Hotkey::stops_typing) {
-        ui.label("");
-        ui.label(format!(
-            "You can't type {} anywhere while Hermium runs. Add Ctrl or Alt.",
-            hotkey.trim()
-        ));
-        ui.end_row();
-    }
+/// What to say about a hotkey that is a key you type with, because that key stops working elsewhere.
+fn typing_hint(hotkey: &str) -> Option<String> {
+    let stops_typing = Hotkey::parse(hotkey).is_ok_and(Hotkey::stops_typing);
+    stops_typing.then(|| {
+        let key = hotkey.trim();
+        format!("You can't type {key} anywhere while Hermium runs. Add Ctrl or Alt.")
+    })
 }
 
 #[cfg(test)]
