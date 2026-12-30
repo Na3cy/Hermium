@@ -126,12 +126,35 @@ between Clips and Video: **Hotkeys**.
 
 - A big player, a timeline with the clip's sound wave, and handles for the start and the end.
 - **Save as a new clip** as the main button. The original always stays.
+- **Start here** and **End here** cut at the picture you see now. You can also type the times.
+
+More tools come later, in one row between the player and the timeline:
+
+| Tool | What it does |
+| --- | --- |
+| Undo and redo | Take back a change to the cut or the sounds, or make it again. Also Ctrl+Z and Ctrl+Y |
+| Zoom in, zoom out, whole clip | Stretch the timeline, so a short moment is easy to hit |
+| Save picture | Saves the picture you see now next to the clip |
+| Split | Cuts the clip in two at the white line |
+| Remove part | Takes out the part with the white line in it, for example a boring middle. It can be put back until you save |
+
+- A tool that can't be used right now is grayed out, and hovering says why.
+- Trimming copies the video today, so it is quick and loses no quality. Before we build **Remove
+  part**, we test if that also works for a clip made of several parts.
+- Text, music and effects stay out, as the [roadmap](../ROADMAP.md) says.
 
 ### Popups
 
 - The popups are the moments people remember most ("Clip saved", "Ready to share"), so they get
-  the most polish: clear text, a checkmark and the same look as the windows. Sliding in and
+  the most polish: clear text, an icon and the same look as the windows. Sliding in and
   fading out are [maybe later](#maybe-later).
+- They show in the top left corner. A new setting moves them to another corner, for example when
+  they cover a minimap.
+- Every kind has its own icon: a clip, a screenshot, a bookmark, a long recording, a pause, shrinking,
+  ready to share, and a warning when something went wrong. We draw the icons ourselves.
+- When a game starts, the popup says "Ready to clip", with your hotkeys and the name of the game. A
+  hotkey that is off isn't shown.
+- They stay small: about 270 pixels wide on a screen at 100% scaling.
 - They aren't drawn with egui: `popup_window.rs` draws them with plain Windows calls. So they need the
   style's colors and sizes there too, and any motion needs its own short timer.
 - In exclusive fullscreen there is no popup, only the ding.
@@ -233,7 +256,7 @@ only stays if it passes the measuring rule in [Rules from Hermium itself](#rules
 | Shimmer text | Only while something works ("Shrinking..."). Stops when it is done |
 | Icon swap | Play turns into Pause, Copy into a checkmark |
 | Number counter | "75 MB → 18 MB" after shrinking, the storage bar's number |
-| Popup motion | "Clip saved" slides in, its checkmark pops a moment later (a secondary action), and it fades out |
+| Popup motion | "Clip saved" slides in, its icon pops a moment later (a secondary action), and it fades out |
 | Smooth tab transition | Between Clips and Settings, if they become tabs in one main window |
 | Origin-aware menu | Menus grow out of the button that opened them |
 | Liquid heart / star | For Favorites in the phase 10 library |
@@ -291,8 +314,10 @@ Small pull requests, one at a time, each checked with `check-ram.ps1`:
 3. **Quality choices** that show the size of a 30-second clip and how many hours fit.
 4. **My clips:** the card grid grouped by day, the progress bar for shrinking, the storage bar,
    and keeping the scroll position.
-5. **Popups:** the new look and the checkmark, without motion.
-6. **Trim:** the sound wave on the timeline.
+5. **Popups:** the new look, the icons, "Ready to clip" and the setting for the corner, without motion.
+6. **Trim:** the player, the sound wave on the timeline, **Start here** and **End here**. The other
+   tools come later, in pull requests of their own: undo, redo and zoom, then **Save picture**, then
+   **Split** and **Remove part**.
 7. After version 1: the main window with Clips and Settings, then the phase 10 library.
 8. Any time after that, one by one: effects from [Maybe later](#maybe-later), each measured.
 
