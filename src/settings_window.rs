@@ -107,9 +107,9 @@ impl SettingsWindow {
                         "Look",
                         &mut settings.look,
                         &[
+                            (Look::Gray, "Space gray and wing green"),
                             (Look::Ink, "Ink blue and wing green"),
                             (Look::Pine, "Deep pine and white wing"),
-                            (Look::Black, "Deep black and wing green"),
                             (Look::Plum, "Plum and honey"),
                         ],
                     );

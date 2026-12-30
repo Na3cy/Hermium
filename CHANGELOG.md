@@ -34,6 +34,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Hermium knows 122 more popular games. Their program names come from public lists, and we haven't tested them all. If
   Hermium doesn't notice one of them, please tell us.
 
+### Changed
+
+- Hermium starts in space gray with green now. It takes the place of the black look. If you already use Hermium, your
+  windows keep the colors they have, and you can choose space gray under **Look** in the settings.
+
 ## [0.1.0-beta.5] - 2026-12-25
 
 The fifth test version. Clips are smoother on fast screens, and have the right length after moments without movement.
