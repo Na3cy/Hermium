@@ -68,38 +68,14 @@ pub fn row(
     width: f32,
     control: impl FnOnce(&mut Ui) -> Response,
 ) -> Response {
-    let gap = 16.0;
-    if ui.available_width() < width + gap + SMALLEST_TEXT {
-        return tall_row(ui, name, about, control);
-    }
-    line(ui);
-    let all = ui.available_rect_before_wrap();
-    let mut texts = all;
-    texts.set_width(all.width() - width - gap);
-    let texts = ui.scope_builder(UiBuilder::new().max_rect(texts), |ui| {
-        describe(ui, name, about)
-    });
-
-    // The control goes in the middle of the height that the texts took.
-    let mut place = texts.response.rect;
-    place.set_height(place.height().max(ui.spacing().interact_size.y));
-    place.set_right(all.right());
-    place.set_left(all.right() - width);
-    let layout = Layout::right_to_left(Align::Center);
-    let builder = UiBuilder::new().max_rect(place).layout(layout);
-    let control = ui.scope_builder(builder, |ui| {
-        ui.set_min_height(place.height()); // so the next row starts below both
-        control(ui)
-    });
-    ui.add_space(ROW_SPACE);
-    control.inner.labelled_by(texts.inner)
+    let (control, name) = beside(ui, name, about, width, control);
+    control.labelled_by(name)
 }
 
-/// A field to type one line in. Its text is in the middle, like the text of a button next to it.
-pub fn field(text: &mut String, width: f32) -> TextEdit<'_> {
-    TextEdit::singleline(text)
-        .desired_width(width)
-        .align(Align2::LEFT_CENTER)
+/// A row with a button. `true` if it was clicked. A screen reader says the text of the button.
+pub fn button_row(ui: &mut Ui, name: &str, about: &str, width: f32, button: &str) -> bool {
+    let (button, _) = beside(ui, name, about, width, |ui| ui.button(button));
+    button.clicked()
 }
 
 /// Like `row`, for something wide: it goes under the texts.
@@ -109,12 +85,15 @@ pub fn tall_row(
     about: &str,
     control: impl FnOnce(&mut Ui) -> Response,
 ) -> Response {
-    line(ui);
-    let label = describe(ui, name, about);
-    ui.add_space(2.0);
-    let control = ui.horizontal_wrapped(control).inner;
-    ui.add_space(ROW_SPACE);
-    control.labelled_by(label)
+    let (control, name) = below(ui, name, about, control);
+    control.labelled_by(name)
+}
+
+/// A field to type one line in. Its text is in the middle, like the text of a button next to it.
+pub fn field(text: &mut String, width: f32) -> TextEdit<'_> {
+    TextEdit::singleline(text)
+        .desired_width(width)
+        .align(Align2::LEFT_CENTER)
 }
 
 /// A row with an on/off switch. If `off_because` says why it can't be used now, it is gray.
@@ -166,6 +145,51 @@ fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
     let middle = pos2(x, place.center().y);
     ui.painter().circle_filled(middle, round - 4.0, knob);
     switch
+}
+
+/// The texts of a row with `control` next to them. Also gives back which text the name is.
+fn beside<R>(
+    ui: &mut Ui,
+    name: &str,
+    about: &str,
+    width: f32,
+    control: impl FnOnce(&mut Ui) -> R,
+) -> (R, Id) {
+    let gap = 16.0;
+    if ui.available_width() < width + gap + SMALLEST_TEXT {
+        return below(ui, name, about, control);
+    }
+    line(ui);
+    let all = ui.available_rect_before_wrap();
+    let mut texts = all;
+    texts.set_width(all.width() - width - gap);
+    let texts = ui.scope_builder(UiBuilder::new().max_rect(texts), |ui| {
+        describe(ui, name, about)
+    });
+
+    // The control goes in the middle of the height that the texts took.
+    let mut place = texts.response.rect;
+    place.set_height(place.height().max(ui.spacing().interact_size.y));
+    place.set_right(all.right());
+    place.set_left(all.right() - width);
+    let layout = Layout::right_to_left(Align::Center);
+    let builder = UiBuilder::new().max_rect(place).layout(layout);
+    let control = ui.scope_builder(builder, |ui| {
+        ui.set_min_height(place.height()); // so the next row starts below both
+        control(ui)
+    });
+    ui.add_space(ROW_SPACE);
+    (control.inner, texts.inner)
+}
+
+/// Like `beside`, with `control` under the texts.
+fn below<R>(ui: &mut Ui, name: &str, about: &str, control: impl FnOnce(&mut Ui) -> R) -> (R, Id) {
+    line(ui);
+    let name = describe(ui, name, about);
+    ui.add_space(2.0);
+    let control = ui.horizontal_wrapped(control).inner;
+    ui.add_space(ROW_SPACE);
+    (control, name)
 }
 
 /// The name of a setting, with what it does under it. Gives back which text the name is, so a

@@ -11,7 +11,7 @@ use crate::settings::{
     Settings,
 };
 use crate::{log, parts, screens, shell, sound, style, window};
-use eframe::egui::{self, Button, ComboBox, DragValue, Slider, TextEdit, Ui};
+use eframe::egui::{self, Align, Button, ComboBox, DragValue, Layout, Slider, TextEdit, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -146,17 +146,15 @@ impl SettingsWindow {
         let (mut open_log, mut reset) = (false, false);
         parts::card(ui, |ui| {
             let about = "Add the file hermium.log to your bug report. It tells what Hermium did.";
-            parts::row(ui, "Something doesn't work?", about, 130.0, |ui| {
-                let button = ui.button("Open log folder");
-                open_log = button.clicked();
-                button
-            });
+            open_log = parts::button_row(
+                ui,
+                "Something doesn't work?",
+                about,
+                130.0,
+                "Open log folder",
+            );
             let about = "Fills in the default settings everywhere. Nothing changes until you save.";
-            parts::row(ui, "Start over", about, 130.0, |ui| {
-                let button = ui.button("Reset settings");
-                reset = button.clicked();
-                button
-            });
+            reset = parts::button_row(ui, "Start over", about, 130.0, "Reset settings");
         });
         if open_log && !shell::open(&log::folder()) {
             self.message = "Could not open the folder.".to_string();
@@ -244,12 +242,7 @@ impl SettingsWindow {
                 settings.extra_hotkeys.remove(at);
             }
             let about = "Save another length with a key of its own.";
-            let mut add = false;
-            parts::row(ui, "More clip hotkeys", about, 150.0, |ui| {
-                let button = ui.button("Add a clip hotkey");
-                add = button.clicked();
-                button
-            });
+            let add = parts::button_row(ui, "More clip hotkeys", about, 150.0, "Add a clip hotkey");
             if add {
                 settings.extra_hotkeys.push(ExtraHotkey {
                     hotkey: String::new(),
@@ -400,9 +393,14 @@ impl SettingsWindow {
                 "Choose a microphone first."
             };
             parts::row(ui, "Microphone volume", about, CHOICE, |ui| {
-                ui.spacing_mut().slider_width = 160.0;
-                let volume = &mut settings.microphone_volume;
-                ui.add_enabled(on, Slider::new(volume, 0..=MAX_VOLUME).suffix("%"))
+                // The slider, and the number to the right of it. Together they are `CHOICE` wide.
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.spacing_mut().slider_width = 160.0;
+                    ui.spacing_mut().interact_size.x = 62.0;
+                    let volume = &mut settings.microphone_volume;
+                    ui.add_enabled(on, Slider::new(volume, 0..=MAX_VOLUME).suffix("%"))
+                })
+                .inner
             });
         });
     }
