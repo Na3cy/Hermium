@@ -209,7 +209,9 @@ Text must be easy to read on its background: a contrast of at least 4.5 to 1 for
 
 ### Text
 
-- egui's built-in font for now. Another font only if we agree it is worth its size and its licence
+- Segoe UI, the font of Windows, and Segoe UI Semibold for names and titles. Every Windows PC has them, so
+  Hermium doesn't ship them, and the popups use Segoe UI too. If the files are missing, egui's built-in
+  font stays. Another font only if we agree it is worth its size and its licence
   allows shipping it.
 - Four sizes: page title, card title, normal text, small text (hints, badges).
 - Descriptions are at most about 70 characters per line, so they are easy to read.
@@ -328,6 +330,5 @@ Small pull requests, one at a time, each checked with `check-ram.ps1`:
 
 - **One main window or separate windows:** keep Settings, My clips and Trim as separate windows,
   or join them into one main window after version 1.
-- **Font:** egui's built-in font, or another one with a licence that allows shipping it.
 - **Icons:** drawn by us in code, or an icon set whose licence allows it. Either way they must stay
   clear at small sizes.

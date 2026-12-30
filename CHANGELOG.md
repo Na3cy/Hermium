@@ -42,6 +42,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   off have a switch. Buttons and texts are a little bigger in all windows.
 - The settings window has a page for each kind of setting, with a list of them on the left. You choose a look from
   small pictures of its colors, **Undo changes** goes back to what you saved last, and the Tab key scrolls along.
+- The text in all windows is easier to read. It has the letters of Windows now, like the popups.
 
 ## [0.1.0-beta.5] - 2026-12-25
 

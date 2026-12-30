@@ -14,8 +14,8 @@ use crate::settings::{
 use crate::{log, parts, screens, shell, sound, style, window};
 use eframe::egui::{
     self, Align, Button, ComboBox, CornerRadius, DragValue, Frame, Image, Label, Layout, Margin,
-    Rect, Response, RichText, Role, Sense, Slider, Stroke, StrokeKind, TextStyle, TextureHandle,
-    TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Rect, Response, Role, Sense, Slider, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -224,7 +224,7 @@ impl SettingsWindow {
             });
             let logo = Image::new((logo.id(), Vec2::splat(28.0)));
             ui.add(logo.corner_radius(CornerRadius::same(6)));
-            ui.label(RichText::new("Hermium").size(16.0).strong());
+            ui.label(style::thick("Hermium").size(16.0));
         });
         ui.add_space(12.0);
         for page in Page::ALL {
@@ -714,7 +714,7 @@ fn look_card(ui: &mut Ui, width: f32, look: Look, name: &str, chosen: bool) -> R
         let bar = Rect::from_min_size(corner, vec2(page.width() * length, height));
         painter.rect_filled(bar, 3.0, color);
     }
-    let font = TextStyle::Body.resolve(ui.style());
+    let font = style::thick_font(14.0);
     let name = painter.layout(name.to_string(), font, visuals.text_color(), width - 22.0);
     let corner = pos2(place.left() + 11.0, page.bottom() + 7.0);
     painter.galley(corner, name, visuals.text_color());

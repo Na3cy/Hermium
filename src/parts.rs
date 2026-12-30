@@ -3,10 +3,11 @@
 //! The colors come from `style.rs`. `docs/ui-plan.md` says how the parts should look.
 
 use crate::icons::Icon;
+use crate::style;
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Margin, Rect, Response,
-    RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextStyle, Ui, UiBuilder,
-    Vec2, Widget, WidgetInfo, pos2, vec2,
+    RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2, Widget,
+    WidgetInfo, pos2, vec2,
 };
 
 /// The size of an on/off switch.
@@ -56,7 +57,7 @@ pub fn title(ui: &mut Ui, icon: Icon, name: &str, about: &str) {
         icon.draw(ui.painter(), place, ui.visuals().selection.bg_fill);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(RichText::new(name).size(22.0).strong());
+            ui.label(style::thick(name).size(22.0));
             ui.label(RichText::new(about).weak());
         });
     });
@@ -91,7 +92,7 @@ pub fn list_item(ui: &mut Ui, icon: Icon, name: &str, chosen: bool) -> Response 
     let middle = pos2(place.left() + 21.0, place.center().y);
     let square = Rect::from_center_size(middle, Vec2::splat(18.0));
     icon.draw(painter, square, icon_color);
-    let font = TextStyle::Body.resolve(ui.style());
+    let font = style::thick_font(14.0);
     let left = pos2(place.left() + 42.0, place.center().y);
     painter.text(left, Align2::LEFT_CENTER, name, font, text);
     item
@@ -100,7 +101,7 @@ pub fn list_item(ui: &mut Ui, icon: Icon, name: &str, chosen: bool) -> Response 
 /// The name of a card, above it.
 pub fn header(ui: &mut Ui, name: &str) {
     ui.add_space(12.0);
-    ui.label(RichText::new(name).size(16.0).strong());
+    ui.label(style::thick(name).size(16.0));
     ui.add_space(4.0);
 }
 
@@ -298,7 +299,7 @@ fn below<R>(ui: &mut Ui, name: &str, about: &str, control: impl FnOnce(&mut Ui) 
 /// screen reader can say it.
 fn describe(ui: &mut Ui, name: &str, about: &str) -> Id {
     ui.spacing_mut().item_spacing.y = 2.0;
-    let name = ui.label(RichText::new(name).strong()).id;
+    let name = ui.label(style::thick(name)).id;
     if !about.is_empty() {
         ui.label(RichText::new(about).small().weak());
     }
