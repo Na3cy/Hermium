@@ -14,6 +14,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   The game and your music stay. It works for the Discord app on Windows 11, not for Discord in a browser.
 - A clip that is small enough for Discord has **Copy for Discord** in **My clips...**. Click it, and paste the clip in
   a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
+- Copy your last clip for Discord with a hotkey, the new `copy_hotkey` setting. If the clip is too big, Hermium
+  shrinks it first. Then press Ctrl+V in a chat.
 
 ### Changed
 
@@ -23,6 +25,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   take, also as a bar if you have a storage limit, and there is a button for the folder.
 - The settings window has a page for each kind of setting, with a list of them on the left. You choose a look from
   small pictures of its colors, **Undo changes** goes back to what you saved last, and the Tab key scrolls along.
+- The settings window is calmer: there are no lines around and inside the boxes anymore. Only what you can type in has
+  a border, and the choice you made.
 - Every setting is in the settings window now, also the names of your clips, recording your screen without a game, a
   length and quality of its own for a game, and the hotkeys for pausing, bookmarks and long recordings. The new
   **Hotkeys** page tells you if two hotkeys are the same, and a button turns a hotkey off.
