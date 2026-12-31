@@ -10,6 +10,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Leave your friends in Discord out of your clips: choose **Everything except Discord** in the settings, under Sound.
+- Record only the game's sound, without your music and voice chat: choose **Only the game** in the settings, under Sound.
   The game and your music stay. It works for the Discord app on Windows 11, not for Discord in a browser.
 - A clip that is small enough for Discord has **Copy for Discord** in **My clips...**. Click it, and paste the clip in
   a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
