@@ -22,6 +22,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   picture to play a clip. **Rename** and **Delete** are behind the three dots.
 - A clip in **My clips...** shows on its own card how far shrinking is. At the bottom, you see how much room your clips
   take, also as a bar if you have a storage limit, and there is a button for the folder.
+- New clips from an NVIDIA card need less memory to play, most of all in 4K.
 - The settings window has a page for each kind of setting, with a list of them on the left. You choose a look from
   small pictures of its colors, **Undo changes** goes back to what you saved last, and the Tab key scrolls along.
 - The settings window is calmer: there are no lines around and inside the boxes anymore. Only what you can type in has

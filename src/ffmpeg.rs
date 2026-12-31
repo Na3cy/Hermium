@@ -2,7 +2,8 @@
 //!
 //! FFmpeg is made for the terminal, so Windows gives it a black window of its own when the
 //! program that starts it has none. Every part of Hermium starts FFmpeg through `command`,
-//! which turns that window off.
+//! which hides that window. Starting it without any terminal would save 1 MB, but the FFmpeg from
+//! Scoop or Chocolatey is a small starter for the real one, which then gets a window that you see.
 
 use crate::log;
 use std::os::windows::process::CommandExt;
