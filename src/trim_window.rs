@@ -47,8 +47,7 @@ pub fn run() -> Result<(), String> {
         style::apply(ui, settings.look);
         drawn.borrow_mut().show(ui);
     })?;
-    window.borrow_mut().player = None; // so it stops before the window is gone
-    window.borrow().finish_saving();
+    window.borrow_mut().finish();
     Ok(())
 }
 
@@ -140,8 +139,9 @@ impl TrimWindow {
         self.saving.is_some()
     }
 
-    /// Waits until the new clip is done. Otherwise it would never get its real name.
-    pub fn finish_saving(&self) {
+    /// Stops playing, and waits until the new clip is done. Otherwise it would never get its real name.
+    pub fn finish(&mut self) {
+        self.player = None;
         if let Some(saving) = &self.saving {
             saving.wait();
         }
