@@ -16,6 +16,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
 - Copy your last clip for Discord with a hotkey, the new `copy_hotkey` setting. If the clip is too big, Hermium
   shrinks it first. Then press Ctrl+V in a chat.
+- Turn your microphone off and on with a hotkey, the new `microphone_hotkey` setting. While it is off, Hermium closes
+  the microphone and your clips have no voice. In Discord and in the game, your friends still hear you.
 - Hermium can tell you when there is a new version: once with a popup, and with a line in the tray menu that opens the
   download page. Turn on **Tell me about new versions** in the settings, under App. It then looks on GitHub once a day.
 

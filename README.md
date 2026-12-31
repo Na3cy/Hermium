@@ -32,7 +32,7 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Choose clip length, hotkey, fps, quality and monitor
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
 - [x] Sound: clips have the sound of your PC (the game and everything else you hear)
-- [x] Microphone on its own track (off until you choose one)
+- [x] Microphone on its own track (off until you choose one), and a hotkey to turn it off and on
 - [x] Clip list: see all your clips with a picture, and play, trim, shrink, rename or delete them
 - [x] Clips in your screen's shape (no black bars on ultrawide), or a shape you choose (16:9 or 4:3)
 - [x] Choose the screen to record by its name and size in the settings window
@@ -174,6 +174,7 @@ can't be saved. Changing only the microphone volume doesn't do that.
 | `bookmark_hotkey` | `""`             | Shortcut that marks a moment while a long recording runs. In the video, every bookmark is a chapter, so players that show chapters, like VLC, can jump to it. `""` turns it off |
 | `pause_hotkey`  | `""`               | Shortcut that pauses the recording, and goes on with it when you press it again. What was recorded before can still be saved. A long recording ends when you pause. After Hermium starts again, it always records. `""` turns it off |
 | `copy_hotkey`   | `""`               | Shortcut that copies the last clip, so you can paste it in Discord with Ctrl+V. If it is bigger than `upload_limit_mb`, Hermium shrinks it first, which takes a few seconds. `""` turns it off |
+| `microphone_hotkey` | `""`            | Shortcut that turns the microphone off, and on again when you press it again. While it is off, Hermium closes it, so your clips are silent there. It only changes your clips: in Discord and in the game, your friends still hear you. After Hermium starts again, the microphone is on. It needs a `microphone`. `""` turns it off |
 | `extra_hotkeys` | `[]`               | More clip hotkeys, each with its own length, for example `[{ "hotkey": "Alt+F6", "seconds": 15 }]`. Hermium keeps enough recording for the longest one. That takes disk space, not RAM: an hour (`3600`) at Standard quality is about 6 GB, or 7 GB with a microphone. Avoid keys other apps already use, like Alt+F9 and Alt+F10 (NVIDIA's overlay). Also in the settings window |
 | `game_detection` | `true`            | Record only while a listed game is running; `false` records all the time. If two of them are open, Hermium switches to the one that has been in front for 20 seconds |
 | `desktop_mode`  | `false`            | `true` records your screen while no listed game is running, and the game once one starts. The recording starts again at every change, so save a clip of a game before you close it |
