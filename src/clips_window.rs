@@ -51,12 +51,12 @@ pub fn run() -> Result<(), String> {
         drawn.borrow_mut().show(ui);
     })?;
     // Closed while shrinking or trimming? Finish that first, or half a video would stay behind.
-    let clips = clips.borrow();
+    let mut clips = clips.borrow_mut();
+    if let Some(trimming) = &mut clips.trimming {
+        trimming.finish(); // first, because it also stops the sound
+    }
     if let Some(shrinking) = &clips.shrinking {
         shrinking.work.wait();
-    }
-    if let Some(trimming) = &clips.trimming {
-        trimming.finish_saving();
     }
     Ok(())
 }
