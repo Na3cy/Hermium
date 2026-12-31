@@ -554,14 +554,16 @@ impl App {
         let on = sound::is_microphone_off(); // so now it goes on
         sound::turn_microphone(on);
         let _ = self.updates.send(self.settings.clone()); // so the tray icon says it right away
-        let text = if on {
-            "Microphone on\nYour voice is in your clips again".to_string()
+        let (icon, text) = if on {
+            let text = "Microphone on\nYour voice is in your clips again".to_string();
+            (Icon::Microphone, text)
         } else {
             let key = &self.settings.microphone_hotkey;
-            format!("Microphone off\nPress {key} to turn it on")
+            let text = format!("Microphone off\nPress {key} to turn it on");
+            (Icon::MicrophoneOff, text)
         };
         log::say(&text.replace('\n', ". "));
-        popup(&self.settings, &text, Ding::Never);
+        popup(&self.settings, icon, &text, Ding::Never);
     }
 
     /// The hotkey for bookmarks.

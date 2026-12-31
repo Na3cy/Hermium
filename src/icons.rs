@@ -32,6 +32,8 @@ pub enum Icon {
     Bookmark,
     LongRecording,
     Pause,
+    Microphone,
+    MicrophoneOff,
     Shrink,
     /// Something is ready to share.
     Share,
@@ -201,6 +203,16 @@ impl Icon {
             Icon::Pause => {
                 pen.rounded((4.5, 4.0), (3.5, 12.0));
                 pen.rounded((12.0, 4.0), (3.5, 12.0));
+            }
+            Icon::Microphone | Icon::MicrophoneOff => {
+                let top = arc((7.2, 6.0), (12.8, 6.0), 2.8);
+                let bottom = arc((12.8, 9.5), (7.2, 9.5), 2.8);
+                pen.closed(&[top, bottom].concat());
+                pen.line(&arc((15.5, 9.5), (4.5, 9.5), 5.5));
+                pen.line(&[(10.0, 15.0), (10.0, 17.5)]);
+                if self == Icon::MicrophoneOff {
+                    pen.line(&[(3.5, 3.0), (16.5, 17.0)]);
+                }
             }
             Icon::Shrink => {
                 // Two arrows that point at each other.
