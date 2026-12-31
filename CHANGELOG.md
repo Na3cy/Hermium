@@ -11,6 +11,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - A clip that is small enough for Discord has **Copy for Discord** in **My clips...**. Click it, and paste the clip in
   a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
+- Copy your last clip for Discord with a hotkey, the new `copy_hotkey` setting. If the clip is too big, Hermium
+  shrinks it first. Then press Ctrl+V in a chat.
 
 ### Changed
 

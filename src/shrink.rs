@@ -120,6 +120,16 @@ pub fn newest_clip(folder: &Path, limit_mb: u32) -> Result<Shrunk, ShrinkError> 
     shrink(&clip, limit_mb, &Progress::default())
 }
 
+/// The same for the newest clip, but if it has a small version that fits, that one is good enough.
+pub fn newest_to_share(folder: &Path, limit_mb: u32) -> Result<Shrunk, ShrinkError> {
+    let clip = clips::newest(folder).ok_or(ShrinkError::NoClip)?;
+    let small = small_name(&clip);
+    if !fits(size(&clip)?, limit_mb) && size(&small).is_ok_and(|size| fits(size, limit_mb)) {
+        return Ok(Shrunk::AlreadyFits(small));
+    }
+    shrink(&clip, limit_mb, &Progress::default())
+}
+
 /// Whether a clip of this many bytes can be shared without shrinking it.
 pub fn fits(size: u64, limit_mb: u32) -> bool {
     size <= u64::from(limit_mb) * 1_000_000
@@ -475,6 +485,32 @@ mod tests {
         assert_eq!(parse_length(text), Some(Duration::from_millis(3_723_500)));
         assert_eq!(parse_length("Duration: N/A, start: 0"), None);
         assert_eq!(parse_length("nothing"), None);
+    }
+
+    #[test]
+    fn a_clip_is_not_shrunk_twice_to_share_it() {
+        let folder = std::env::temp_dir().join(format!("hermium-share-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let clip = folder.join("VALORANT 2026-12-22 14-20-55.mp4");
+        let small = small_name(&clip);
+        let share = |clip_size: usize, small_size: usize| {
+            std::fs::write(&clip, vec![0; clip_size]).unwrap();
+            std::fs::write(&small, vec![0; small_size]).unwrap();
+            newest_to_share(&folder, 1)
+        };
+        let shared = |result| match result {
+            Ok(Shrunk::AlreadyFits(file)) => file,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(shared(share(2_000_000, 900_000)), small);
+        assert_eq!(shared(share(800_000, 900_000)), clip); // the clip itself looks better
+        // Made for a higher limit. It has to be shrunk again, but this isn't a real video.
+        assert!(share(2_000_000, 1_500_000).is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(matches!(
+            newest_to_share(&folder, 1),
+            Err(ShrinkError::NoClip)
+        ));
     }
 
     #[test]
