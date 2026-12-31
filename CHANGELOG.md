@@ -11,7 +11,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - A clip that is small enough for Discord has **Copy for Discord** in **My clips...**. Click it, and paste the clip in
   a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
-- Buttons of an Xbox, PS5 or PS4 controller can be hotkeys, one or more together, like `PadView+PadRB`.
+- Buttons of an Xbox, PS5 or PS4 controller can be hotkeys, one or more together, like `PadView+PadRB`. Nobody has
+  tested this with a real Xbox or PS4 controller yet. If you have one, please tell us whether it works.
 
 ### Changed
 
