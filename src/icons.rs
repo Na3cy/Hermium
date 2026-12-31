@@ -22,10 +22,15 @@ pub enum Icon {
     ZoomIn,
     ZoomOut,
     Camera,
+    Scissors,
+    Bin,
+    /// Puts something back that was taken out.
+    PutBack,
 }
 
 impl Icon {
     /// Draws the icon in the square `place`.
+    #[expect(clippy::too_many_lines, reason = "it is only one icon after the other")]
     pub fn draw(self, painter: &Painter, place: Rect, color: Color32) {
         let pen = Pen {
             painter,
@@ -108,6 +113,22 @@ impl Icon {
                 ];
                 pen.closed(&camera.concat());
                 pen.circle((10.0, 11.0), 2.7);
+            }
+            Icon::Scissors => {
+                pen.circle((5.3, 5.6), 2.3);
+                pen.circle((5.3, 14.4), 2.3);
+                pen.line(&[(7.2, 7.0), (17.0, 14.6)]);
+                pen.line(&[(7.2, 13.0), (17.0, 5.4)]);
+            }
+            Icon::Bin => {
+                pen.line(&[(3.5, 5.5), (16.5, 5.5)]);
+                pen.line(&[(8.0, 5.5), (8.0, 3.5), (12.0, 3.5), (12.0, 5.5)]);
+                pen.line(&[(5.2, 5.5), (6.0, 16.5), (14.0, 16.5), (14.8, 5.5)]);
+            }
+            Icon::PutBack => {
+                pen.rounded((3.5, 3.5), (13.0, 13.0));
+                pen.line(&[(10.0, 7.0), (10.0, 13.0)]);
+                pen.line(&[(7.0, 10.0), (13.0, 10.0)]);
             }
             Icon::ZoomIn | Icon::ZoomOut => {
                 pen.circle((9.0, 9.0), 5.8);

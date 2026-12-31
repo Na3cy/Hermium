@@ -25,7 +25,7 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Tray icon with a menu: save a clip, open the last clip, your clips, trim or shrink the last clip, open the clips folder or the settings, quit
 - [x] Point at the tray icon to see what is recorded and how many seconds are ready to save
 - [x] Settings window, opened from the tray icon
-- [x] Trim the start and end off the last clip, without losing quality
+- [x] Trim the start and end off the last clip, or take out parts of its middle, without losing quality
 - [x] Shrink the last clip to fit Discord's free limit of 20 MB, with one click in the tray menu
 - [x] Low memory: about 55 MB in total while recording at 1080p, 70 MB at 1440p and 110 MB in 4K. See [the table](#how-much-memory-it-uses)
 - [x] Choose clip length, hotkey, fps, quality and monitor
