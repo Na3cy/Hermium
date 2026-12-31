@@ -3,7 +3,7 @@
 use crate::icons::Icon;
 use crate::parts;
 use crate::settings::{GameSettings, QualityPreset};
-use eframe::egui::{ComboBox, Ui};
+use eframe::egui::{ComboBox, Response, Role, Ui, WidgetInfo};
 
 /// The lengths to choose from, in seconds.
 const LENGTHS: [(u32, &str); 5] = [
@@ -103,7 +103,7 @@ fn length(ui: &mut Ui, game: &str, seconds: &mut Option<u32>) {
             )
         }
     };
-    ComboBox::from_id_salt((game, "length"))
+    let list = ComboBox::from_id_salt((game, "length"))
         .width(LIST)
         .selected_text(name(*seconds))
         .show_ui(ui, |ui| {
@@ -113,12 +113,13 @@ fn length(ui: &mut Ui, game: &str, seconds: &mut Option<u32>) {
                 ui.selectable_value(seconds, option, name(option));
             }
         });
+    describe(&list.response, &format!("Clip length for {game}"));
 }
 
 /// The list for the quality of a game.
 fn quality(ui: &mut Ui, game: &str, quality: &mut Option<QualityPreset>) {
     let now = QUALITIES.iter().find(|(option, _)| option == quality);
-    ComboBox::from_id_salt((game, "quality"))
+    let list = ComboBox::from_id_salt((game, "quality"))
         .width(LIST)
         .selected_text(now.map_or("", |(_, name)| name))
         .show_ui(ui, |ui| {
@@ -126,4 +127,33 @@ fn quality(ui: &mut Ui, game: &str, quality: &mut Option<QualityPreset>) {
                 ui.selectable_value(quality, option, name);
             }
         });
+    describe(&list.response, &format!("Quality for {game}"));
+}
+
+/// Tells a screen reader what a list is for.
+fn describe(list: &Response, name: &str) {
+    list.widget_info(|| WidgetInfo::labeled(Role::ComboBox, list.enabled(), name));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_screen_reader_can_tell_the_lists_apart() {
+        let window = eframe::egui::Context::default();
+        window.enable_accesskit();
+        let mut output = window.run_ui(eframe::egui::RawInput::default(), |ui| {
+            length(ui, "Aimlabs", &mut Some(60));
+            quality(ui, "Aimlabs", &mut None);
+        });
+        output.textures_delta.clear();
+        let nodes = output.platform_output.accesskit_update.unwrap().nodes;
+        let named = |name| {
+            let node = nodes.iter().find(|(_, node)| node.label() == Some(name));
+            node.and_then(|(_, node)| node.value()).unwrap()
+        };
+        assert_eq!(named("Clip length for Aimlabs"), "1 minute");
+        assert_eq!(named("Quality for Aimlabs"), QUALITIES[0].1);
+    }
 }
