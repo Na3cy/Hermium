@@ -17,6 +17,7 @@ const NO_GAMES: &str = "Turn on \"Record only while a game is open\" to use this
 
 const SAVE: &str = "Save a clip";
 const ANOTHER: &str = "Save another length";
+const COPY: &str = "Copy the last clip for Discord";
 const SCREENSHOT: &str = "Take a screenshot";
 const SWITCH: &str = "Record the game in front";
 const PAUSE: &str = "Pause Hermium";
@@ -53,6 +54,8 @@ pub fn show(ui: &mut Ui, settings: &mut Settings) {
         if let Some(at) = remove {
             settings.extra_hotkeys.remove(at);
         }
+        let text = "Shrinks it first if it is too big. Then press Ctrl+V in a chat.";
+        KeyRow::optional(COPY, about(extras + 1, text)).show(ui, &mut settings.copy_hotkey);
         let text = "NVIDIA's overlay uses Alt+F9 and Alt+F10.";
         if parts::button_row(ui, "More clip hotkeys", text, 150.0, "Add a clip hotkey") {
             settings.extra_hotkeys.push(ExtraHotkey {
@@ -65,25 +68,25 @@ pub fn show(ui: &mut Ui, settings: &mut Settings) {
     parts::header(ui, "While you play");
     parts::card(ui, |ui| {
         let text = "Saves a picture next to your clips.";
-        KeyRow::optional(SCREENSHOT, about(extras + 1, text))
+        KeyRow::optional(SCREENSHOT, about(extras + 2, text))
             .show(ui, &mut settings.screenshot_hotkey);
         let text = "For when two games are open. Without it, Hermium waits until a game is in \
                     front for 20 seconds.";
         KeyRow {
             off_because: (!settings.game_detection).then_some(NO_GAMES),
-            ..KeyRow::optional(SWITCH, about(extras + 2, text))
+            ..KeyRow::optional(SWITCH, about(extras + 3, text))
         }
         .show(ui, &mut settings.switch_hotkey);
         let text = "Press it again to go on. A long recording ends when you pause.";
-        KeyRow::optional(PAUSE, about(extras + 3, text)).show(ui, &mut settings.pause_hotkey);
+        KeyRow::optional(PAUSE, about(extras + 4, text)).show(ui, &mut settings.pause_hotkey);
     });
 
     parts::header(ui, "Long recordings");
     parts::card(ui, |ui| {
         let text = "For a whole match. You can still save clips in between.";
-        KeyRow::optional(LONG, about(extras + 4, text)).show(ui, &mut settings.record_hotkey);
+        KeyRow::optional(LONG, about(extras + 5, text)).show(ui, &mut settings.record_hotkey);
         let text = "Marks a moment in a long recording, so you can jump to it later.";
-        KeyRow::optional(BOOKMARK, about(extras + 5, text)).show(ui, &mut settings.bookmark_hotkey);
+        KeyRow::optional(BOOKMARK, about(extras + 6, text)).show(ui, &mut settings.bookmark_hotkey);
     });
 }
 
@@ -117,6 +120,7 @@ fn keys(settings: &Settings) -> Vec<Key> {
     let mut keys = vec![needed(SAVE, &settings.hotkey)];
     keys.extend(extras.map(|extra| needed(ANOTHER, &extra.hotkey)));
     keys.extend([
+        optional(COPY, &settings.copy_hotkey),
         optional(SCREENSHOT, &settings.screenshot_hotkey),
         optional(SWITCH, &settings.switch_hotkey),
         optional(PAUSE, &settings.pause_hotkey),
@@ -222,7 +226,8 @@ impl<'a> KeyRow<'a> {
                 let hint = if self.optional { "Off" } else { "" };
                 let field = parts::field(keys, FIELD).hint_text(hint);
                 let field = ui.add_enabled(enabled, field);
-                let can_turn_off = self.optional && enabled && !keys.is_empty();
+                // Also while the row is gray, or no other hotkey could have this key.
+                let can_turn_off = self.optional && !keys.is_empty();
                 let turn_off = can_turn_off.then_some("Turn off this hotkey");
                 if let Some(name) = self.remove.or(turn_off) {
                     if parts::icon_button(ui, Icon::Cross, name).clicked() {
