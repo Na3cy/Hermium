@@ -21,6 +21,10 @@ pub enum Icon {
     App,
     /// Removes something, or turns it off.
     Cross,
+    Undo,
+    Redo,
+    ZoomIn,
+    ZoomOut,
     Star,
     /// The same, but filled: this is a favorite.
     FullStar,
@@ -144,6 +148,24 @@ impl Icon {
             Icon::Cross => {
                 pen.line(&[(5.5, 5.5), (14.5, 14.5)]);
                 pen.line(&[(14.5, 5.5), (5.5, 14.5)]);
+            }
+            Icon::Undo => {
+                pen.line(&[(7.0, 4.0), (3.5, 7.5), (7.0, 11.0)]);
+                let back = arc((12.0, 7.5), (12.0, 16.0), 4.25);
+                pen.line(&[vec![(3.5, 7.5)], back, vec![(8.5, 16.0)]].concat());
+            }
+            Icon::Redo => {
+                pen.line(&[(13.0, 4.0), (16.5, 7.5), (13.0, 11.0)]);
+                let back = arc((8.0, 16.0), (8.0, 7.5), 4.25);
+                pen.line(&[vec![(11.5, 16.0)], back, vec![(16.5, 7.5)]].concat());
+            }
+            Icon::ZoomIn | Icon::ZoomOut => {
+                pen.circle((9.0, 9.0), 5.8);
+                pen.line(&[(13.3, 13.3), (17.0, 17.0)]);
+                pen.line(&[(6.5, 9.0), (11.5, 9.0)]);
+                if self == Icon::ZoomIn {
+                    pen.line(&[(9.0, 6.5), (9.0, 11.5)]);
+                }
             }
             Icon::Star => pen.closed(&star()),
             Icon::FullStar => {

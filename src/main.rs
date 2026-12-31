@@ -53,6 +53,7 @@ mod timeline; // the code in timeline.rs
 mod tray; // the code in tray.rs
 mod trim; // the code in trim.rs
 mod trim_window; // the code in trim_window.rs
+mod undo; // the code in undo.rs
 mod wave; // the code in wave.rs
 mod window; // the code in window.rs
 

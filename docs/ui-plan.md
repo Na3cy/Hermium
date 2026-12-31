@@ -135,12 +135,13 @@ section of its own, between Clips and Video: **Hotkeys**.
 - **Save as a new clip** as the main button. The original always stays.
 - **Start here** and **End here** cut at the picture you see now. You can also type the times.
 
-More tools come later, in one row between the player and the timeline:
+The tools are in one row between the player and the timeline. Undo, redo and zoom are built, the
+others come later:
 
 | Tool | What it does |
 | --- | --- |
 | Undo and redo | Take back a change to the cut or the sounds, or make it again. Also Ctrl+Z and Ctrl+Y |
-| Zoom in, zoom out, whole clip | Stretch the timeline, so a short moment is easy to hit |
+| Zoom in, zoom out, whole clip | Stretch the timeline, so a short moment is easy to hit. Also **+**, **-** and **0** |
 | Save picture | Saves the picture you see now next to the clip |
 | Split | Cuts the clip in two at the white line |
 | Remove part | Takes out the part with the white line in it, for example a boring middle. It can be put back until you save |
