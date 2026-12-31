@@ -11,6 +11,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - Leave your friends in Discord out of your clips: choose **Everything except Discord** in the settings, under Sound.
   The game and your music stay. It works for the Discord app on Windows 11, not for Discord in a browser.
+- Discord on its own track: turn it on in the settings, under Sound. Then you can mute your friends later in **Trim**, and
+  choose how loud they are in new clips. It needs Windows 11, and doesn't work for Discord in a browser.
 - Record only the game's sound, without your music and voice chat: choose **Only the game** in the settings, under Sound.
 - A clip that is small enough for Discord has **Copy for Discord** in **My clips...**. Click it, and paste the clip in
   a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
@@ -38,6 +40,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Every quality in the settings says how much space a 30-second clip and an hour take.
 - New clips from an NVIDIA card need less memory to play, most of all in 4K.
 - Saving a clip needs less memory. In 4K, Hermium went up to 185 MB for a moment, and now it stays under 120 MB.
+
+### Fixed
+
+- If you mute one of three sounds in **Trim**, the new clip still has a first track with the others together. Most players
+  only play the first track.
 
 ## [0.1.0-beta.6] - 2026-12-31
 

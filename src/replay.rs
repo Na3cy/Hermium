@@ -17,7 +17,7 @@ use crate::memory;
 use crate::picture::{Limits, Picture, picture};
 use crate::settings::{Codec, FrameRateMode, Settings};
 use crate::shrink;
-use crate::sound::{self, Moment, Sound};
+use crate::sound::{self, Moment, Sound, Volumes};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Stdio};
@@ -442,7 +442,7 @@ pub fn game_args(game: &str) -> Vec<String> {
 }
 
 /// Glues the newest pieces into the new `clip`, with the `sounds` that belong to them if there are any.
-/// `settings` are what they were recorded with. `microphone_volume` is in percent.
+/// `settings` are what they were recorded with, and `volumes` how loud the sounds get.
 /// `start` is when the first picture was recorded. Takes about a second.
 ///
 /// Until the clip is done, the file has another name. So if Hermium or the PC stops while saving,
@@ -452,7 +452,7 @@ pub fn save_clip(
     settings: &Settings,
     clip: NewClip,
     sounds: &[Sound],
-    microphone_volume: u32,
+    volumes: Volumes,
     start: &StartTime,
 ) -> Result<(), ReplayError> {
     let io_error = |source| ReplayError::Io {
@@ -512,14 +512,7 @@ pub fn save_clip(
         }
         let tracks: Vec<(&str, u32)> = sounds
             .iter()
-            .map(|sound| {
-                let volume = if sound.is_microphone() {
-                    microphone_volume
-                } else {
-                    100
-                };
-                (sound.track_name(), volume)
-            })
+            .map(|sound| (sound.track_name(), sound.volume(volumes)))
             .collect();
         save.args(sound_args(&tracks))
             // The video goes on while we save. Stop both at the moment the key was pressed.
@@ -570,7 +563,7 @@ pub fn give_name(unfinished: &Path, output: &Path) -> std::io::Result<()> {
 pub const ALL_SOUNDS: &str = "Everything";
 
 /// Keeps sound that became too loud from crackling. It does nothing to the rest.
-const LIMITER: &str = "alimiter=level=0:latency=1";
+pub const LIMITER: &str = "alimiter=level=0:latency=1";
 
 /// The instructions for FFmpeg that put every sound on its own track. `sounds` has the name and
 /// the volume in percent of every sound, in the order of the inputs after the video.

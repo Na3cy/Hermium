@@ -440,8 +440,8 @@ impl App {
         let output = replay::unique_path(&folder, &name, "mp4");
         let sounds = &recording.sounds;
         // Use the settings the buffer was recorded with. The current ones may be newer. Only the
-        // volume can still be changed afterwards.
-        let volume = self.settings.microphone_volume;
+        // volumes can still be changed afterwards.
+        let volumes = self.settings.volumes();
         let settings = self.settings.for_game(&recording.game_folder);
         let seconds = clip_length(seconds, &settings, &recording.settings);
         replay::save_clip(
@@ -453,7 +453,7 @@ impl App {
                 output: &output,
             },
             sounds,
-            volume,
+            volumes,
             &recording.start,
         )
         .map_err(|error| not_saved(&error))?;
@@ -1834,11 +1834,16 @@ fn game_list(settings: &Settings) -> Result<Option<Vec<Game>>, String> {
 fn sources(settings: &Settings, game: Option<&Game>) -> Vec<Source> {
     let mut sources = Vec::new();
     if settings.game_sound {
+        let apart = settings.has_discord_track();
         sources.push(Source::Pc(match (settings.pc_sound, game) {
-            (PcSound::NoDiscord, _) => Heard::NoDiscord,
             (PcSound::OnlyGame, Some(game)) => Heard::Only(game.programs.clone()),
-            (PcSound::Everything | PcSound::OnlyGame, _) => Heard::Everything,
+            (PcSound::NoDiscord, _) => Heard::NoDiscord,
+            _ if apart => Heard::NoDiscord, // or your friends would be in there twice
+            _ => Heard::Everything,
         }));
+        if apart {
+            sources.push(Source::Pc(Heard::Discord));
+        }
     }
     if !settings.microphone.is_empty() {
         sources.push(Source::Microphone(settings.microphone.clone()));
@@ -1963,6 +1968,43 @@ mod tests {
         let all = Source::Pc(Heard::Everything);
         assert_eq!(heard(PcSound::OnlyGame, None), std::slice::from_ref(&all));
         assert_eq!(heard(PcSound::Everything, Some(&game)), [all]);
+    }
+
+    #[test]
+    fn discord_can_have_its_own_track() {
+        let game = Game {
+            name: "Counter-Strike 2".to_string(),
+            programs: vec!["cs2.exe".to_string()],
+            needs_window: false,
+        };
+        let heard = |pc_sound, game_sound| {
+            let settings = Settings {
+                pc_sound,
+                game_sound,
+                discord_track: true,
+                ..Settings::default()
+            };
+            sources(&settings, Some(&game))
+        };
+        let discord = Source::Pc(Heard::Discord);
+        let rest = Source::Pc(Heard::NoDiscord);
+        let only = Source::Pc(Heard::Only(game.programs.clone()));
+        let everything = heard(PcSound::Everything, true);
+        assert_eq!(everything, [rest.clone(), discord.clone()]);
+        assert_eq!(heard(PcSound::OnlyGame, true), [only, discord]);
+        assert_eq!(heard(PcSound::NoDiscord, true), [rest]); // you left it out
+        assert_eq!(heard(PcSound::Everything, false), []);
+        let usual = Settings::default();
+        let apart = Settings {
+            discord_track: true,
+            ..Settings::default()
+        };
+        assert!(recorded_differently(&usual, &apart));
+        let louder = Settings {
+            discord_volume: 150,
+            ..apart.clone()
+        };
+        assert!(!recorded_differently(&apart, &louder)); // that is for saving a clip
     }
 
     #[test]

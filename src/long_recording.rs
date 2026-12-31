@@ -247,11 +247,7 @@ impl Collector {
         let tracks = source.sounds.iter().map(|sound| Track {
             file: sound.clip_file_name(),
             name: sound.track_name().to_string(),
-            volume: if sound.is_microphone() {
-                settings.microphone_volume
-            } else {
-                100
-            },
+            volume: sound.volume(settings.volumes()),
         });
         let about = About {
             game_folder: source.game_folder.to_string(),

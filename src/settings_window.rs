@@ -8,8 +8,8 @@ use crate::clip_name::ClipName;
 use crate::folder_picker::{self, Choice};
 use crate::icons::Icon;
 use crate::settings::{
-    AspectRatio, Codec, FrameRateMode, Look, MAX_VOLUME, PcSound, QualityPreset, Resolution,
-    Settings,
+    AspectRatio, Codec, FrameRateMode, Look, MAX_DISCORD_VOLUME, MAX_VOLUME, PcSound,
+    QualityPreset, Resolution, Settings,
 };
 use crate::{games, hotkey_page, log, parts, per_game_card, screens, shell, sound, style, window};
 use eframe::egui::{
@@ -582,6 +582,32 @@ impl SettingsWindow {
                     (PcSound::OnlyGame, "Only the game"),
                 ],
             );
+            let off = if !settings.game_sound {
+                Some("Turn on your PC's sound first")
+            } else if settings.pc_sound == PcSound::NoDiscord {
+                Some("You left Discord out under \"Which sound\"")
+            } else {
+                None
+            };
+            parts::switch_row(
+                ui,
+                "Discord on its own track",
+                "So you can mute your friends later, in Trim. Not for Discord in a browser.",
+                &mut settings.discord_track,
+                off,
+            );
+            if settings.has_discord_track() {
+                let about = "How loud your friends are. The next clip after Save uses it.";
+                let volume = &mut settings.discord_volume;
+                volume_row(
+                    ui,
+                    "Discord volume",
+                    about,
+                    true,
+                    volume,
+                    MAX_DISCORD_VOLUME,
+                );
+            }
         });
 
         parts::header(ui, "Your voice");
@@ -594,15 +620,8 @@ impl SettingsWindow {
             } else {
                 "Choose a microphone first."
             };
-            parts::row(ui, "Microphone volume", about, CHOICE, |ui| {
-                // The slider, and the number to the right of it. Together they are `CHOICE` wide.
-                parts::left_to_right(ui, |ui| {
-                    ui.spacing_mut().slider_width = 160.0;
-                    ui.spacing_mut().interact_size.x = 62.0;
-                    let volume = &mut settings.microphone_volume;
-                    ui.add_enabled(on, Slider::new(volume, 0..=MAX_VOLUME).suffix("%"))
-                })
-            });
+            let volume = &mut settings.microphone_volume;
+            volume_row(ui, "Microphone volume", about, on, volume, MAX_VOLUME);
         });
     }
 
@@ -966,6 +985,18 @@ fn choice_if<T: Copy + PartialEq>(
     });
 }
 
+/// A row for how loud something is, in percent. It is gray if it isn't `on`.
+fn volume_row(ui: &mut Ui, name: &str, about: &str, on: bool, volume: &mut u32, max: u32) {
+    parts::row(ui, name, about, CHOICE, |ui| {
+        // The slider, and the number to the right of it. Together they are `CHOICE` wide.
+        parts::left_to_right(ui, |ui| {
+            ui.spacing_mut().slider_width = 160.0;
+            ui.spacing_mut().interact_size.x = 62.0;
+            ui.add_enabled(on, Slider::new(volume, 0..=max).suffix("%"))
+        })
+    });
+}
+
 /// The row for the screen that Hermium records.
 fn screen(ui: &mut Ui, screens: &[String], monitor: &mut u32) {
     let chosen = usize::try_from(*monitor).ok();
@@ -1266,6 +1297,7 @@ mod tests {
                 ],
                 microphone: "Not connected".to_string(),
                 microphone_volume: 123,
+                discord_track: true,
                 ..Settings::default()
             };
             let mut window = SettingsWindow::new(settings.clone(), String::new());

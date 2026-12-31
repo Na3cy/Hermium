@@ -5,7 +5,7 @@
 //! record one every 2 seconds). If you start in between, the new file also has the pictures
 //! from just before your start, with a note that tells players to skip them.
 
-use crate::replay::ALL_SOUNDS;
+use crate::replay::{ALL_SOUNDS, LIMITER};
 use crate::{clip_list, ffmpeg, shrink};
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions};
 use std::path::{Path, PathBuf};
@@ -190,33 +190,59 @@ fn cut_args(clip: &Path, start: f64, end: f64, sounds: &[Sound], output: &Path) 
     let length = format!("{:.3}", end - start);
     let (start, end) = (format!("{start:.3}"), format!("{end:.3}"));
     let (clip, output) = (clip.display().to_string(), output.display().to_string());
-    // -n: never overwrite a file. "-c copy": copy video and sound as they are.
+    // -n: never overwrite a file.
     let from = [
         "-nostdin", "-n", "-v", "fatal", "-ss", &start, "-to", &end, "-i",
     ];
-    let tracks = kept_tracks(sounds);
-    let tracks: Vec<&str> = tracks.iter().flat_map(|track| ["-map", track]).collect();
-    let copy = ["-c", "copy", "-movflags", "+faststart"];
+    let tracks = track_args(sounds);
+    let tracks: Vec<&str> = tracks.iter().map(String::as_str).collect();
+    let start_quickly = ["-movflags", "+faststart"];
     // The name of an unfinished file doesn't say what is in it, so -f does.
     let to = ["-t", &length, "-f", "mp4", &output];
-    [&from[..], &[&clip], &tracks, &copy, &to]
+    [&from[..], &[&clip], &tracks, &start_quickly, &to]
         .concat()
         .into_iter()
         .map(String::from)
         .collect()
 }
 
-/// The tracks for the new clip, the way FFmpeg calls them.
-fn kept_tracks(sounds: &[Sound]) -> Vec<String> {
-    if sounds.iter().all(|sound| sound.keep) {
+/// Which tracks the new clip gets, the way FFmpeg wants it. They are copied as they are.
+///
+/// The track with everything together has a muted sound in it too, so it can't stay then. If you keep
+/// more than one other sound, the new clip gets a new one, because Discord and most video players
+/// only play the first track.
+fn track_args(sounds: &[Sound]) -> Vec<String> {
+    let kept: Vec<usize> = sounds.iter().filter(|s| s.keep).map(|s| s.track).collect();
+    let kept_all = kept.len() == sounds.len();
+    let together = !kept_all && kept.len() > 1;
+    let mut tracks = vec!["0:v".to_string()];
+    let mut args = Vec::new();
+    if together {
+        let inputs: Vec<String> = kept.iter().map(|track| format!("[0:a:{track}]")).collect();
+        let (count, inputs) = (kept.len(), inputs.concat());
+        let mix = format!("{inputs}amix=inputs={count}:normalize=0,{LIMITER}[all]");
+        args.extend(["-filter_complex".to_string(), mix]);
+        tracks.push("[all]".to_string());
+    }
+    if kept_all {
         // The ? is for clips without sound. Bookmarks are in a track of their own, which FFmpeg makes
         // again. With just "0", the new clip would get it twice.
-        return ["0:v", "0:a?"].map(String::from).to_vec();
+        tracks.push("0:a?".to_string());
+    } else {
+        tracks.extend(kept.iter().map(|track| format!("0:a:{track}")));
     }
-    // The track with everything together has the muted sound in it too, so it can't stay.
-    let kept = sounds.iter().filter(|sound| sound.keep);
-    let kept = kept.map(|sound| format!("0:a:{}", sound.track));
-    std::iter::once("0:v".to_string()).chain(kept).collect()
+    args.extend(
+        tracks
+            .into_iter()
+            .flat_map(|track| ["-map".to_string(), track]),
+    );
+    args.extend(["-c", "copy"].map(String::from));
+    if together {
+        let name = format!("handler_name={ALL_SOUNDS}");
+        let new = ["-c:a:0", "aac", "-b:a:0", "192k", "-metadata:s:a:0", &name];
+        args.extend(new.map(String::from));
+    }
+    args
 }
 
 /// `VALORANT 2026-12-22 14-20-55-trimmed.mp4` for `VALORANT 2026-12-22 14-20-55.mp4`, or with a
@@ -294,16 +320,27 @@ At least one output file must be specified";
 
     #[test]
     fn a_muted_sound_is_in_no_track_of_the_new_clip() {
-        let tracks = |pc: bool, microphone: bool| {
-            let mut sounds = sounds(ABOUT);
-            (sounds[0].keep, sounds[1].keep) = (pc, microphone);
-            kept_tracks(&sounds)
+        let args = |keep: &[bool]| {
+            let sounds: Vec<Sound> = (1..)
+                .zip(keep)
+                .map(|(track, &keep)| Sound {
+                    track,
+                    name: "Sound".to_string(),
+                    keep,
+                })
+                .collect();
+            track_args(&sounds).join(" ")
         };
-        assert_eq!(tracks(true, true), ["0:v", "0:a?"]);
-        assert_eq!(tracks(true, false), ["0:v", "0:a:1"]);
-        assert_eq!(tracks(false, true), ["0:v", "0:a:2"]);
-        assert_eq!(tracks(false, false), ["0:v"]);
-        assert_eq!(kept_tracks(&[]), ["0:v", "0:a?"]); // a clip without sound
+        assert_eq!(args(&[true, true]), "-map 0:v -map 0:a? -c copy");
+        assert_eq!(args(&[true, false]), "-map 0:v -map 0:a:1 -c copy");
+        assert_eq!(args(&[false, true]), "-map 0:v -map 0:a:2 -c copy");
+        assert_eq!(args(&[false, false]), "-map 0:v -c copy");
+        assert_eq!(args(&[]), "-map 0:v -map 0:a? -c copy"); // a clip without sound
+        // The other two together come first, or most players would only play one of them.
+        let two = args(&[true, false, true]);
+        assert!(two.contains("[0:a:1][0:a:3]amix=inputs=2:normalize=0"));
+        assert!(two.contains("-map 0:v -map [all] -map 0:a:1 -map 0:a:3 -c copy -c:a:0 aac"));
+        assert!(two.ends_with("-metadata:s:a:0 handler_name=Everything"));
     }
 
     #[test]
