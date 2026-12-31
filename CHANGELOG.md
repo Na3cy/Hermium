@@ -11,11 +11,14 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - Leave your friends in Discord out of your clips: choose **Everything except Discord** in the settings, under Sound.
   The game and your music stay. It works for the Discord app on Windows 11, not for Discord in a browser.
+- Record only the game's sound, without your music and voice chat: choose **Only the game** in the settings, under Sound.
 - A clip that is small enough for Discord has **Copy for Discord** in **My clips...**. Click it, and paste the clip in
   a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
 - Copy your last clip for Discord with a hotkey, the new `copy_hotkey` setting. If the clip is too big, Hermium
   shrinks it first. Then press Ctrl+V in a chat.
 - Deleted the wrong clip in **My clips...**? Click **Undo** at the bottom, and it comes back from the Recycle Bin.
+- Hermium can tell you when there is a new version: once with a popup, and with a line in the tray menu that opens the
+  download page. Turn on **Tell me about new versions** in the settings, under App. It then looks on GitHub once a day.
 
 ### Changed
 
@@ -23,6 +26,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   picture to play a clip. **Rename** and **Delete** are behind the three dots.
 - A clip in **My clips...** shows on its own card how far shrinking is. At the bottom, you see how much room your clips
   take, also as a bar if you have a storage limit, and there is a button for the folder.
+- New clips from an NVIDIA card need less memory to play, most of all in 4K.
 - The settings window has a page for each kind of setting, with a list of them on the left. You choose a look from
   small pictures of its colors, **Undo changes** goes back to what you saved last, and the Tab key scrolls along.
 - The settings window is calmer: there are no lines around and inside the boxes anymore. Only what you can type in has

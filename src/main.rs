@@ -30,6 +30,7 @@ mod log; // the code in log.rs
 mod long_recording; // the code in long_recording.rs
 mod memory; // the code in memory.rs
 mod message_box; // the code in message_box.rs
+mod new_version; // the code in new_version.rs
 mod parts; // the code in parts.rs
 mod per_game_card; // the code in per_game_card.rs
 mod picture; // the code in picture.rs
@@ -57,9 +58,9 @@ use hotkey::{Hotkey, HotkeyError};
 use long_recording::{LongError, LongRecording};
 use popup_window::Ding;
 use replay::{NewClip, ReplayError, StartTime};
-use settings::Settings;
+use settings::{PcSound, Settings};
 use shrink::Shrunk;
-use sound::{Moment, Sound, Source};
+use sound::{Heard, Moment, Sound, Source};
 use status::Status;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -128,6 +129,10 @@ const BOOKMARK: i32 = 13;
 const PAUSE: i32 = 14;
 /// Copies the last clip for Discord, and shrinks it first if it is too big. Not in the menu either.
 const COPY_CLIP: i32 = 15;
+/// Opens the page with the new version. Only in the menu if there is one.
+const GET_NEW_VERSION: i32 = 16;
+/// Not in the menu: there is a new version to tell about.
+const TELL_NEW_VERSION: i32 = 17;
 /// Not in the menu: settings.json changed.
 const RELOAD: i32 = 6;
 
@@ -189,6 +194,9 @@ fn run() -> Result<(), String> {
     let tray = Tray::show()
         .inspect_err(|error| log::problem(&format!("warning: {error}.")))
         .ok();
+
+    new_version::use_setting(settings.tell_new_version);
+    new_version::watch();
 
     // 2. Record in the background.
     let buffer = replay::buffer_folder();
@@ -361,6 +369,12 @@ impl App {
             LONG_RECORDING => self.start_or_end_long_recording(),
             BOOKMARK => self.add_bookmark(),
             PAUSE => self.pause_or_go_on(),
+            GET_NEW_VERSION => {
+                if !shell::open(Path::new(new_version::PAGE)) {
+                    self.warn(&format!("Could not open {}", new_version::PAGE));
+                }
+            }
+            TELL_NEW_VERSION => self.tell_new_version(),
             _ => {
                 // An extra hotkey saves its own length, the normal one the usual length or the
                 // one for holding it.
@@ -520,6 +534,19 @@ impl App {
         popup(&self.settings, "Bookmark added", Ding::Never);
     }
 
+    /// Says once that there is a new version. Not while you play: then it is asked again later.
+    fn tell_new_version(&self) {
+        let playing = |r: &Recording| r.running && !r.game_folder.is_empty();
+        if lock(&self.recorded).as_ref().is_some_and(playing) {
+            return;
+        }
+        if let Some(version) = new_version::to_get() {
+            let text = format!("Hermium {version} is out\nClick the tray icon to get it");
+            popup(&self.settings, &text, Ding::Never);
+            new_version::told();
+        }
+    }
+
     /// Deletes the oldest clips if there are more than the storage limit allows. On its own
     /// thread, so the next clip never has to wait for it.
     fn make_room(&self) {
@@ -639,6 +666,7 @@ impl App {
             self.warn(&error.to_string());
         }
         popup_window::use_look(new.look);
+        new_version::use_setting(new.tell_new_version);
         if let Err(error) = create_folder(&new.output_folder) {
             self.warn(&format!("Kept the old clips folder: {error}"));
             new.output_folder.clone_from(&self.settings.output_folder);
@@ -1058,10 +1086,9 @@ fn record(
     let mut game_place = ScreenWatch::default();
     let mut playing = String::new(); // the game that is being recorded, or "your screen"
     let mut what = String::new(); // the same, with the name of the screen
-    if games.is_some() && !yours.desktop_mode {
-        log::say("Waiting for a game to start...");
-    }
+    say_if_waiting(&yours);
     loop {
+        let known = games.as_deref();
         let mut restarting = crashes.must_wait(ffmpeg.is_some() || screens::connected());
         // FFmpeg should only stop when we stop it. If it stops by itself, try again at the next
         // check. Until then, what was recorded can still be saved.
@@ -1076,14 +1103,14 @@ fn record(
             restarting = true;
         }
 
-        match target(games.as_deref(), &playing, &mut watches, asked, &settings) {
+        match target(known, &playing, &mut watches, asked, &settings) {
             Ok(Some(target)) if ffmpeg.is_none() && !restarting => {
                 picture = PictureWatch::started(&settings);
                 playing = target.to_string();
                 settings = yours.for_game(target);
                 what = with_screen(target, &settings);
                 started = Instant::now();
-                match start(&settings, target, buffer, recorded, &mut crashes) {
+                match start(&settings, target, known, buffer, recorded, &mut crashes) {
                     Ok(child) => {
                         ffmpeg = Some(child);
                         picture.progress = lock(recorded).as_ref().map(|r| r.start.clone());
@@ -1130,7 +1157,7 @@ fn record(
         }
 
         keep_session(&settings, buffer, recorded);
-        game_place.watch(ffmpeg.is_some(), games.as_deref(), &playing, &settings);
+        game_place.watch(ffmpeg.is_some(), known, &playing, &settings);
 
         update_status(&settings, buffer, recorded, |start, long| {
             if ffmpeg.is_some() {
@@ -1155,6 +1182,13 @@ fn record(
             }
             (settings, yours) = (new_here, new);
         }
+    }
+}
+
+/// Writes in the log that nothing is recorded until a game starts, if that is what you chose.
+fn say_if_waiting(settings: &Settings) {
+    if settings.game_detection && !settings.desktop_mode {
+        log::say("Waiting for a game to start...");
     }
 }
 
@@ -1233,7 +1267,9 @@ fn recorded_differently(old: &Settings, new: &Settings) -> bool {
         let screen = screens::size(settings.monitor);
         replay::buffer_args(settings, Encoder::Nvidia, screen, settings.video().fps)
     };
-    video(old) != video(new) || sources(old) != sources(new)
+    video(old) != video(new)
+        || sources(old, None) != sources(new, None)
+        || old.pc_sound != new.pc_sound
 }
 
 /// Tells the person that the recording stopped after `lasted`, because of `problem`. It starts
@@ -1705,6 +1741,7 @@ fn on_other_screen(game: &str, screen: u32, recorded: u32) -> String {
 fn start(
     settings: &Settings,
     target: &str,
+    games: Option<&[Game]>,
     buffer: &Path,
     recorded: &Recorded,
     crashes: &mut Crashes,
@@ -1734,7 +1771,8 @@ fn start(
         *recorded = None; // lets go of the old sound file, so it can be removed
         let (mut ffmpeg, start) =
             replay::start(&fitting, encoder, buffer).map_err(|e| NotStarted::from_replay(&e))?;
-        let sounds: Result<Vec<Sound>, _> = sources(settings)
+        let game = games.and_then(|games| games.iter().find(|game| game.name == target));
+        let sounds: Result<Vec<Sound>, _> = sources(settings, game)
             .into_iter()
             .map(|source| Sound::start(buffer, source, settings.longest_clip()))
             .collect();
@@ -1789,11 +1827,15 @@ fn game_list(settings: &Settings) -> Result<Option<Vec<Game>>, String> {
     Ok(Some(games))
 }
 
-/// The sounds to record. Each one gets its own track in a clip.
-fn sources(settings: &Settings) -> Vec<Source> {
+/// The sounds to record with `game`, or with your screen. Each one gets its own track in a clip.
+fn sources(settings: &Settings, game: Option<&Game>) -> Vec<Source> {
     let mut sources = Vec::new();
     if settings.game_sound {
-        sources.push(Source::Pc(settings.pc_sound));
+        sources.push(Source::Pc(match (settings.pc_sound, game) {
+            (PcSound::NoDiscord, _) => Heard::NoDiscord,
+            (PcSound::OnlyGame, Some(game)) => Heard::Only(game.programs.clone()),
+            (PcSound::Everything | PcSound::OnlyGame, _) => Heard::Everything,
+        }));
     }
     if !settings.microphone.is_empty() {
         sources.push(Source::Microphone(settings.microphone.clone()));
@@ -1897,6 +1939,27 @@ mod tests {
             }],
             ..Settings::default()
         }
+    }
+
+    #[test]
+    fn only_a_game_is_recorded_alone() {
+        let game = Game {
+            name: "Counter-Strike 2".to_string(),
+            programs: vec!["cs2.exe".to_string()],
+            needs_window: false,
+        };
+        let heard = |pc_sound, game| {
+            let settings = Settings {
+                pc_sound,
+                ..Settings::default()
+            };
+            sources(&settings, game)
+        };
+        let only = Source::Pc(Heard::Only(game.programs.clone()));
+        assert_eq!(heard(PcSound::OnlyGame, Some(&game)), [only]);
+        let all = Source::Pc(Heard::Everything);
+        assert_eq!(heard(PcSound::OnlyGame, None), std::slice::from_ref(&all));
+        assert_eq!(heard(PcSound::Everything, Some(&game)), [all]);
     }
 
     #[test]

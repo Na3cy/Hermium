@@ -86,7 +86,7 @@ pub struct Settings {
     pub clip_sound: bool,
     /// Record the sound of the PC: the game and everything else you hear.
     pub game_sound: bool,
-    /// Which sound of the PC: `everything` or `no_discord` (see `PcSound`).
+    /// Which sound of the PC: `everything`, `no_discord` or `only_game` (see `PcSound`).
     pub pc_sound: PcSound,
     /// The microphone to record: "default" for the one Windows uses, "calls" for the one Windows
     /// uses for calls, or its name, for example "Microphone (USB Audio)". Empty ("") means your
@@ -111,6 +111,9 @@ pub struct Settings {
     pub storage_limit_gb: u32,
     /// Start Hermium automatically when you sign in to Windows.
     pub start_with_windows: bool,
+    /// Ask GitHub once a day if there is a new version of Hermium, and tell you about it.
+    /// Off by default, because Hermium only goes online if you want it to.
+    pub tell_new_version: bool,
 }
 
 /// The video formats Hermium can record in. Newer formats can look better for the same
@@ -297,13 +300,15 @@ pub enum FrameRateMode {
 
 /// Which sound of the PC is in your clips.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[serde(rename_all = "snake_case")] // written as "everything" or "no_discord" in settings.json
+#[serde(rename_all = "snake_case")] // written as "everything", "no_discord" or "only_game"
 pub enum PcSound {
     /// All you hear: the game, music and voice chat.
     #[default]
     Everything,
     /// All you hear, except the Discord app.
     NoDiscord,
+    /// Only the game that is recorded. Without a game, all you hear.
+    OnlyGame,
 }
 
 impl Default for Settings {
@@ -345,6 +350,7 @@ impl Default for Settings {
             upload_limit_mb: 20,
             storage_limit_gb: 0,
             start_with_windows: false,
+            tell_new_version: false,
         }
     }
 }
@@ -704,6 +710,8 @@ mod tests {
         assert_eq!(Settings::default().pc_sound, PcSound::Everything);
         let settings = Settings::from_json(r#"{ "pc_sound": "no_discord" }"#).unwrap();
         assert_eq!(settings.pc_sound, PcSound::NoDiscord);
+        let settings = Settings::from_json(r#"{ "pc_sound": "only_game" }"#).unwrap();
+        assert_eq!(settings.pc_sound, PcSound::OnlyGame);
         assert!(Settings::from_json(r#"{ "pc_sound": "no_music" }"#).is_err());
     }
 
@@ -784,6 +792,15 @@ mod tests {
             let error = Settings::from_json(&text).unwrap_err();
             assert!(matches!(error, SettingsError::RelativeFolder), "{folder}");
         }
+    }
+
+    #[test]
+    fn hermium_only_goes_online_if_you_turn_it_on() {
+        assert!(!Settings::default().tell_new_version);
+        let old = Settings::from_json(r#"{"clip_seconds": 30}"#).unwrap();
+        assert!(!old.tell_new_version);
+        let settings = Settings::from_json(r#"{"tell_new_version": true}"#).unwrap();
+        assert!(settings.tell_new_version);
     }
 
     #[test]
