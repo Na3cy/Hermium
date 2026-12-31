@@ -21,6 +21,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - New clips from an NVIDIA card need less memory to play, most of all in 4K.
 - The settings window has a page for each kind of setting, with a list of them on the left. You choose a look from
   small pictures of its colors, **Undo changes** goes back to what you saved last, and the Tab key scrolls along.
+- The settings window is calmer: there are no lines around and inside the boxes anymore. Only what you can type in has
+  a border, and the choice you made.
 - Every setting is in the settings window now, also the names of your clips, recording your screen without a game, a
   length and quality of its own for a game, and the hotkeys for pausing, bookmarks and long recordings. The new
   **Hotkeys** page tells you if two hotkeys are the same, and a button turns a hotkey off.
