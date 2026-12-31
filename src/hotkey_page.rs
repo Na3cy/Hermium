@@ -222,7 +222,8 @@ impl<'a> KeyRow<'a> {
                 let hint = if self.optional { "Off" } else { "" };
                 let field = parts::field(keys, FIELD).hint_text(hint);
                 let field = ui.add_enabled(enabled, field);
-                let can_turn_off = self.optional && enabled && !keys.is_empty();
+                // Also while the row is gray, or no other hotkey could have this key.
+                let can_turn_off = self.optional && !keys.is_empty();
                 let turn_off = can_turn_off.then_some("Turn off this hotkey");
                 if let Some(name) = self.remove.or(turn_off) {
                     if parts::icon_button(ui, Icon::Cross, name).clicked() {

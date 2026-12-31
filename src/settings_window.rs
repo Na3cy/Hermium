@@ -191,6 +191,7 @@ impl SettingsWindow {
             .inner_margin(Margin::symmetric(24, 12));
         egui::Panel::bottom("save")
             .frame(bar)
+            .show_separator_line(false)
             .show(ui, |ui| self.save_row(ui));
 
         let room_for_list = ui.available_width() >= 640.0;
@@ -202,6 +203,7 @@ impl SettingsWindow {
                 .exact_size(188.0)
                 .resizable(false)
                 .frame(list)
+                .show_separator_line(false)
                 .show(ui, |ui| self.list(ui));
         }
         let side = if room_for_list { 28 } else { 4 };
@@ -818,7 +820,7 @@ fn card_border(ui: &Ui, card: &Response, chosen: bool) -> Stroke {
     } else if card.has_focus() || card.hovered() {
         visuals.widgets.hovered.bg_stroke
     } else {
-        visuals.window_stroke
+        Stroke::NONE
     }
 }
 
