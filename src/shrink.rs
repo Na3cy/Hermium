@@ -8,7 +8,7 @@
 //! limit on its memory. So shrinking while a game is being recorded stays under Hermium's limit.
 //! Without an NVIDIA graphics card, the processor does both. That takes longer.
 
-use crate::encoder::{Encoder, NO_ENCODER, SMALLEST};
+use crate::encoder::{Encoder, NO_ENCODER, NVIDIA_CARD, NVIDIA_NAME, SMALLEST};
 use crate::settings::Codec;
 use crate::{clip_list, clips, ffmpeg, job, memory};
 use std::fs::File;
@@ -120,11 +120,16 @@ pub fn newest_clip(folder: &Path, limit_mb: u32) -> Result<Shrunk, ShrinkError> 
     shrink(&clip, limit_mb, &Progress::default())
 }
 
+/// Whether a clip of this many bytes can be shared without shrinking it.
+pub fn fits(size: u64, limit_mb: u32) -> bool {
+    size <= u64::from(limit_mb) * 1_000_000
+}
+
 /// Shrinks `clip` to at most `limit_mb` megabytes. `progress` says how far it is, and can stop it.
 pub fn shrink(clip: &Path, limit_mb: u32, progress: &Progress) -> Result<Shrunk, ShrinkError> {
     // Discord doesn't say if its MB are 1,000,000 or 1,048,576 bytes, so use the smaller one.
     let limit = u64::from(limit_mb) * 1_000_000;
-    if size(clip)? <= limit {
+    if fits(size(clip)?, limit_mb) {
         return Ok(Shrunk::AlreadyFits(clip.to_path_buf()));
     }
     let length = length(clip)?;
@@ -217,7 +222,15 @@ fn shrink_args(clip: &Path, bitrate: Option<u64>, output: &Path, encoder: Encode
     .to_vec();
     if encoder == Encoder::Nvidia {
         // Read the clip on the graphics card. Without this, FFmpeg needs up to 390 MB.
-        let on_the_card = ["-hwaccel", "d3d11va", "-hwaccel_output_format", "d3d11"];
+        let on_the_card = [
+            "-hwaccel",
+            "d3d11va",
+            "-hwaccel_device",
+            NVIDIA_NAME,
+            "-hwaccel_output_format",
+            "d3d11",
+        ];
+        args.extend(NVIDIA_CARD.map(String::from));
         args.extend(on_the_card.map(String::from));
     }
     args.extend(["-i".to_string(), clip.display().to_string()]);
@@ -441,7 +454,8 @@ mod tests {
         assert!(args(2000).contains("-b:v 2000k -maxrate 3000k -bufsize 4000k"));
         assert!(args(2000).contains("-map 0:v:0 -map 0:a:0?"));
         assert!(args(2000).ends_with("b.mp4"));
-        assert!(args(5000).contains("-hwaccel d3d11va"));
+        let card = "-init_hw_device d3d11va=nvidia:,vendor_id=0x10de -hwaccel d3d11va -hwaccel_device nvidia";
+        assert!(args(5000).contains(card));
         assert!(args(5000).contains("-progress pipe:1"));
 
         // The processor never makes more than 720p.

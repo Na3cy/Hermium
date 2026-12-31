@@ -12,7 +12,7 @@
 //! with anti-cheat) and makes the video on the NVIDIA chip (NVENC), or on the processor if there
 //! is none (see `encoder.rs`).
 
-use crate::encoder::{Encoder, NO_ENCODER};
+use crate::encoder::{Encoder, NO_ENCODER, NVIDIA_CARD, NVIDIA_NAME};
 use crate::memory;
 use crate::picture::{Limits, Picture, picture};
 use crate::settings::{Codec, FrameRateMode, Settings};
@@ -272,9 +272,13 @@ pub fn buffer_args(
         "0.016", // in seconds, so for about every picture
         "-filter_threads",
         "1", // more of them would only cost memory
-        "-filter_complex",
-        &source, // the video source: Windows Graphics Capture
     ];
+    // Record with the card that also makes the video.
+    let card = match encoder {
+        Encoder::Nvidia => [&NVIDIA_CARD[..], &["-filter_hw_device", NVIDIA_NAME]].concat(),
+        Encoder::Processor => Vec::new(),
+    };
+    let source = ["-filter_complex", &source]; // the video source: Windows Graphics Capture
     let mut make_video = encoder.args(settings.codec, "p4");
     if encoder == Encoder::Nvidia {
         // Make every keyframe below one that a clip can start with.
@@ -313,7 +317,8 @@ pub fn buffer_args(
     ];
 
     let text = |args: &[&str]| args.iter().map(ToString::to_string).collect::<Vec<_>>();
-    [text(&start), text(frame_timing), make_video, text(&rest)].concat()
+    let before = [&start, &card[..], &source, frame_timing].concat();
+    [text(&before), make_video, text(&rest)].concat()
 }
 
 /// When the first picture of a recording was made. The right sound for a clip is found with it.
@@ -490,6 +495,7 @@ pub fn save_clip(
     save
         // -nostdin: never wait for keyboard input. -n: never overwrite a file; fail instead.
         .args(["-nostdin", "-n", "-hide_banner", "-loglevel", "fatal"])
+        .args(ONLY_COPY)
         .args(["-f", "concat", "-i"])
         .arg(&concat_path);
     if let Some((start, end)) = times {
@@ -796,6 +802,12 @@ pub fn with_still_moments(mut pieces: Vec<Piece>) -> Vec<Piece> {
 /// milliseconds, so this makes sure that the first picture really is before it. In seconds.
 const JUST_AFTER: f64 = 0.0005;
 
+/// Before it copies an H.264 video, FFmpeg unpacks the first few pictures of it, to find out in which
+/// order they are shown. In 4K that takes about 70 MB. Our pictures are always in the right order, and
+/// each has its time in the file. So this gives FFmpeg a list of the unpackers it may use for the
+/// video, with only a name on it that doesn't exist.
+const ONLY_COPY: [&str; 2] = ["-codec_whitelist", "none"];
+
 /// The small text file FFmpeg's "concat" reads: which pieces to glue, in order.
 ///
 /// Each finished piece gets its real length: from its start to the start of the next
@@ -1014,6 +1026,14 @@ mod tests {
             |pair| pair[0] == "-segment_format_options" && pair[1].contains("flush_packets=1")
         ));
         assert_eq!(args[0], "-nostdin");
+    }
+
+    #[test]
+    fn records_with_the_card_that_makes_the_video() {
+        let args = |encoder| buffer_args(&Settings::default(), encoder, WIDE, 60).join(" ");
+        let card = "-init_hw_device d3d11va=nvidia:,vendor_id=0x10de -filter_hw_device nvidia";
+        assert!(args(Encoder::Nvidia).contains(&format!("{card} -filter_complex gfxcapture=")));
+        assert!(!args(Encoder::Processor).contains("hw_device")); // any chip is fine for that
     }
 
     #[test]

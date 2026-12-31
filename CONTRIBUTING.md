@@ -4,10 +4,11 @@ Thanks for wanting to help! Hermium is a beginner-friendly project, so questions
 
 ## Ways to help
 
-- **Report a bug or suggest an idea:** open an [issue](https://github.com/Na3cy/Hermium/issues/new/choose).
+- **Report a bug or suggest an idea:** open an [issue](https://github.com/Novoah/Hermium/issues/new/choose).
 - **Add a game to the detection list:** add a line to [games.json](games.json) with the game's name and its
   program name (start the game, then look in Task Manager on the Details tab). Use the game itself, not its
-  launcher. Run `cargo test` to check the file, and open a pull request.
+  launcher. If the program keeps running after you close the game, add `"needs_window": true`, like Roblox has.
+  Run `cargo test` to check the file, and open a pull request.
 - **Write code:** pick an issue, say in a comment that you're on it, and open a pull request.
 
 ## Setting up
@@ -19,7 +20,7 @@ Thanks for wanting to help! Hermium is a beginner-friendly project, so questions
 4. Open a new terminal, so it can find what you just installed. Then clone the repository and run it:
 
    ```
-   git clone https://github.com/Na3cy/Hermium.git
+   git clone https://github.com/Novoah/Hermium.git
    cd Hermium
    cargo run
    ```
@@ -61,7 +62,8 @@ These keep Hermium light and safe:
 - **Keep frames on the GPU** and store only encoded video.
 - **Saving a clip must be instant:** join recorded pieces, never re-encode.
 - **Low memory:** Hermium and everything it starts, like FFmpeg, must stay under 150 MB of RAM
-  together, at every moment (about 50 MB while it records, 95 MB at most today). If you change
+  together, at every moment. There is one known exception: Trim may use more while it shows or plays
+  a 1440p or 4K clip during a recording. The numbers are in [docs/ram.md](docs/ram.md). If you change
   recording, saving, shrinking or a window, run `.\scripts\check-ram.ps1`. It records, saves a
   clip, shrinks one and opens the settings window, and fails if the total goes over the limit even
   for a moment. Add `-Processor` to test the processor instead of the NVIDIA card.

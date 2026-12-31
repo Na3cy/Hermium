@@ -9,24 +9,30 @@
 // can read what Hermium prints while you work on it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clip_grid; // the code in clip_grid.rs
 mod clip_list; // the code in clip_list.rs
 mod clip_name; // the code in clip_name.rs
 mod clips; // the code in clips.rs
 mod clips_window; // the code in clips_window.rs
 mod close; // the code in close.rs
 mod controller; // the code in controller.rs
+mod day; // the code in day.rs
 mod disk; // the code in disk.rs
 mod encoder; // the code in encoder.rs
 mod ffmpeg; // the code in ffmpeg.rs
 mod folder_picker; // the code in folder_picker.rs
 mod games; // the code in games.rs
 mod hotkey; // the code in hotkey.rs
+mod hotkey_page; // the code in hotkey_page.rs
+mod icons; // the code in icons.rs
 mod instance; // the code in instance.rs
 mod job; // the code in job.rs
 mod log; // the code in log.rs
 mod long_recording; // the code in long_recording.rs
 mod memory; // the code in memory.rs
 mod message_box; // the code in message_box.rs
+mod parts; // the code in parts.rs
+mod per_game_card; // the code in per_game_card.rs
 mod picture; // the code in picture.rs
 mod popup_window; // the code in popup_window.rs
 mod replay; // the code in replay.rs
@@ -64,7 +70,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 use tray::Tray;
-use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
+use windows_sys::Win32::Foundation::{ERROR_SHARING_VIOLATION, HWND};
 use windows_sys::Win32::System::Threading::BELOW_NORMAL_PRIORITY_CLASS;
 
 fn main() -> ExitCode {
@@ -95,7 +101,7 @@ fn show_crashes() {
         log::problem(&format!("crash: {crash}"));
         message_box::show_error(&format!(
             "Something went wrong inside Hermium. Please start it again, and report this at \
-             https://github.com/Na3cy/Hermium/issues\n\n{crash}"
+             https://github.com/Novoah/Hermium/issues\n\n{crash}"
         ));
     }));
 }
@@ -1025,7 +1031,7 @@ fn record(
     let mut started = Instant::now(); // when FFmpeg was last started
     let mut crashes = Crashes::default();
     let mut warned = false; // so a problem is reported once, not every 2 seconds
-    let mut front = FrontWatch::default();
+    let mut watches = (FrontWatch::default(), HiddenWatch::default());
     let mut picture = PictureWatch::default();
     let mut game_place = ScreenWatch::default();
     let mut playing = String::new(); // the game that is being recorded, or "your screen"
@@ -1048,7 +1054,7 @@ fn record(
             restarting = true;
         }
 
-        match target(games.as_deref(), &playing, &mut front, asked, &settings) {
+        match target(games.as_deref(), &playing, &mut watches, asked, &settings) {
             Ok(Some(target)) if ffmpeg.is_none() && !restarting => {
                 picture = PictureWatch::started(&settings);
                 playing = target.to_string();
@@ -1178,10 +1184,12 @@ fn stop_for_now(
     if asked.is_paused() {
         return stop(ffmpeg, recorded, "You paused Hermium"); // the log says so already
     }
-    stop(ffmpeg, recorded, "The game closed");
     if playing == SCREEN {
-        return log::say("Waiting for a game to start..."); // you turned off recording the screen
+        // No game closed: you turned off recording the screen.
+        stop(ffmpeg, recorded, "Your screen isn't recorded anymore");
+        return log::say("Waiting for a game to start...");
     }
+    stop(ffmpeg, recorded, "The game closed");
     log::say(&format!(
         "The game closed. You can still press {} to save its last {} seconds, until the next game starts.",
         settings.hotkey, settings.clip_seconds
@@ -1252,7 +1260,7 @@ fn after_stopping(problem: &str) -> (&'static str, &'static str) {
     } else {
         (
             "The recording stopped. Starting it again",
-            "Please report it at https://github.com/Na3cy/Hermium/issues",
+            "Please report it at https://github.com/Novoah/Hermium/issues",
         )
     }
 }
@@ -1607,16 +1615,57 @@ impl FrontWatch {
     }
 }
 
+/// How many checks in a row a game that needs a window may have none: about 6 seconds. Some games
+/// close their window for a moment and open a new one, and starting again empties the buffer.
+const HIDDEN_CHECKS: u32 = 3;
+
+/// Notices when a game is closed but keeps running in the background, like Roblox.
+#[derive(Debug, Default)]
+struct HiddenWatch {
+    /// At how many checks in a row the recorded game had no window.
+    checks: u32,
+}
+
+impl HiddenWatch {
+    /// Takes the games out of the `running` programs that need a window and have none. The one that
+    /// is recorded, `playing`, stays for `HIDDEN_CHECKS` checks.
+    fn leave_out(
+        &mut self,
+        games: &[Game],
+        running: &mut Vec<String>,
+        playing: &str,
+        has_window: impl Fn(&Game) -> bool,
+    ) {
+        for game in games.iter().filter(|game| game.needs_window) {
+            let open = game.runs(running) && has_window(game);
+            let recorded = game.name == playing;
+            if recorded {
+                self.checks = if open {
+                    0
+                } else {
+                    self.checks.saturating_add(1)
+                };
+            }
+            let counts = open || (recorded && self.checks <= HIDDEN_CHECKS);
+            if !counts {
+                running.retain(|program| !game.is_called(program));
+            }
+        }
+    }
+}
+
+/// The windows of `game`, or `None` if Windows doesn't say. Only asks Windows, so it never touches
+/// the game.
+fn game_windows(game: &Game) -> Option<Vec<HWND>> {
+    let ids = games::running_ids(&game.programs).ok()?;
+    Some(ids.into_iter().flat_map(close::windows_of).collect())
+}
+
 /// The screen that the game called `playing` is on, or `None` if game detection is off or Windows
-/// doesn't say. Only asks Windows where the game's windows are, so it never touches the game.
+/// doesn't say.
 fn game_screen(games: Option<&[Game]>, playing: &str) -> Option<u32> {
     let game = games?.iter().find(|game| game.name == playing)?;
-    let windows: Vec<_> = games::running_ids(&game.programs)
-        .ok()?
-        .into_iter()
-        .flat_map(close::windows_of)
-        .collect();
-    screens::of_biggest(&windows)
+    screens::of_biggest(&game_windows(game)?)
 }
 
 /// Like "VALORANT is on screen 2, but Hermium records the main screen. You can change it in the
@@ -1734,7 +1783,7 @@ fn sources(settings: &Settings) -> Vec<Source> {
 fn target<'a>(
     games: Option<&'a [Game]>,
     playing: &str,
-    front: &mut FrontWatch,
+    (front, hidden): &mut (FrontWatch, HiddenWatch),
     asked: &Asked,
     settings: &Settings,
 ) -> std::io::Result<Option<&'a str>> {
@@ -1745,7 +1794,10 @@ fn target<'a>(
     let Some(games) = games else {
         return Ok(Some(SCREEN));
     };
-    let running = games::running_programs()?;
+    let mut running = games::running_programs()?;
+    hidden.leave_out(games, &mut running, playing, |game| {
+        game_windows(game).is_none_or(|windows| !windows.is_empty())
+    });
     let name = |game: &'a Game| game.name.as_str();
     let in_front = games::in_front(games, &running, playing).map(name);
     let other = front.check(in_front, playing, switch);
@@ -1925,6 +1977,29 @@ mod tests {
         assert_eq!(checks(Some("B"), FRONT_CHECKS - 1), none);
         assert_eq!(checks(Some("C"), FRONT_CHECKS - 1), none); // every game counts by itself
         assert_eq!(checks(Some("C"), 1), ["C"]);
+    }
+
+    #[test]
+    fn a_game_that_hides_in_the_background_is_closed() {
+        let games = games::list(&[]).unwrap();
+        let mut hidden = HiddenWatch::default();
+        let mut finds = |playing, has_window: bool| {
+            let mut running = vec!["cs2.exe".to_string(), "RobloxPlayerBeta.exe".to_string()];
+            hidden.leave_out(&games, &mut running, playing, |_| has_window);
+            assert!(running.iter().any(|program| program == "cs2.exe")); // needs no window
+            running.len() == 2
+        };
+        assert!(!finds("", false)); // it started in the background
+        assert!(finds("", true));
+        for _ in 0..2 {
+            assert!(finds("Roblox", true));
+            for _ in 0..HIDDEN_CHECKS {
+                assert!(finds("Roblox", false)); // maybe it only opens another window
+            }
+        }
+        assert!(!finds("Roblox", false));
+        assert!(!finds("Roblox", false));
+        assert!(finds("Roblox", true)); // you play again
     }
 
     #[test]

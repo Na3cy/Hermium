@@ -264,15 +264,16 @@ pub struct Video {
 
 /// The colors of Hermium's windows and popups, see `style.rs`.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[serde(rename_all = "lowercase")] // written as "ink", "pine" and so on in settings.json
+#[serde(rename_all = "lowercase")] // written as "gray", "ink" and so on in settings.json
 pub enum Look {
-    /// Ink blue and wing green.
+    /// Space gray and wing green. It took the place of "black", which old files can still have.
     #[default]
+    #[serde(alias = "black")]
+    Gray,
+    /// Ink blue and wing green.
     Ink,
     /// Deep pine and white wing.
     Pine,
-    /// Deep black and wing green.
-    Black,
     /// Plum and honey.
     Plum,
 }
@@ -679,7 +680,9 @@ mod tests {
 
     #[test]
     fn the_look_is_read_from_the_file() {
-        assert_eq!(Settings::default().look, Look::Ink);
+        assert_eq!(Settings::default().look, Look::Gray);
+        let old = Settings::from_json(r#"{ "look": "black" }"#).unwrap();
+        assert_eq!(old.look, Look::Gray); // "black" is from before there was a gray
         let settings = Settings::from_json(r#"{ "look": "plum" }"#).unwrap();
         assert_eq!(settings.look, Look::Plum);
         assert!(Settings::from_json(r#"{ "look": "pink" }"#).is_err());

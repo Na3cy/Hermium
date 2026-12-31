@@ -60,6 +60,7 @@ public static class HermiumMeter {
 
     class Program {
         public uint Id, Parent;
+        public long Started;
         public string Name;
         public IntPtr Handle;
     }
@@ -100,7 +101,7 @@ public static class HermiumMeter {
         var all = new List<Program>();
         for (long at = buffer.ToInt64(); ; ) {
             var entry = new IntPtr(at);
-            var p = new Program { Id = (uint)Marshal.ReadInt64(entry, 0x50), Parent = (uint)Marshal.ReadInt64(entry, 0x58) };
+            var p = new Program { Id = (uint)Marshal.ReadInt64(entry, 0x50), Parent = (uint)Marshal.ReadInt64(entry, 0x58), Started = Marshal.ReadInt64(entry, 0x20) };
             IntPtr name = Marshal.ReadIntPtr(entry, 0x40);
             p.Name = name == IntPtr.Zero ? "" : Marshal.PtrToStringUni(name, Marshal.ReadInt16(entry, 0x38) / 2).Replace(".exe", "");
             all.Add(p);
@@ -114,20 +115,28 @@ public static class HermiumMeter {
     // Keeps the list of Hermium and every program it started (and their children) up to date.
     static void Find() {
         var all = All();
-        var ids = new HashSet<uint> { root };
+        // Windows gives the number of a closed program to a new one. So a program that is older than
+        // its parent belongs to a closed program, and not to Hermium.
+        var ids = new Dictionary<uint, long>();
+        foreach (var p in all) if (p.Id == root) ids[root] = p.Started;
         bool grew = true;
         while (grew) {
             grew = false;
-            foreach (var p in all) if (ids.Contains(p.Parent) && ids.Add(p.Id)) grew = true;
+            foreach (var p in all) {
+                long parent;
+                if (ids.ContainsKey(p.Id) || !ids.TryGetValue(p.Parent, out parent) || p.Started < parent) continue;
+                ids[p.Id] = p.Started;
+                grew = true;
+            }
         }
         lock (guard) {
             foreach (var p in all) {
-                if (!ids.Contains(p.Id) || family.ContainsKey(p.Id)) continue;
+                if (!ids.ContainsKey(p.Id) || family.ContainsKey(p.Id)) continue;
                 p.Handle = OpenProcess(0x1000, false, p.Id); // 0x1000: may read how much memory it uses
                 if (p.Handle != IntPtr.Zero) family[p.Id] = p;
             }
             foreach (var id in new List<uint>(family.Keys)) {
-                if (ids.Contains(id)) continue;
+                if (ids.ContainsKey(id)) continue;
                 CloseHandle(family[id].Handle);
                 family.Remove(id);
             }

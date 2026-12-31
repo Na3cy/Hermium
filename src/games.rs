@@ -29,15 +29,22 @@ pub struct Game {
     pub name: String,
     /// The program names it can run as, for example "cs2.exe".
     pub programs: Vec<String>,
+    /// Whether it only counts while it has a window. For games like Roblox, which keep running in
+    /// the background after you close them.
+    #[serde(default)]
+    pub needs_window: bool,
 }
 
 impl Game {
-    /// Whether it is one of the `running` programs. Capital letters don't matter, just like in
-    /// Windows.
-    fn runs(&self, running: &[String]) -> bool {
-        self.programs
-            .iter()
-            .any(|program| running.iter().any(|r| r.eq_ignore_ascii_case(program)))
+    /// Whether it is one of the `running` programs.
+    pub fn runs(&self, running: &[String]) -> bool {
+        running.iter().any(|program| self.is_called(program))
+    }
+
+    /// Whether `program` is one of its names. Capital letters don't matter, just like in Windows.
+    pub fn is_called(&self, program: &str) -> bool {
+        let same = |name: &String| name.eq_ignore_ascii_case(program);
+        self.programs.iter().any(same)
     }
 }
 
@@ -45,10 +52,16 @@ impl Game {
 pub fn list(extra_games: &[String]) -> Result<Vec<Game>, serde_json::Error> {
     let mut games: Vec<Game> = serde_json::from_str(KNOWN_GAMES)?;
     let own = extra_games.iter().filter_map(|text| program_name(text));
-    games.extend(own.map(|program| Game {
-        name: program.clone(),
-        programs: vec![program],
-    }));
+    // The list knows more about its games, so a game that is in both only counts once.
+    let new = own.filter(|program| !games.iter().any(|game| game.is_called(program)));
+    let new: Vec<Game> = new
+        .map(|program| Game {
+            name: program.clone(),
+            programs: vec![program],
+            needs_window: false,
+        })
+        .collect();
+    games.extend(new);
     Ok(games)
 }
 
@@ -214,6 +227,16 @@ mod tests {
         for nothing in ["", "  ", "C:\\Games\\", ".exe"] {
             assert_eq!(program_name(nothing), None, "{nothing}");
         }
+    }
+
+    #[test]
+    fn a_known_game_stays_the_same_if_you_add_it_too() {
+        let games = list(&strings(&["robloxplayerbeta", "MyGame"])).unwrap();
+        assert_eq!(games.len(), list(&[]).unwrap().len() + 1);
+        let roblox = find_running(&games, &strings(&["RobloxPlayerBeta.exe"]), "").unwrap();
+        assert_eq!(roblox.name, "Roblox");
+        assert!(roblox.needs_window);
+        assert!(!games.last().unwrap().needs_window); // MyGame
     }
 
     #[test]

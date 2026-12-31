@@ -4,7 +4,7 @@
 
 # Hermium
 
-[![CI](https://github.com/Na3cy/Hermium/actions/workflows/ci.yml/badge.svg)](https://github.com/Na3cy/Hermium/actions/workflows/ci.yml)
+[![CI](https://github.com/Novoah/Hermium/actions/workflows/ci.yml/badge.svg)](https://github.com/Novoah/Hermium/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows%2011-informational)
 ![Rust 1.100](https://img.shields.io/badge/rust-1.100-orange.svg)
@@ -27,7 +27,7 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Settings window, opened from the tray icon
 - [x] Trim the start and end off the last clip, without losing quality
 - [x] Shrink the last clip to fit Discord's free limit of 20 MB, with one click in the tray menu
-- [x] Low memory: about 50 MB in total while recording at 1080p, and about 65 MB at 1440p (hard limit 150 MB). Medal used about 960 MB on the same PC: see [How much RAM Hermium uses](docs/ram.md)
+- [x] Low memory: about 55 MB in total while recording at 1080p, 70 MB at 1440p and 110 MB in 4K. See [the table](#how-much-memory-it-uses)
 - [x] Choose clip length, hotkey, fps, quality and monitor
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
 - [x] Sound: clips have the sound of your PC (the game and everything else you hear)
@@ -41,9 +41,32 @@ No accounts, no social feed, no uploads.
 
 The full plan is in [ROADMAP.md](ROADMAP.md).
 
+## How much memory it uses
+
+The highest numbers we measured, for Hermium and everything it starts, like FFmpeg:
+
+| | 1080p | 1440p | 4K |
+| --- | ---: | ---: | ---: |
+| Before a recording | 2 MB | 2 MB | 2 MB |
+| **While recording** | **54 MB** | **68 MB** | **109 MB** |
+| Saving a clip while recording | 63 MB | 78 MB | 119 MB |
+| After a recording | 2 MB | 2 MB | 2 MB |
+| Trim open, not recording | 43 MB | 64 MB | 122 MB |
+| Trim open while recording | 95 MB | 130 MB | 229 MB |
+
+Our own limit is 150 MB. The one known exception is Trim with a big clip while Hermium records. It gives the
+memory back when you close it.
+
+Measured on 31 December 2026 with Windows 11 and an RTX 5060 Ti: 60 fps, H.264, 20, 30 and 60 Mbps, without a
+microphone. The screen was 1080p, so the picture was scaled up to 1440p and 4K. We haven't tried a real 4K screen yet.
+
+In a real game on another PC, with both apps set as close as we could, Hermium used 53 MB on average and Medal
+959 MB. [How much RAM Hermium uses](docs/ram.md) has all the numbers, and how to measure it yourself.
+
 ## Requirements
 
-- Windows 11. Windows 10 (version 2004 or newer) is meant to work too, but has not been tested yet
+- Windows 11 is recommended. Windows 10 (version 2004 or newer) may work too, but we haven't tested it, and
+  Microsoft has ended its support
 - An NVIDIA graphics card is best (AMD and Intel support is planned). Without one, your processor makes the
   video: always H.264, and at most 720p at 60 fps or 1080p at 30 fps. That is more work for your PC, so a
   game can run slower
@@ -57,8 +80,10 @@ Hermium is tested on Windows 11 with RTX 50 series cards, on 1080p and 1440p scr
 screens (one of them turned on its side) and with Windows scaling at 125%. The processor fallback was also
 tested on a gaming laptop with an i7-10750H. The game we tested the most is VALORANT, with sound, the
 microphone and also in exclusive fullscreen. We also checked that recording
-starts by itself in Attack on Titan 3, BOMBANANA, Call of Duty: Modern Warfare, Counter-Strike 2 and
-HITMAN World of Assassination.
+starts by itself in Aimlabs, Apex Legends, Attack on Titan 3, Bloons TD 6, BOMBANANA, Call of Duty: Modern
+Warfare, Chained Together, Counter-Strike 2, Dead by Daylight, FINAL FANTASY VII REMAKE INTERGRADE, HITMAN World
+of Assassination, LEGO Batman: Legacy of the Dark Knight, Madrun, osu!, Overwatch 2, PEAK, Roblox, Stick Fight:
+The Game and Terraria.
 
 Not tested yet:
 
@@ -71,11 +96,11 @@ Not tested yet:
 - A game at more than 120 frames per second. Recording at 144 and 240 worked on the desktop
 - Unplugging the microphone while recording, and Bluetooth headsets
 
-Did you try one of these? Please tell us in the [beta test](https://github.com/Na3cy/Hermium/issues/55).
+Did you try one of these? Please tell us in the [beta test](https://github.com/Novoah/Hermium/issues/55).
 
 ## Installing
 
-1. Download `hermium-<version>-setup.exe` from [Releases](https://github.com/Na3cy/Hermium/releases).
+1. Download `hermium-<version>-setup.exe` from [Releases](https://github.com/Novoah/Hermium/releases).
    It includes FFmpeg, so you don't need to install anything else.
 2. Run it. It installs for your user only and doesn't need admin rights.
 3. The installer isn't signed, so Windows may show "Windows protected your PC". Click
@@ -91,7 +116,7 @@ and press **Save**.
 To check the download, compare its SHA-256 with `SHA256SUMS.txt` on the release page:
 
 ```powershell
-Get-FileHash .\hermium-0.1.0-beta.5-setup.exe
+Get-FileHash .\hermium-0.1.0-beta.6-setup.exe
 ```
 
 Uninstalling (Windows Settings, Apps) removes Hermium but never your clips.
@@ -107,7 +132,7 @@ Hermium includes code and fonts made by other people. Their licences are in
 4. Open a new terminal, so it can find what you just installed, and run:
 
    ```
-   git clone https://github.com/Na3cy/Hermium.git
+   git clone https://github.com/Novoah/Hermium.git
    cd Hermium
    cargo run
    ```
@@ -159,7 +184,7 @@ can't be saved. Changing only the microphone volume doesn't do that.
 | `bitrate_mbps`  | `20`               | Custom only: megabits per second (1 to 200); more is sharper and bigger |
 | `frame_rate_mode` | `constant`       | `constant` (best for editing) or `variable` (smaller files when little moves) |
 | `show_cursor`   | `true`             | Show the mouse pointer in recordings                 |
-| `look`          | `ink`              | The colors of Hermium's windows and popups: `ink` (ink blue and wing green), `pine` (deep pine and white wing), `black` (deep black and wing green) or `plum` (plum and honey) |
+| `look`          | `gray`             | The colors of Hermium's windows and popups: `gray` (space gray and wing green), `ink` (ink blue and wing green), `pine` (deep pine and white wing) or `plum` (plum and honey). `black` from older versions means `gray` now |
 | `show_popups`   | `true`             | Show small popups, like "Clip saved", on the recorded screen. Windows' Do Not Disturb doesn't hide them; `false` turns them off. In a game in real (exclusive) fullscreen you only hear a ding when a clip or screenshot is saved, or the Windows error sound if saving failed, because a popup would minimize the game. They are left out of recordings |
 | `clip_sound`    | `true`             | Ding in a game in real fullscreen when a clip or screenshot is saved, because the popup can't be shown there. `false` turns the ding off. It needs `show_popups` on. It doesn't change the Windows error sound, which plays there when saving failed |
 | `codec`         | `h264`             | Video format: `h264` (plays everywhere), `h265` (often smaller files; some Apple and older devices may not play it), `av1` (newest; needs RTX 40 or newer, and some apps can't play it yet) |
@@ -177,7 +202,7 @@ can't be saved. Changing only the microphone volume doesn't do that.
 
 Hermium keeps a log of what it does in `%LOCALAPPDATA%\Hermium\hermium.log`. Right-click the tray icon,
 choose **Open settings**, and press **Open log folder** to find it. Then
-[open a bug report](https://github.com/Na3cy/Hermium/issues/new/choose) and add the file.
+[open a bug report](https://github.com/Novoah/Hermium/issues/new/choose) and add the file.
 
 Hermium never sends the log anywhere. Bug reports are public, so your Windows user folder is written as
 `%USERPROFILE%`. The log does have the names of your games, clips and microphone in it, so read it before you

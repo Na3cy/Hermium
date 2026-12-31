@@ -4,8 +4,17 @@
 
 use crate::settings::Look;
 use eframe::egui::{
-    Button, Color32, CornerRadius, RichText, Stroke, Theme, ThemePreference, Ui, Visuals,
+    Button, Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId,
+    RichText, Stroke, Style, TextStyle, Theme, ThemePreference, Ui, Visuals, vec2,
 };
+use std::path::Path;
+use std::sync::Arc;
+
+/// The letters of Windows itself, which are easier to read than the thin ones of egui. They are on
+/// every PC, so Hermium doesn't have to bring them. The popups use them too.
+const LETTERS: &str = "segoeui.ttf";
+/// The same letters, a bit thicker.
+const THICK_LETTERS: &str = "seguisb.ttf";
 
 /// The roundness of every button and field.
 const CORNERS: CornerRadius = CornerRadius::same(6);
@@ -29,6 +38,19 @@ pub struct Colors {
     /// Deleting, and problems.
     pub danger: Color32,
 }
+
+/// Space gray and wing green.
+const GRAY: Colors = Colors {
+    background: Color32::from_rgb(0x18, 0x18, 0x1A),
+    card: Color32::from_rgb(0x23, 0x23, 0x25),
+    raised: Color32::from_rgb(0x30, 0x30, 0x33),
+    line: Color32::from_rgb(0x47, 0x47, 0x4A),
+    text: Color32::from_rgb(0xF5, 0xF5, 0xF7),
+    quiet_text: Color32::from_rgb(0xB5, 0xB5, 0xBA),
+    accent: Color32::from_rgb(0x1F, 0xC2, 0x8E),
+    text_on_accent: Color32::from_rgb(0x04, 0x21, 0x1A),
+    danger: Color32::from_rgb(0xFF, 0x94, 0x89),
+};
 
 /// Ink blue and wing green.
 const INK: Colors = Colors {
@@ -56,19 +78,6 @@ const PINE: Colors = Colors {
     danger: Color32::from_rgb(0xFF, 0xA1, 0x95),
 };
 
-/// Deep black and wing green.
-const BLACK: Colors = Colors {
-    background: Color32::from_rgb(0x08, 0x09, 0x0A),
-    card: Color32::from_rgb(0x15, 0x17, 0x18),
-    raised: Color32::from_rgb(0x25, 0x28, 0x2A),
-    line: Color32::from_rgb(0x36, 0x3A, 0x3D),
-    text: Color32::from_rgb(0xF3, 0xF5, 0xF4),
-    quiet_text: Color32::from_rgb(0xAE, 0xB4, 0xB3),
-    accent: Color32::from_rgb(0x1F, 0xC2, 0x8E),
-    text_on_accent: Color32::from_rgb(0x04, 0x21, 0x1A),
-    danger: Color32::from_rgb(0xFF, 0x8F, 0x85),
-};
-
 /// Plum and honey.
 const PLUM: Colors = Colors {
     background: Color32::from_rgb(0x23, 0x1B, 0x2C),
@@ -85,9 +94,9 @@ const PLUM: Colors = Colors {
 /// The colors of this look.
 pub fn colors(look: Look) -> &'static Colors {
     match look {
+        Look::Gray => &GRAY,
         Look::Ink => &INK,
         Look::Pine => &PINE,
-        Look::Black => &BLACK,
         Look::Plum => &PLUM,
     }
 }
@@ -101,8 +110,71 @@ pub fn apply(ui: &mut Ui, look: Look) {
     }
     let window = ui.ctx();
     window.set_theme(ThemePreference::Dark);
-    window.set_visuals_of(Theme::Dark, colors.visuals());
-    *ui.visuals_mut() = colors.visuals(); // the line above only counts from the next drawing on
+    window.style_mut_of(Theme::Dark, |style| {
+        style.visuals = colors.visuals();
+        sizes(style);
+    });
+    // The lines above only count from the next drawing on.
+    let style = ui.style_mut();
+    style.visuals = colors.visuals();
+    sizes(style);
+}
+
+/// Gives a window its letters. Call it once, before drawing anything. If Windows doesn't have the
+/// files, the letters of egui stay.
+pub fn load_letters(window: &Context) {
+    let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    window.set_fonts(letters(&Path::new(&windows).join("Fonts")));
+}
+
+/// The letters from this folder, in front of the ones of egui. Those still help out with signs that
+/// the others don't have.
+fn letters(folder: &Path) -> FontDefinitions {
+    let mut fonts = FontDefinitions::default();
+    let usual = fonts.families.get(&FontFamily::Proportional).cloned();
+    let usual = usual.unwrap_or_default();
+    for (family, file) in [
+        (FontFamily::Proportional, LETTERS),
+        (thick_family(), THICK_LETTERS),
+    ] {
+        let mut names = usual.clone();
+        if let Ok(font) = std::fs::read(folder.join(file)) {
+            let font = Arc::new(FontData::from_owned(font));
+            fonts.font_data.insert(file.to_string(), font);
+            names.insert(0, file.to_string());
+        }
+        fonts.families.insert(family, names);
+    }
+    fonts
+}
+
+/// What egui calls the thicker letters.
+fn thick_family() -> FontFamily {
+    FontFamily::Name("thick".into())
+}
+
+/// A text in thicker letters, for the name of something.
+pub fn thick(text: &str) -> RichText {
+    RichText::new(text).strong().family(thick_family())
+}
+
+/// The thicker letters, for text that isn't drawn with `thick`.
+pub fn thick_font(size: f32) -> FontId {
+    FontId::new(size, thick_family())
+}
+
+/// How big texts and buttons are.
+fn sizes(style: &mut Style) {
+    for (text, size, family) in [
+        (TextStyle::Heading, 18.0, thick_family()),
+        (TextStyle::Body, 14.0, FontFamily::Proportional),
+        (TextStyle::Button, 14.0, FontFamily::Proportional),
+        (TextStyle::Small, 13.0, FontFamily::Proportional), // hints and descriptions
+    ] {
+        style.text_styles.insert(text, FontId::new(size, family));
+    }
+    style.spacing.button_padding = vec2(12.0, 4.0);
+    style.spacing.interact_size.y = 32.0; // the height of buttons and fields
 }
 
 /// The button for what you most likely want to do. At most one per window.
@@ -170,8 +242,21 @@ mod tests {
     }
 
     #[test]
+    fn a_pc_without_the_letters_of_windows_keeps_the_ones_of_egui() {
+        let fonts = letters(Path::new("C:\\no such folder"));
+        for family in [FontFamily::Proportional, thick_family()] {
+            let names = &fonts.families[&family];
+            assert!(fonts.font_data.contains_key(&names[0])); // or there would be no text at all
+            assert!(names.iter().all(|name| fonts.font_data.contains_key(name)));
+        }
+        let fonts = letters(Path::new("C:\\Windows\\Fonts"));
+        assert_eq!(fonts.families[&FontFamily::Proportional][0], LETTERS);
+        assert_eq!(fonts.families[&thick_family()][0], THICK_LETTERS);
+    }
+
+    #[test]
     fn all_text_is_easy_to_read() {
-        for (text, behind) in [INK, PINE, BLACK, PLUM].iter().flat_map(|look| {
+        for (text, behind) in [GRAY, INK, PINE, PLUM].iter().flat_map(|look| {
             [
                 (look.text, look.background),
                 (look.text, look.card),

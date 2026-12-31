@@ -22,7 +22,7 @@ Want to help? Pick an unchecked item, open an issue to say you're on it, and see
 - [x] Choose the clip length and the hotkey
 - [x] Video format: H.264, H.265 or AV1
 - [x] Choose the capture folder (the `output_folder` setting, or **Choose...** in the settings window)
-- [x] Low memory: about 50 MB in total while recording at 1080p, and about 65 MB at 1440p (hard limit 150 MB)
+- [x] Low memory: about 55 MB in total while recording at 1080p, 70 MB at 1440p and 110 MB in 4K (hard limit 150 MB)
 - [x] Recording stops whenever Hermium stops; a second copy of Hermium can't break the first
 
 ## Version 1
@@ -101,7 +101,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 ### Phase 8: More sound options (medium)
 
 - [ ] Mic test
-- [ ] Mono-to-stereo fix for mono microphones
+- [x] Mono-to-stereo fix for mono microphones
 - [ ] Push-to-talk for the microphone
 - [ ] Separate track for one chosen app (for example a voice chat app)
 - [ ] Record only the game's sound (Windows 11 only): follows the game and its helper programs, and shows a message if nothing is heard
@@ -131,6 +131,9 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 ### Phase 11: Editor extras (medium to hard)
 
 - [ ] Timeline with bookmark markers
+- [ ] Undo, redo and zoom in the trim window
+- [ ] Save the picture you see as a screenshot
+- [ ] Split a clip and remove a part
 - [x] Mute single audio tracks
 - [ ] Crop for vertical video
 - [ ] Slow motion
