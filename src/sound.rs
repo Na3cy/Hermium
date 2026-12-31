@@ -408,18 +408,22 @@ impl<F: Write + Seek> Tape<F> {
     fn add_at(&mut self, at: i64, sound: &[u8]) -> std::io::Result<()> {
         let one = byte_count(1).min(sound.len());
         let late = at - self.written;
-        if late > GAP {
-            self.add_silence(at)?;
-        } else if late < -GAP {
-            // We already have this moment, so only keep what is new.
-            let known = byte_count((-late).min(sample_count(sound)));
-            return self.add(&sound[known..]);
+        if late.abs() > GAP {
+            return self.add_exactly_at(at, sound);
         } else if late > DRIFT {
             self.add(&sound[..one])?; // the first sample twice
         } else if late < -DRIFT {
             return self.add(&sound[one..]); // without the first sample
         }
         self.add(sound)
+    }
+
+    /// The same, but not even a little off. That can make a short silence or a small jump.
+    fn add_exactly_at(&mut self, at: i64, sound: &[u8]) -> std::io::Result<()> {
+        self.add_silence(at)?;
+        // What we already have of this moment is left out.
+        let known = byte_count((self.written - at).min(sample_count(sound)));
+        self.add(&sound[known..])
     }
 }
 
@@ -557,6 +561,8 @@ struct Device {
     /// Windows sets this off when there is new sound. Only used without Discord, because Windows
     /// then keeps only a few hundredths of a second for us.
     new_sound: Option<Owned<HANDLE>>,
+    /// Whether nothing came from it yet.
+    is_new: bool,
 }
 
 impl Device {
@@ -616,6 +622,7 @@ impl Device {
                 sound,
                 without,
                 new_sound,
+                is_new: true,
             })
         }
     }
@@ -674,15 +681,22 @@ impl Device {
             } else {
                 Moment(i64::try_from(played_at).unwrap_or(0)).samples_since(start)
             };
-            let added = if has_flag(AUDCLNT_BUFFERFLAGS_SILENT.0) || data.is_null() {
-                tape.add_at(at, &vec![0; bytes])
+            let sound = if has_flag(AUDCLNT_BUFFERFLAGS_SILENT.0) || data.is_null() {
+                Cow::Owned(vec![0; bytes])
             } else {
                 // SAFETY: Windows promises `count` samples at `data` until we give them back below.
                 let sound = unsafe { std::slice::from_raw_parts(data, bytes) };
                 match self.source {
-                    Source::Pc { .. } => tape.add_at(at, sound),
-                    Source::Microphone(_) => tape.add_at(at, &self.both_ears.put(sound)),
+                    Source::Pc { .. } => Cow::Borrowed(sound),
+                    Source::Microphone(_) => self.both_ears.put(sound),
                 }
+            };
+            // There is a small gap before the first sound anyway, so start in the right place.
+            // Otherwise it would take many small corrections to get there.
+            let added = if std::mem::take(&mut self.is_new) {
+                tape.add_exactly_at(at, &sound)
+            } else {
+                tape.add_at(at, &sound)
             };
             // SAFETY: gives back exactly what we got above. `data` is not used after this.
             unsafe { self.sound.ReleaseBuffer(count) }?;
@@ -919,6 +933,19 @@ mod tests {
             tape.add_silence(samples(500)).unwrap();
             tape.add_at(samples(500) + off_by, &packet).unwrap();
             assert_eq!(tape.written - samples(500), added, "off by {off_by}");
+        }
+    }
+
+    #[test]
+    fn a_new_device_starts_exactly_in_place() {
+        let packet = sound(1..11);
+        for off_by in [DRIFT + 1, -3] {
+            let mut tape = tape(samples(1000));
+            tape.add_silence(samples(500)).unwrap();
+            let at = samples(500) + off_by;
+            tape.add_exactly_at(at, &packet).unwrap();
+            assert_eq!(tape.written, at + 10);
+            assert_eq!(heard(&mut tape, at + 5, at + 10), [6, 7, 8, 9, 10]);
         }
     }
 
