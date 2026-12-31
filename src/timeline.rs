@@ -392,6 +392,10 @@ fn show_bar(ui: &mut Ui, line: Rect, view: &mut View) {
 fn draw_times(ui: &Ui, line: Rect, view: &View) {
     let font = TextStyle::Small.resolve(ui.style());
     let color = ui.visuals().weak_text_color();
+    let moment = |part: f64| view.from + view.span() * part;
+    // With tenths for all of them, or for none.
+    let whole = |part| time(moment(part)).ends_with(".0");
+    let short = [0.0, 0.25, 0.5, 0.75, 1.0].into_iter().all(whole);
     for (part, side) in [
         (0.0, Align2::LEFT_BOTTOM),
         (0.25, Align2::CENTER_BOTTOM),
@@ -399,10 +403,10 @@ fn draw_times(ui: &Ui, line: Rect, view: &View) {
         (0.75, Align2::CENTER_BOTTOM),
         (1.0, Align2::RIGHT_BOTTOM),
     ] {
-        let at = view.from + view.span() * part;
+        let at = moment(part);
+        let text = if short { short_time(at) } else { time(at) };
         let place = pos2(view.to_x(line, at), line.bottom() + TIMES);
-        ui.painter()
-            .text(place, side, short_time(at), font.clone(), color);
+        ui.painter().text(place, side, text, font.clone(), color);
     }
 }
 
