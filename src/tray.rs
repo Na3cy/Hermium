@@ -11,7 +11,7 @@
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
-use crate::log;
+use crate::{log, new_version};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -304,6 +304,13 @@ fn open_menu(window: HWND) {
             AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, line.as_ptr()); // Windows copies the text
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        if let Some(version) = new_version::to_get() {
+            let text = format!("Get Hermium {version}...\0");
+            let text: Vec<u16> = text.encode_utf16().collect();
+            let action = usize::try_from(crate::GET_NEW_VERSION).unwrap_or(0);
+            AppendMenuW(menu, MF_STRING, action, text.as_ptr());
+            AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        }
         for (action, text) in MENU {
             AppendMenuW(menu, MF_STRING, usize::try_from(action).unwrap_or(0), text);
         }

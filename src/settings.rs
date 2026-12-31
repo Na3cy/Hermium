@@ -111,6 +111,9 @@ pub struct Settings {
     pub storage_limit_gb: u32,
     /// Start Hermium automatically when you sign in to Windows.
     pub start_with_windows: bool,
+    /// Ask GitHub once a day if there is a new version of Hermium, and tell you about it.
+    /// Off by default, because Hermium only goes online if you want it to.
+    pub tell_new_version: bool,
 }
 
 /// The video formats Hermium can record in. Newer formats can look better for the same
@@ -347,6 +350,7 @@ impl Default for Settings {
             upload_limit_mb: 20,
             storage_limit_gb: 0,
             start_with_windows: false,
+            tell_new_version: false,
         }
     }
 }
@@ -788,6 +792,15 @@ mod tests {
             let error = Settings::from_json(&text).unwrap_err();
             assert!(matches!(error, SettingsError::RelativeFolder), "{folder}");
         }
+    }
+
+    #[test]
+    fn hermium_only_goes_online_if_you_turn_it_on() {
+        assert!(!Settings::default().tell_new_version);
+        let old = Settings::from_json(r#"{"clip_seconds": 30}"#).unwrap();
+        assert!(!old.tell_new_version);
+        let settings = Settings::from_json(r#"{"tell_new_version": true}"#).unwrap();
+        assert!(settings.tell_new_version);
     }
 
     #[test]
