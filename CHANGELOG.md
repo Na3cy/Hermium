@@ -11,6 +11,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - **My clips...** shows your clips as cards, grouped by day, with a bigger picture and the length of every clip. Click the
   picture to play a clip. **Rename** and **Delete** are behind the three dots.
+- A clip in **My clips...** shows on its own card how far shrinking is. At the bottom, you see how much room your clips
+  take, also as a bar if you have a storage limit, and there is a button for the folder.
 
 ## [0.1.0-beta.6] - 2026-12-30
 
