@@ -25,6 +25,13 @@ const PROCESSOR_BITRATE: u32 = 12;
 /// them up to twice as big as asked, so this is the way to a really small one.
 pub const SMALLEST: [&str; 4] = ["-rate_control", "quality", "-quality", "10"];
 
+/// What `NVIDIA_CARD` is called in FFmpeg's other instructions.
+pub const NVIDIA_NAME: &str = "nvidia";
+/// Tells FFmpeg to use the NVIDIA card (0x10de is NVIDIA's number) for Direct3D 11 too. Many laptops
+/// have a second graphics chip. If Windows picks that one, the pictures are in its memory, where
+/// NVENC can't read them, and FFmpeg stops.
+pub const NVIDIA_CARD: [&str; 2] = ["-init_hw_device", "d3d11va=nvidia:,vendor_id=0x10de"];
+
 /// What to tell people whose PC can't make videos at all.
 pub const NO_ENCODER: &str = "this PC has no video encoder that Hermium can use. It needs an NVIDIA graphics card, \
      or the encoder that comes with Windows. On an N edition of Windows, install Microsoft's free \

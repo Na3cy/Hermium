@@ -101,7 +101,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 ### Phase 8: More sound options (medium)
 
 - [ ] Mic test
-- [ ] Mono-to-stereo fix for mono microphones
+- [x] Mono-to-stereo fix for mono microphones
 - [ ] Push-to-talk for the microphone
 - [ ] Separate track for one chosen app (for example a voice chat app)
 - [ ] Record only the game's sound (Windows 11 only): follows the game and its helper programs, and shows a message if nothing is heard

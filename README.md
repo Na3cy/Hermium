@@ -93,7 +93,7 @@ and press **Save**.
 To check the download, compare its SHA-256 with `SHA256SUMS.txt` on the release page:
 
 ```powershell
-Get-FileHash .\hermium-0.1.0-beta.5-setup.exe
+Get-FileHash .\hermium-0.1.0-beta.6-setup.exe
 ```
 
 Uninstalling (Windows Settings, Apps) removes Hermium but never your clips.
