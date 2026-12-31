@@ -7,6 +7,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A clip that is small enough for Discord has **Copy for Discord** in **My clips...**. Click it, and paste the clip in
+  a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
+
 ### Changed
 
 - **My clips...** shows your clips as cards, grouped by day, with a bigger picture and the length of every clip. Click the
