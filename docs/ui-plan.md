@@ -2,7 +2,8 @@
 
 **Status:** a draft for N, A and Y to agree on. The colors are chosen (see [Colors](#colors)), and the
 three windows and the popups have all four looks to choose from (`src/style.rs`). The settings window has the new cards, rows
-and switches (`src/parts.rs`), and a list of its pages on the left with our own icons (`src/icons.rs`). The rest isn't built yet.
+and switches (`src/parts.rs`), and a list of its pages on the left with our own icons (`src/icons.rs`).
+The popups have their new look and icons. The rest isn't built yet.
 
 This plan says how Hermium's windows should look, feel and fit together, so every window we
 build from now on looks like the same app. It is based on what Medal's app does well, on
@@ -134,12 +135,13 @@ section of its own, between Clips and Video: **Hotkeys**.
 - **Save as a new clip** as the main button. The original always stays.
 - **Start here** and **End here** cut at the picture you see now. You can also type the times.
 
-More tools come later, in one row between the player and the timeline:
+The tools are in one row between the player and the timeline. Undo, redo and zoom are built, the
+others come later:
 
 | Tool | What it does |
 | --- | --- |
 | Undo and redo | Take back a change to the cut or the sounds, or make it again. Also Ctrl+Z and Ctrl+Y |
-| Zoom in, zoom out, whole clip | Stretch the timeline, so a short moment is easy to hit |
+| Zoom in, zoom out, whole clip | Stretch the timeline, so a short moment is easy to hit. Also **+**, **-** and **0** |
 | Save picture | Saves the picture you see now next to the clip |
 | Split | Cuts the clip in two at the white line |
 | Remove part | Takes out the part with the white line in it, for example a boring middle. It can be put back until you save |

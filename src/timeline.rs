@@ -2,8 +2,8 @@
 
 use crate::style;
 use eframe::egui::{
-    Align2, Color32, CornerRadius, CursorIcon, EventFilter, Key, Pos2, Rect, Response, Sense,
-    Stroke, StrokeKind, TextStyle, Ui, WidgetInfo, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, EventFilter, InputState, Key, Pos2, Rect, Response,
+    Sense, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo, pos2, vec2,
 };
 
 /// The shortest clip you can make, in seconds.
@@ -13,10 +13,21 @@ const HEIGHT: f32 = 76.0;
 /// How wide the two handles are. You can grab them a bit next to it too.
 const HANDLE: f32 = 12.0;
 /// The room for the times under the timeline.
-const TIMES: f32 = 24.0;
+const TIMES: f32 = 36.0;
+/// The thin bar between the timeline and the times. It shows which part you see when zoomed in.
+const BAR: f32 = 6.0;
+/// The most you can zoom in: until you see this many seconds, but not more often than this.
+const CLOSEST: f64 = 3.0;
+const MOST_STEPS: usize = 10;
 /// How far the arrow keys go, and the page keys, in seconds.
 const STEP: f64 = 0.1;
 const BIG_STEP: f64 = 5.0;
+const KEYS: [(Key, f64); 4] = [
+    (Key::ArrowLeft, -STEP),
+    (Key::ArrowRight, STEP),
+    (Key::PageDown, -BIG_STEP),
+    (Key::PageUp, BIG_STEP),
+];
 
 /// What you can move on the timeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -66,6 +77,112 @@ impl Cut {
     }
 }
 
+/// The part of the clip that you see on the timeline.
+#[derive(Debug, Clone, PartialEq)]
+pub struct View {
+    length: f64,
+    /// How often you zoomed in. Each time shows half as much.
+    step: usize,
+    /// The first moment you see, in seconds.
+    from: f64,
+    /// The last moment the timeline made sure that you see it.
+    seen: f64,
+}
+
+impl View {
+    /// Shows the whole clip.
+    pub fn new(length: f64) -> View {
+        View {
+            length,
+            step: 0,
+            from: 0.0,
+            seen: 0.0,
+        }
+    }
+
+    /// How often you can zoom in.
+    pub fn steps(&self) -> usize {
+        (1..=MOST_STEPS)
+            .take_while(|step| self.length / times_bigger(*step) >= CLOSEST)
+            .count()
+    }
+
+    pub fn can_zoom_in(&self) -> bool {
+        self.step < self.steps()
+    }
+
+    pub fn is_whole(&self) -> bool {
+        self.step == 0
+    }
+
+    /// Like `4×`.
+    pub fn name(&self) -> String {
+        format!("{}×", times_bigger(self.step))
+    }
+
+    /// Shows half as much, with this moment in the middle.
+    pub fn zoom_in(&mut self, now: f64) {
+        self.zoom((self.step + 1).min(self.steps()), now);
+    }
+
+    /// Shows twice as much.
+    pub fn zoom_out(&mut self, now: f64) {
+        self.zoom(self.step.saturating_sub(1), now);
+    }
+
+    pub fn show_all(&mut self) {
+        self.zoom(0, 0.0);
+    }
+
+    fn zoom(&mut self, step: usize, now: f64) {
+        self.step = step;
+        self.go_to(now - self.span() / 2.0);
+    }
+
+    /// How many seconds you see.
+    fn span(&self) -> f64 {
+        self.length / times_bigger(self.step)
+    }
+
+    /// Starts at this moment, or as close to it as it can.
+    fn go_to(&mut self, from: f64) {
+        self.from = from.clamp(0.0, self.length - self.span());
+    }
+
+    /// Moves along if this is a new moment and you don't see it, like while the clip is playing.
+    fn follow(&mut self, now: f64) {
+        if (now - self.seen).abs() < 1e-9 {
+            return; // or you couldn't look at another part
+        }
+        self.seen = now;
+        if now > self.from + self.span() {
+            self.go_to(now - self.span() * 0.1);
+        } else if now < self.from {
+            self.go_to(now - self.span() * 0.5);
+        }
+    }
+
+    /// Where a moment is on the timeline. It can be outside of what you see.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a place in a window doesn't need more"
+    )]
+    fn to_x(&self, line: Rect, at: f64) -> f32 {
+        line.left() + line.width() * ((at - self.from) / self.span().max(0.01)) as f32
+    }
+
+    /// The moment at this place, in steps of a tenth of a second, like the times you see.
+    fn to_seconds(&self, line: Rect, place: Pos2) -> f64 {
+        let part = f64::from((place.x - line.left()) / line.width().max(1.0));
+        round(self.from + part.clamp(0.0, 1.0) * self.span())
+    }
+}
+
+/// How many times bigger everything is after zooming in this often.
+fn times_bigger(step: usize) -> f64 {
+    f64::from(1_u32 << step.min(MOST_STEPS))
+}
+
 /// What someone did with the timeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Did {
@@ -74,19 +191,26 @@ pub enum Did {
     Space,
 }
 
-/// Draws the timeline. `wave` is how loud the clip is from its start to its end, from 0 to 1.
-pub fn show(ui: &mut Ui, cut: &mut Cut, wave: &[f32]) -> Option<Did> {
+/// Draws the timeline. `wave` comes from `wave.rs`: how loud the clip is, for each step of `view`.
+pub fn show(ui: &mut Ui, cut: &mut Cut, view: &mut View, wave: &[Vec<f32>]) -> Option<Did> {
     let before = cut.clone();
     let size = vec2(ui.available_width(), HEIGHT + TIMES);
     let (all, _) = ui.allocate_exact_size(size, Sense::hover());
     // A handle at the start or the end of the clip needs room next to the line.
     let mut line = all.shrink2(vec2(HANDLE, 0.0));
     line.set_height(HEIGHT);
+    show_bar(ui, line, view);
+    draw_times(ui, line, view);
+
+    // Zoomed in, a part of it is outside. You can't see or grab that part.
+    let whole_window = ui.clip_rect();
+    let seen = Rect::from_x_y_ranges(all.x_range().expand(2.0), line.y_range().expand(4.0));
+    ui.set_clip_rect(seen.intersect(whole_window));
 
     // The handles come later, so they are on top of the rest.
-    let now = move_mark(ui, line, cut, Mark::Now, line);
-    let handle = |cut: &Cut, mark| {
-        let x = to_x(line, cut.length, cut.get(mark));
+    let now = move_mark(ui, line, view, cut, Mark::Now, line);
+    let handle = |view: &View, cut: &Cut, mark| {
+        let x = view.to_x(line, cut.get(mark));
         let place = Rect::from_min_size(pos2(x, line.top()), vec2(HANDLE, HEIGHT));
         match mark {
             Mark::Start => place.translate(vec2(-HANDLE, 0.0)),
@@ -94,22 +218,25 @@ pub fn show(ui: &mut Ui, cut: &mut Cut, wave: &[f32]) -> Option<Did> {
         }
     };
     let grabbed = [Mark::Start, Mark::End].map(|mark| {
-        let place = handle(cut, mark).expand2(vec2(4.0, 0.0));
-        let grabbed = move_mark(ui, line, cut, mark, place);
+        let place = handle(view, cut, mark).expand2(vec2(4.0, 0.0));
+        let grabbed = move_mark(ui, line, view, cut, mark, place);
         grabbed.on_hover_cursor(CursorIcon::ResizeHorizontal)
     });
 
     let chosen = now.has_focus() || grabbed.iter().any(Response::has_focus);
     let space = chosen && ui.input(|input| input.key_pressed(Key::Space));
 
-    draw_wave(ui, line, cut, wave);
-    let places = [Mark::Start, Mark::End].map(|mark| handle(cut, mark));
+    view.follow(cut.now);
+    let view = &*view;
+    let handle = |mark| handle(view, cut, mark);
+    draw_wave(ui, line, view, cut, wave.get(view.step));
+    let places = [Mark::Start, Mark::End].map(handle);
     draw_kept_part(ui, places, &grabbed);
-    let now = to_x(line, cut.length, cut.now);
+    let now = view.to_x(line, cut.now);
     let place = Rect::from_center_size(pos2(now, line.center().y), vec2(2.0, HEIGHT + 8.0));
     ui.painter()
         .rect_filled(place, 1.0, ui.visuals().text_color());
-    draw_times(ui, line, cut.length);
+    ui.set_clip_rect(whole_window);
     if *cut == before {
         space.then_some(Did::Space)
     } else {
@@ -117,15 +244,27 @@ pub fn show(ui: &mut Ui, cut: &mut Cut, wave: &[f32]) -> Option<Did> {
     }
 }
 
+/// Whether someone may be in the middle of moving something, with the mouse or the keyboard.
+pub fn is_moving(input: &InputState) -> bool {
+    input.pointer.any_down() || KEYS.iter().any(|(key, _)| input.key_down(*key))
+}
+
 /// Moves a mark with the mouse or the keyboard. `place` is where you can grab it.
-fn move_mark(ui: &mut Ui, line: Rect, cut: &mut Cut, mark: Mark, place: Rect) -> Response {
+fn move_mark(
+    ui: &mut Ui,
+    line: Rect,
+    view: &View,
+    cut: &mut Cut,
+    mark: Mark,
+    place: Rect,
+) -> Response {
     let id = ui.scope_id().with(mark);
     let grabbed = ui.interact(place, id, Sense::click_and_drag());
     // A quick click can be over before the next drawing, so ask for that too.
     if (grabbed.is_pointer_button_down_on() || grabbed.clicked())
         && let Some(mouse) = grabbed.interact_pointer_pos()
     {
-        let to = to_seconds(line, cut.length, mouse);
+        let to = view.to_seconds(line, mouse);
         if (to - cut.get(mark)).abs() > 1e-9 {
             cut.set(mark, to);
         }
@@ -138,13 +277,7 @@ fn move_mark(ui: &mut Ui, line: Rect, cut: &mut Cut, mark: Mark, place: Rect) ->
             ..EventFilter::default()
         };
         ui.memory_mut(|memory| memory.set_focus_lock_filter(id, keys));
-        let steps = [
-            (Key::ArrowLeft, -STEP),
-            (Key::ArrowRight, STEP),
-            (Key::PageDown, -BIG_STEP),
-            (Key::PageUp, BIG_STEP),
-        ];
-        for (key, step) in steps {
+        for (key, step) in KEYS {
             let times = ui
                 .input_mut(|input| input.count_and_consume_key(eframe::egui::Modifiers::NONE, key));
             for _ in 0..times {
@@ -163,20 +296,24 @@ fn move_mark(ui: &mut Ui, line: Rect, cut: &mut Cut, mark: Mark, place: Rect) ->
 }
 
 /// How loud the clip is. What you don't keep is darker.
-fn draw_wave(ui: &Ui, line: Rect, cut: &Cut, wave: &[f32]) {
+fn draw_wave(ui: &Ui, line: Rect, view: &View, cut: &Cut, wave: Option<&Vec<f32>>) {
     let visuals = ui.visuals();
     let (kept, gone) = (visuals.weak_text_color(), visuals.window_stroke.color);
-    let painter = ui.painter();
+    let painter = ui.painter().with_clip_rect(line.intersect(ui.clip_rect()));
     painter.rect_filled(line, CornerRadius::same(4), visuals.window_fill);
-    if wave.is_empty() {
+    let Some(wave) = wave else {
         painter.hline(line.x_range(), line.center().y, Stroke::new(1.0, gone));
         return;
-    }
-    let step = line.width() / count(wave.len());
-    let first = to_x(line, cut.length, cut.start);
-    let last = to_x(line, cut.length, cut.end);
+    };
+    let (left, right) = (view.to_x(line, 0.0), view.to_x(line, cut.length));
+    let step = (right - left) / count(wave.len());
+    let first = view.to_x(line, cut.start);
+    let last = view.to_x(line, cut.end);
     for (number, loud) in wave.iter().enumerate() {
-        let x = line.left() + (count(number) + 0.5) * step;
+        let x = left + (count(number) + 0.5) * step;
+        if !line.x_range().expand(step).contains(x) {
+            continue;
+        }
         let height = (loud * (HEIGHT - 16.0)).max(2.0);
         let bar = Rect::from_center_size(pos2(x, line.center().y), vec2(step * 0.6, height));
         let color = if (first..=last).contains(&x) {
@@ -218,10 +355,47 @@ fn draw_kept_part(ui: &Ui, [start, end]: [Rect; 2], grabbed: &[Response; 2]) {
     }
 }
 
-/// Five times under the timeline, from the start to the end of the clip.
-fn draw_times(ui: &Ui, line: Rect, length: f64) {
+/// The bar that shows which part of the clip you see. Drag it to see another part.
+fn show_bar(ui: &mut Ui, line: Rect, view: &mut View) {
+    if view.is_whole() {
+        return;
+    }
+    let place = Rect::from_min_size(line.left_bottom() + vec2(0.0, 7.0), vec2(line.width(), BAR));
+    let visuals = ui.visuals();
+    let (back, front) = (visuals.window_fill, visuals.weak_text_color());
+    // Not for the Tab key: with the keyboard, the timeline moves along with what you do.
+    let id = ui.scope_id().with("the part you see");
+    let bar = ui.interact(
+        place.expand2(vec2(0.0, 4.0)),
+        id,
+        Sense::CLICK | Sense::DRAG,
+    );
+    let seconds = |x: f32| f64::from(x / line.width().max(1.0)) * view.length;
+    if let Some(mouse) = bar.interact_pointer_pos() {
+        let at = seconds(mouse.x - line.left());
+        let pressed = ui.input(|input| input.pointer.any_pressed()) || bar.clicked();
+        if pressed && !(view.from..=view.from + view.span()).contains(&at) {
+            view.go_to(at - view.span() / 2.0);
+        } else if bar.dragged() {
+            view.go_to(view.from + seconds(bar.drag_delta().x));
+        }
+    }
+    let seen = |part: f64| place.left() + place.width() * to_f32(part / view.length);
+    let (from, to) = (seen(view.from), seen(view.from + view.span()));
+    let to = to.max(from + BAR); // so you can always see and grab it
+    ui.painter().rect_filled(place, BAR / 2.0, back);
+    let part = Rect::from_x_y_ranges(from..=to, place.y_range());
+    ui.painter().rect_filled(part, BAR / 2.0, front);
+}
+
+/// Five times under the timeline, from the first to the last moment you see.
+fn draw_times(ui: &Ui, line: Rect, view: &View) {
     let font = TextStyle::Small.resolve(ui.style());
     let color = ui.visuals().weak_text_color();
+    let moment = |part: f64| view.from + view.span() * part;
+    // With tenths for all of them, or for none.
+    let whole = |part| time(moment(part)).ends_with(".0");
+    let short = [0.0, 0.25, 0.5, 0.75, 1.0].into_iter().all(whole);
     for (part, side) in [
         (0.0, Align2::LEFT_BOTTOM),
         (0.25, Align2::CENTER_BOTTOM),
@@ -229,26 +403,19 @@ fn draw_times(ui: &Ui, line: Rect, length: f64) {
         (0.75, Align2::CENTER_BOTTOM),
         (1.0, Align2::RIGHT_BOTTOM),
     ] {
-        let at = length * part;
-        let place = pos2(to_x(line, length, at), line.bottom() + TIMES);
-        ui.painter()
-            .text(place, side, short_time(at), font.clone(), color);
+        let at = moment(part);
+        let text = if short { short_time(at) } else { time(at) };
+        let place = pos2(view.to_x(line, at), line.bottom() + TIMES);
+        ui.painter().text(place, side, text, font.clone(), color);
     }
 }
 
-/// Where a moment is on the timeline.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "a place in a window doesn't need more"
 )]
-fn to_x(line: Rect, length: f64, at: f64) -> f32 {
-    line.left() + line.width() * (at / length.max(0.01)) as f32
-}
-
-/// The moment at this place, in steps of a tenth of a second, like the times you see.
-fn to_seconds(line: Rect, length: f64, place: Pos2) -> f64 {
-    let part = f64::from((place.x - line.left()) / line.width().max(1.0));
-    round(part.clamp(0.0, 1.0) * length)
+fn to_f32(number: f64) -> f32 {
+    number as f32
 }
 
 /// In steps of a tenth of a second.
@@ -256,7 +423,7 @@ pub fn round(seconds: f64) -> f64 {
     (seconds * 10.0).round() / 10.0
 }
 
-#[expect(clippy::cast_precision_loss, reason = "a few hundred at most")]
+#[expect(clippy::cast_precision_loss, reason = "never that many")]
 fn count(number: usize) -> f32 {
     number as f32
 }
@@ -345,9 +512,50 @@ mod tests {
     #[test]
     fn a_place_on_the_timeline_is_a_moment() {
         let line = Rect::from_min_size(pos2(100.0, 0.0), vec2(600.0, HEIGHT));
-        assert_eq!(to_seconds(line, 30.0, pos2(400.0, 5.0)), 15.0);
-        assert_eq!(to_seconds(line, 30.0, pos2(0.0, 5.0)), 0.0);
-        assert_eq!(to_seconds(line, 30.0, pos2(900.0, 5.0)), 30.0);
-        assert!((to_x(line, 30.0, 15.0) - 400.0).abs() < 0.01);
+        let mut view = View::new(30.0);
+        assert_eq!(view.to_seconds(line, pos2(400.0, 5.0)), 15.0);
+        assert_eq!(view.to_seconds(line, pos2(0.0, 5.0)), 0.0);
+        assert_eq!(view.to_seconds(line, pos2(900.0, 5.0)), 30.0);
+        assert!((view.to_x(line, 15.0) - 400.0).abs() < 0.01);
+
+        view.zoom_in(20.0); // now it shows 12.5 to 27.5
+        assert_eq!(view.to_seconds(line, pos2(400.0, 5.0)), 20.0);
+        assert_eq!(view.to_seconds(line, pos2(0.0, 5.0)), 12.5);
+        assert!((view.to_x(line, 27.5) - 700.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn zooming_in_shows_half_as_much_each_time() {
+        let mut view = View::new(30.0);
+        assert_eq!((view.steps(), view.name()), (3, "1×".into()));
+        view.zoom_in(1.0); // too close to the start to be in the middle
+        assert_eq!((view.from, view.span()), (0.0, 15.0));
+        for _ in 0..5 {
+            view.zoom_in(20.0);
+        }
+        assert_eq!((view.from, view.span()), (18.125, 3.75));
+        assert_eq!(view.name(), "8×");
+        assert!(!view.can_zoom_in());
+        view.zoom_out(29.0);
+        assert_eq!((view.from, view.span()), (22.5, 7.5));
+        view.show_all();
+        assert_eq!((view.from, view.is_whole()), (0.0, true));
+
+        assert_eq!(View::new(2.0).steps(), 0); // short enough already
+        assert_eq!(View::new(100_000.0).steps(), MOST_STEPS);
+    }
+
+    #[test]
+    fn the_timeline_moves_along_but_lets_you_look_around() {
+        let mut view = View::new(80.0);
+        view.zoom_in(0.0);
+        view.zoom_in(0.0);
+        view.follow(20.5); // just after the end of what you see
+        assert_eq!(view.from, 18.5);
+        view.go_to(50.0); // you drag the bar
+        view.follow(20.5);
+        assert_eq!(view.from, 50.0);
+        view.follow(20.6); // and then you go on
+        assert_eq!(round(view.from), 10.6);
     }
 }

@@ -47,24 +47,25 @@ The highest numbers on 31 December 2026, for Hermium and everything it starts:
 | While recording | 54 MB | 68 MB | 109 MB |
 | Saving a clip while recording | 63 MB | 78 MB | 119 MB |
 | After a recording | 2 MB | 2 MB | 2 MB |
-| Trim playing a clip, not recording | 77 MB | 102 MB | 156 MB |
-| Trim playing a clip while recording | 128 MB | 167 MB | 263 MB |
+| Trim playing a clip, not recording | 69 MB | 79 MB | 113 MB |
+| Trim playing a clip while recording | 121 MB | 144 MB | 220 MB |
 
 - **PC:** RTX 5060 Ti, AMD Ryzen 5 9600X, Windows 11, two 1080p screens. For 1440p and 4K, Hermium scaled the
   picture up. We haven't tried a real 4K screen yet.
 - **Settings:** `quality_preset` custom, `resolution` 1080p, 1440p or 2160p, `bitrate_mbps` 20, 30 or 60, `codec`
   h264, `fps` 60, `frame_rate_mode` constant, no microphone, the PC's sound on.
 - **Not in a game:** Hermium recorded the desktop, with a small moving square on it.
-- **Trim** played a clip in the same size as the recording. With a 1080p recording and a 4K clip it was 206 MB, and
-  with H.265 and 4K for both 291 MB.
+- **Trim** played a new clip in the same size as the recording. Clips from beta 6 and older need more: 77, 102 and
+  156 MB without a recording, and 128, 167 and 263 MB with one. With an older 4K clip and a 1080p recording it was
+  206 MB, and with H.265 and 4K for both 291 MB.
 - **Shrinking** a clip while recording at 1080p: 99 MB for a 1080p clip, and 110 MB for a 4K clip.
 
 ### The known exception
 
-Trim may go over the 150 MB limit while it plays a 1440p or 4K clip during a recording, and a little with a 4K clip
-without one. It has to unpack the pictures to show them, and in 4K each one is four times as big as in 1080p. Not many
-people trim while they record, and Hermium gives the memory back when you close Trim. If you change Trim, measure it
-again and update the table.
+Trim may go over the 150 MB limit while it plays a 4K clip during a recording. With a clip from beta 6 or older, that
+is also true for 1440p, and a little for 4K without a recording. It has to unpack the pictures to show them, and in 4K
+each one is four times as big as in 1080p. Not many people trim while they record, and Hermium gives the memory back
+when you close Trim. If you change Trim, measure it again and update the table.
 
 ## How we measured
 
