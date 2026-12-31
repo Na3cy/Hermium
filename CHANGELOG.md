@@ -7,8 +7,17 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A clip that is small enough for Discord has **Copy for Discord** in **My clips...**. Click it, and paste the clip in
+  a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
+
 ### Changed
 
+- **My clips...** shows your clips as cards, grouped by day, with a bigger picture and the length of every clip. Click the
+  picture to play a clip. **Rename** and **Delete** are behind the three dots.
+- A clip in **My clips...** shows on its own card how far shrinking is. At the bottom, you see how much room your clips
+  take, also as a bar if you have a storage limit, and there is a button for the folder.
 - The settings window has a page for each kind of setting, with a list of them on the left. You choose a look from
   small pictures of its colors, **Undo changes** goes back to what you saved last, and the Tab key scrolls along.
 - The settings window is calmer: there are no lines around and inside the boxes anymore. Only what you can type in has
@@ -18,7 +27,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   **Hotkeys** page tells you if two hotkeys are the same, and a button turns a hotkey off.
 - Every quality in the settings says how much space a 30-second clip and an hour take.
 
-## [0.1.0-beta.6] - 2026-12-30
+## [0.1.0-beta.6] - 2026-12-31
 
 The sixth test version. Hermium can record a whole match or every game from start to end, and you can pause it and set
 bookmarks. It works on laptops with two graphics chips, knows many more games, and has a new look.
