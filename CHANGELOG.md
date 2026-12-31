@@ -7,6 +7,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **My clips...** shows your clips as cards, grouped by day, with a bigger picture and the length of every clip. Click the
+  picture to play a clip. **Rename** and **Delete** are behind the three dots.
+
 ## [0.1.0-beta.6] - 2026-12-30
 
 The sixth test version. Hermium can record a whole match or every game from start to end, and you can pause it and set
