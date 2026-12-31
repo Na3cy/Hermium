@@ -97,7 +97,7 @@ fn show_crashes() {
         log::problem(&format!("crash: {crash}"));
         message_box::show_error(&format!(
             "Something went wrong inside Hermium. Please start it again, and report this at \
-             https://github.com/Na3cy/Hermium/issues\n\n{crash}"
+             https://github.com/Novoah/Hermium/issues\n\n{crash}"
         ));
     }));
 }
@@ -1256,7 +1256,7 @@ fn after_stopping(problem: &str) -> (&'static str, &'static str) {
     } else {
         (
             "The recording stopped. Starting it again",
-            "Please report it at https://github.com/Na3cy/Hermium/issues",
+            "Please report it at https://github.com/Novoah/Hermium/issues",
         )
     }
 }
