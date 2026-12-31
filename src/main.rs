@@ -1767,9 +1767,7 @@ fn game_list(settings: &Settings) -> Result<Option<Vec<Game>>, String> {
 fn sources(settings: &Settings) -> Vec<Source> {
     let mut sources = Vec::new();
     if settings.game_sound {
-        sources.push(Source::Pc {
-            discord: settings.discord_sound,
-        });
+        sources.push(Source::Pc(settings.pc_sound));
     }
     if !settings.microphone.is_empty() {
         sources.push(Source::Microphone(settings.microphone.clone()));

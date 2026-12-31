@@ -7,8 +7,8 @@
 use crate::folder_picker::{self, Choice};
 use crate::hotkey::Hotkey;
 use crate::settings::{
-    AspectRatio, Codec, ExtraHotkey, FrameRateMode, Look, MAX_VOLUME, QualityPreset, Resolution,
-    Settings,
+    AspectRatio, Codec, ExtraHotkey, FrameRateMode, Look, MAX_VOLUME, PcSound, QualityPreset,
+    Resolution, Settings,
 };
 use crate::{log, parts, screens, shell, sound, style, window};
 use eframe::egui::{self, Align, Button, ComboBox, DragValue, Layout, Slider, TextEdit, Ui};
@@ -384,12 +384,21 @@ impl SettingsWindow {
                 &mut settings.game_sound,
                 None,
             );
-            parts::switch_row(
+            let about = if settings.game_sound {
+                "Without Discord, your friends are not in your clips. Discord in a browser stays in."
+            } else {
+                "Turn on your PC's sound first."
+            };
+            choice_if(
+                settings.game_sound,
                 ui,
-                "Include Discord in clips",
-                "When this is off, clips have no sound of the Discord app. Discord in a browser stays in.",
-                &mut settings.discord_sound,
-                (!settings.game_sound).then_some("Clips have no PC sound now"),
+                "Which sound",
+                about,
+                &mut settings.pc_sound,
+                &[
+                    (PcSound::Everything, "Everything you hear"),
+                    (PcSound::NoDiscord, "Everything except Discord"),
+                ],
             );
             microphone(ui, &self.microphones, &mut settings.microphone);
             // Without a microphone there is nothing to make louder.
@@ -487,17 +496,32 @@ fn choice<T: Copy + PartialEq>(
     value: &mut T,
     options: &[(T, &str)],
 ) {
+    choice_if(true, ui, name, about, value, options);
+}
+
+/// The same, but gray and not to change if it is not `on`.
+fn choice_if<T: Copy + PartialEq>(
+    on: bool,
+    ui: &mut Ui,
+    name: &str,
+    about: &str,
+    value: &mut T,
+    options: &[(T, &str)],
+) {
     let current = options.iter().find(|(option, _)| option == value);
     parts::row(ui, name, about, CHOICE, |ui| {
-        ComboBox::from_id_salt(name)
-            .width(CHOICE)
-            .selected_text(current.map_or("", |(_, text)| text))
-            .show_ui(ui, |ui| {
-                for (option, text) in options {
-                    ui.selectable_value(value, *option, *text);
-                }
-            })
-            .response
+        let list = |ui: &mut Ui| {
+            ComboBox::from_id_salt(name)
+                .width(CHOICE)
+                .selected_text(current.map_or("", |(_, text)| text))
+                .show_ui(ui, |ui| {
+                    for (option, text) in options {
+                        ui.selectable_value(value, *option, *text);
+                    }
+                })
+                .response
+        };
+        ui.add_enabled_ui(on, list).inner
     });
 }
 

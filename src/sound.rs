@@ -17,6 +17,7 @@
 #![allow(unsafe_code)]
 #![allow(clippy::inline_always)] // in the code that `#[implement]` writes for us
 
+use crate::settings::PcSound;
 use crate::{games, log};
 use std::borrow::Cow;
 use std::fs::File;
@@ -113,8 +114,8 @@ pub enum SoundError {
     #[error("the microphone doesn't work: {0}")]
     Microphone(#[source] windows::core::Error),
     #[error(
-        "Windows couldn't leave Discord out, which needs Windows 11. You can include Discord in \
-         the settings, under Sound: {0}"
+        "Windows couldn't leave Discord out, which needs Windows 11. You can choose \
+         Everything you hear in the settings, under Sound: {0}"
     )]
     Discord(#[source] windows::core::Error),
     #[error("Windows did not give access to the PC's sound: {0}")]
@@ -133,9 +134,9 @@ impl SoundError {
             code == ERROR_NOT_FOUND.to_hresult(),
         );
         match source {
-            Source::Pc { .. } if taken => SoundError::OutputTaken,
-            Source::Pc { .. } if missing => SoundError::NoOutput,
-            Source::Pc { .. } => SoundError::Windows(error),
+            Source::Pc(_) if taken => SoundError::OutputTaken,
+            Source::Pc(_) if missing => SoundError::NoOutput,
+            Source::Pc(_) => SoundError::Windows(error),
             Source::Microphone(_) if taken => SoundError::MicrophoneTaken,
             Source::Microphone(_) if missing => SoundError::NoMicrophone,
             Source::Microphone(_) if code == E_ACCESSDENIED => SoundError::MicrophoneBlocked,
@@ -154,7 +155,7 @@ pub const CALLS_MICROPHONE: &str = "calls";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     /// Everything you hear, with or without the Discord app.
-    Pc { discord: bool },
+    Pc(PcSound),
     /// The microphone with this name, [`DEFAULT_MICROPHONE`] or [`CALLS_MICROPHONE`].
     Microphone(String),
 }
@@ -163,7 +164,7 @@ impl Source {
     /// The file it is recorded into.
     fn file_name(&self) -> &'static str {
         match self {
-            Source::Pc { .. } => "sound.pcm",
+            Source::Pc(_) => "sound.pcm",
             Source::Microphone(_) => "microphone.pcm",
         }
     }
@@ -257,7 +258,7 @@ impl Sound {
     /// What its track in a clip is called.
     pub fn track_name(&self) -> &'static str {
         match self.source {
-            Source::Pc { .. } => "PC sound",
+            Source::Pc(_) => "PC sound",
             Source::Microphone(_) => "Microphone",
         }
     }
@@ -580,7 +581,7 @@ impl Device {
         // Let Windows convert it to `format`.
         let mut flags =
             AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-        if matches!(source, Source::Pc { .. }) {
+        if matches!(source, Source::Pc(_)) {
             flags |= AUDCLNT_STREAMFLAGS_LOOPBACK; // a copy of what is played
         }
         let without = to_leave_out(source)?;
@@ -687,7 +688,7 @@ impl Device {
                 // SAFETY: Windows promises `count` samples at `data` until we give them back below.
                 let sound = unsafe { std::slice::from_raw_parts(data, bytes) };
                 match self.source {
-                    Source::Pc { .. } => Cow::Borrowed(sound),
+                    Source::Pc(_) => Cow::Borrowed(sound),
                     Source::Microphone(_) => self.both_ears.put(sound),
                 }
             };
@@ -715,7 +716,7 @@ impl Drop for Device {
 /// The process number of Discord, if it is running and must not be in the sound.
 fn to_leave_out(source: &Source) -> std::io::Result<Option<u32>> {
     match source {
-        Source::Pc { discord: false } => games::main_program(&DISCORD),
+        Source::Pc(PcSound::NoDiscord) => games::main_program(&DISCORD),
         _ => Ok(None),
     }
 }
@@ -781,7 +782,7 @@ fn find(list: &IMMDeviceEnumerator, source: &Source) -> Result<IMMDevice, SoundE
     // SAFETY: only asks Windows which device is in use now.
     let default = |kind, role| unsafe { list.GetDefaultAudioEndpoint(kind, role) };
     match source {
-        Source::Pc { .. } => Ok(default(eRender, eConsole)?),
+        Source::Pc(_) => Ok(default(eRender, eConsole)?),
         Source::Microphone(wanted) => match windows_choice(wanted) {
             Some(role) => Ok(default(eCapture, role)?),
             None => connected(list)?
@@ -993,7 +994,7 @@ mod tests {
                 .to_string()
         };
         let microphone = Source::Microphone(DEFAULT_MICROPHONE.to_string());
-        let pc = Source::Pc { discord: true };
+        let pc = Source::Pc(PcSound::Everything);
         let gone = ERROR_NOT_FOUND.to_hresult();
         assert_eq!(
             message(&pc, AUDCLNT_E_DEVICE_IN_USE),
