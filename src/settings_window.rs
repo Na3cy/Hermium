@@ -457,7 +457,7 @@ impl SettingsWindow {
                 "Deletes your oldest clips for good when they take more than this. 0 keeps all."
             } else {
                 "Deletes your oldest clips for good when they take more than this, not even the \
-                 Recycle Bin has them. Clips you renamed always stay."
+                 Recycle Bin has them. Favorites and clips you renamed always stay."
             };
             parts::row(ui, "Storage limit", about, 110.0, |ui| {
                 let limit = DragValue::new(&mut settings.storage_limit_gb);

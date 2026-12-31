@@ -125,7 +125,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 - [ ] Full library with thumbnails, built on **My clips...** from version 1: also show screenshots
 - [x] Search and a game filter in **My clips...**
 - [x] Game name saved in each clip (its title is the name of the file)
-- [ ] Favorites
+- [x] Favorites (the storage limit never deletes them)
 - [x] Undo for deleting a clip (instead of a trash folder of our own, clips go to the Recycle Bin)
 - [x] Storage limit that deletes the oldest clips (renamed clips always stay)
 - [ ] Import existing videos

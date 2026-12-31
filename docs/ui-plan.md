@@ -117,7 +117,8 @@ section of its own, between Clips and Video: **Hotkeys**.
 
 - A grid of cards: the picture, the length in a corner, the name, the game, the size and when it
   was saved. Grouped by day: Today, Yesterday, then dates.
-- The search box and the list of games at the top stay.
+- The search box and the list of games at the top stay. **Favorites** next to them shows only your favorites.
+- A star in the top right corner of the picture, filled for a favorite.
 - A storage bar at the bottom: how much the clips take, and the limit if there is one.
 - Each card: clicking the picture plays the clip. Under it are Trim and Shrink for Discord. A clip
   that is small enough has **Copy for Discord** in place of Shrink: it copies the file, so you can
