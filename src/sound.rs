@@ -4,6 +4,7 @@
 //! - FFmpeg can't record the PC's own sound on Windows, so Hermium asks Windows for a copy
 //!   of it ("loopback"). This never touches the game, so it is safe with anti-cheat.
 //! - If you don't want Discord in your clips, Windows gives us a copy of everything except Discord.
+//!   If you only want the game, Windows gives us a copy of just the game's sound.
 //! - The microphone works the same way, next to it. It is only opened if you chose one.
 //! - Each sound goes into its own file that works like a loop of tape: the newest seconds are
 //!   recorded over the oldest, so it never grows, and almost nothing is kept in RAM.
@@ -17,7 +18,6 @@
 #![allow(unsafe_code)]
 #![allow(clippy::inline_always)] // in the code that `#[implement]` writes for us
 
-use crate::settings::PcSound;
 use crate::{games, log};
 use std::borrow::Cow;
 use std::fs::File;
@@ -41,8 +41,8 @@ use windows::Win32::Media::Audio::{
     IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
     IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient, IAudioClient, IMMDevice,
     IMMDeviceEnumerator, MMDeviceEnumerator, PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
-    VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVE_FORMAT_PCM, WAVEFORMATEX, eCapture,
-    eCommunications, eConsole, eRender,
+    PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
+    WAVE_FORMAT_PCM, WAVEFORMATEX, eCapture, eCommunications, eConsole, eRender,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{
@@ -66,12 +66,16 @@ const SAMPLE_BYTES: u16 = CHANNELS * 2;
 pub const SPARE_SECONDS: u32 = 90;
 /// How often to pick up new sound from Windows, which keeps up to a second for us.
 const PICK_UP: Duration = Duration::from_millis(50);
-/// How long Windows may take to open the sound without Discord. It takes a few milliseconds.
+/// How long Windows may take to open the sound of some programs. It takes a few milliseconds.
 const OPEN_TIME: Duration = Duration::from_secs(5);
 /// What the Discord app is called. There are two test versions of it.
 const DISCORD: [&str; 3] = ["Discord.exe", "DiscordPTB.exe", "DiscordCanary.exe"];
 /// How often to check whether you switched to another headset or speaker, or opened Discord.
 const DEVICE_CHECK: Duration = Duration::from_secs(1);
+/// The loudest noise that Windows adds to silence, with some room.
+const WINDOWS_NOISE: u16 = 3;
+/// How long a game may be silent from the start, before Hermium says that it hears nothing.
+const SILENT_START: Duration = Duration::from_secs(60);
 /// Windows sends nothing while nothing plays. Anything older than this is silence for sure.
 const LATEST: i64 = samples(100);
 /// If sound is this much too early or too late, there was a gap. Put it where it belongs.
@@ -84,6 +88,10 @@ const MUCH_LOUDER: u16 = 16;
 /// Anything quieter than this (1% of the loudest there is) can be noise. It doesn't tell which sides of
 /// a microphone are in use.
 const NOISE: u16 = 328;
+
+/// What Hermium says then.
+const SILENT_GAME: &str = "Hermium hears nothing from the game. If you do, choose Everything you hear \
+    in the settings, under Sound";
 
 /// How many samples fit in this many milliseconds.
 const fn samples(milliseconds: i64) -> i64 {
@@ -114,10 +122,12 @@ pub enum SoundError {
     #[error("the microphone doesn't work: {0}")]
     Microphone(#[source] windows::core::Error),
     #[error(
-        "Windows couldn't leave Discord out, which needs Windows 11. You can choose \
+        "Windows couldn't pick the sound you want, which needs Windows 11. You can choose \
          Everything you hear in the settings, under Sound: {0}"
     )]
-    Discord(#[source] windows::core::Error),
+    Picking(#[source] windows::core::Error),
+    #[error("the game isn't running")]
+    NoGame,
     #[error("Windows did not give access to the PC's sound: {0}")]
     Windows(#[from] windows::core::Error),
 }
@@ -151,11 +161,21 @@ pub const DEFAULT_MICROPHONE: &str = "default";
 /// choose that one separately, so it can be a different one.
 pub const CALLS_MICROPHONE: &str = "calls";
 
+/// Which sound of the PC to record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Heard {
+    Everything,
+    /// Everything except the Discord app.
+    NoDiscord,
+    /// Only the game that is called one of these, for example "cs2.exe".
+    Only(Vec<String>),
+}
+
 /// What to record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    /// Everything you hear, with or without the Discord app.
-    Pc(PcSound),
+    /// What you hear, or a part of it.
+    Pc(Heard),
     /// The microphone with this name, [`DEFAULT_MICROPHONE`] or [`CALLS_MICROPHONE`].
     Microphone(String),
 }
@@ -448,6 +468,13 @@ impl<F: Read + Seek> Tape<F> {
     }
 }
 
+/// Whether nobody could hear this. Windows adds a tiny bit of noise to silence, so it isn't just zeros.
+fn is_silent(sound: &[u8]) -> bool {
+    let (values, _) = sound.as_chunks::<2>();
+    let quiet = |value: &[u8; 2]| i16::from_le_bytes(*value).unsigned_abs() <= WINDOWS_NOISE;
+    values.iter().all(quiet)
+}
+
 /// Writes this many samples of silence.
 fn silence(count: i64, output: &mut impl Write) -> std::io::Result<()> {
     let bytes = u64::try_from(byte_count(count)).unwrap_or(0);
@@ -557,13 +584,15 @@ struct Device {
     id: String,
     client: IAudioClient,
     sound: IAudioCaptureClient,
-    /// The process number of Discord, if it is left out right now.
-    without: Option<u32>,
-    /// Windows sets this off when there is new sound. Only used without Discord, because Windows
+    /// The program that is left out or recorded alone right now, if any.
+    picked: Option<Picked>,
+    /// Windows sets this off when there is new sound. Only used with `picked`, because Windows
     /// then keeps only a few hundredths of a second for us.
     new_sound: Option<Owned<HANDLE>>,
     /// Whether nothing came from it yet.
     is_new: bool,
+    /// Whether there was anything else than silence yet.
+    heard: bool,
 }
 
 impl Device {
@@ -584,8 +613,11 @@ impl Device {
         if matches!(source, Source::Pc(_)) {
             flags |= AUDCLNT_STREAMFLAGS_LOOPBACK; // a copy of what is played
         }
-        let without = to_leave_out(source)?;
-        if without.is_some() {
+        let picked = pick(source)?;
+        if picked.is_none() && matches!(source, Source::Pc(Heard::Only(_))) {
+            return Err(SoundError::NoGame);
+        }
+        if picked.is_some() {
             flags |= AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
         }
         let one_second = 10_000_000; // in units of 100 nanoseconds
@@ -594,8 +626,8 @@ impl Device {
             let list: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let device = find(&list, source)?;
-            let client: IAudioClient = match without {
-                Some(program) => everything_except(program).map_err(SoundError::Discord)?,
+            let client: IAudioClient = match picked {
+                Some(picked) => open_picked(picked).map_err(SoundError::Picking)?,
                 None => device.Activate(CLSCTX_ALL, None)?,
             };
             client.Initialize(
@@ -607,7 +639,7 @@ impl Device {
                 None,
             )?;
             let mut new_sound = None;
-            if without.is_some() {
+            if picked.is_some() {
                 let event = Owned::new(CreateEventW(None, false, false, None)?);
                 client.SetEventHandle(*event)?;
                 new_sound = Some(event);
@@ -621,9 +653,10 @@ impl Device {
                 list,
                 client,
                 sound,
-                without,
+                picked,
                 new_sound,
                 is_new: true,
+                heard: false,
             })
         }
     }
@@ -639,10 +672,11 @@ impl Device {
         }
     }
 
-    /// Records until told to stop, until Windows switches to another device, or until Discord
-    /// starts or closes and has to be left out.
+    /// Records until told to stop, until Windows switches to another device, or until Discord or
+    /// the game starts again and has another process number.
     fn record(&mut self, shared: &Shared, tape: &mut Tape<File>) -> Result<(), SoundError> {
-        let mut last_check = Instant::now();
+        let opened = Instant::now();
+        let mut last_check = opened;
         while !shared.stop.load(Ordering::Relaxed) {
             self.wait();
             self.pick_up(shared.start, tape)?;
@@ -650,12 +684,24 @@ impl Device {
             if last_check.elapsed() >= DEVICE_CHECK {
                 last_check = Instant::now();
                 let device = device_id(&find(&self.list, &self.source)?)?;
-                if device != self.id || to_leave_out(&self.source)? != self.without {
+                if device != self.id || self.picks_another()? {
                     break; // `record` above opens the new one
+                }
+                if matches!(self.source, Source::Pc(Heard::Only(_))) {
+                    let silent = !self.heard && opened.elapsed() >= SILENT_START;
+                    shared.set_problem(silent.then(|| SILENT_GAME.to_string()));
                 }
             }
         }
         Ok(())
+    }
+
+    /// Whether another program has to be left out or recorded alone now. If the game closed, there is
+    /// no other one: its recording stops soon, and until then it is just silent.
+    fn picks_another(&self) -> std::io::Result<bool> {
+        let now = pick(&self.source)?;
+        let game_closed = now.is_none() && matches!(self.source, Source::Pc(Heard::Only(_)));
+        Ok(now != self.picked && !game_closed)
     }
 
     /// Puts all the sound Windows has for us on the tape.
@@ -692,6 +738,7 @@ impl Device {
                     Source::Microphone(_) => self.both_ears.put(sound),
                 }
             };
+            self.heard = self.heard || !is_silent(&sound);
             // There is a small gap before the first sound anyway, so start in the right place.
             // Otherwise it would take many small corrections to get there.
             let added = if std::mem::take(&mut self.is_new) {
@@ -713,12 +760,21 @@ impl Drop for Device {
     }
 }
 
-/// The process number of Discord, if it is running and must not be in the sound.
-fn to_leave_out(source: &Source) -> std::io::Result<Option<u32>> {
-    match source {
-        Source::Pc(PcSound::NoDiscord) => games::main_program(&DISCORD),
-        _ => Ok(None),
-    }
+/// A running program that Windows has to leave out of the sound, or has to record alone. The programs
+/// it started count too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Picked {
+    Without(u32),
+    Only(u32),
+}
+
+/// The program to pick for `source`, if there is one and it is running.
+fn pick(source: &Source) -> std::io::Result<Option<Picked>> {
+    Ok(match source {
+        Source::Pc(Heard::NoDiscord) => games::main_program(&DISCORD)?.map(Picked::Without),
+        Source::Pc(Heard::Only(game)) => games::main_program(game)?.map(Picked::Only),
+        Source::Pc(Heard::Everything) | Source::Microphone(_) => None,
+    })
 }
 
 /// Lets us know that Windows is done with opening the sound.
@@ -735,14 +791,18 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for Opened_Impl {
     }
 }
 
-/// All sound of the PC, except that of the program with this process number and the ones it started.
-fn everything_except(program: u32) -> windows::core::Result<IAudioClient> {
+/// The sound of the PC without a program, or only that of a program.
+fn open_picked(picked: Picked) -> windows::core::Result<IAudioClient> {
+    let (program, mode) = match picked {
+        Picked::Without(program) => (program, PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE),
+        Picked::Only(program) => (program, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE),
+    };
     let mut wish = Box::new(AUDIOCLIENT_ACTIVATION_PARAMS {
         ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
         Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
             ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
                 TargetProcessId: program,
-                ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+                ProcessLoopbackMode: mode,
             },
         },
     });
@@ -980,6 +1040,14 @@ mod tests {
     }
 
     #[test]
+    fn the_noise_of_windows_is_silence() {
+        assert!(is_silent(&sound(-1..2)));
+        assert!(is_silent(&[]));
+        assert!(!is_silent(&sound(0..40)));
+        assert!(!is_silent(&sound(-40..0)));
+    }
+
+    #[test]
     fn windows_can_choose_the_microphone() {
         assert_eq!(windows_choice("default"), Some(eConsole));
         assert_eq!(windows_choice("calls"), Some(eCommunications));
@@ -994,7 +1062,7 @@ mod tests {
                 .to_string()
         };
         let microphone = Source::Microphone(DEFAULT_MICROPHONE.to_string());
-        let pc = Source::Pc(PcSound::Everything);
+        let pc = Source::Pc(Heard::Everything);
         let gone = ERROR_NOT_FOUND.to_hresult();
         assert_eq!(
             message(&pc, AUDCLNT_E_DEVICE_IN_USE),

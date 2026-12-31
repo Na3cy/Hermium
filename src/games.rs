@@ -141,12 +141,15 @@ pub fn running_ids(programs: &[String]) -> std::io::Result<Vec<u32>> {
 
 /// The process number of the running program called one of `names` that started the others with
 /// those names. Programs like Discord run several times: one main program and its helpers.
-pub fn main_program(names: &[&str]) -> std::io::Result<Option<u32>> {
+pub fn main_program(names: &[impl AsRef<str>]) -> std::io::Result<Option<u32>> {
     Ok(first_of(&running()?, names))
 }
 
-fn first_of(running: &[Program], names: &[&str]) -> Option<u32> {
-    let wanted = |program: &&Program| names.iter().any(|n| n.eq_ignore_ascii_case(&program.name));
+fn first_of(running: &[Program], names: &[impl AsRef<str>]) -> Option<u32> {
+    let wanted = |program: &&Program| {
+        let same = |name: &str| name.eq_ignore_ascii_case(&program.name);
+        names.iter().any(|name| same(name.as_ref()))
+    };
     let family: Vec<&Program> = running.iter().filter(wanted).collect();
     // Not just the one that no other started: Windows can give the number of a closed program, like
     // the updater that started Discord, to a helper. Then that helper seems to have started Discord.

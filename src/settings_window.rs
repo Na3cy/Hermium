@@ -546,12 +546,20 @@ impl SettingsWindow {
             parts::switch_row(
                 ui,
                 "Record your PC's sound",
-                "The game, and also music and voice chat.",
+                "What you hear while you play.",
                 &mut settings.game_sound,
                 None,
             );
             let about = if settings.game_sound {
-                "Without Discord, your friends are not in your clips. Discord in a browser stays in."
+                match settings.pc_sound {
+                    PcSound::Everything => "The game, and also music and voice chat.",
+                    PcSound::NoDiscord => {
+                        "Your friends are not in your clips. Discord in a browser stays in."
+                    }
+                    PcSound::OnlyGame => {
+                        "No music and no Discord. Without a game, it is everything you hear."
+                    }
+                }
             } else {
                 "Turn on your PC's sound first."
             };
@@ -564,6 +572,7 @@ impl SettingsWindow {
                 &[
                     (PcSound::Everything, "Everything you hear"),
                     (PcSound::NoDiscord, "Everything except Discord"),
+                    (PcSound::OnlyGame, "Only the game"),
                 ],
             );
         });
