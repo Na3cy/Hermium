@@ -8,7 +8,8 @@ use crate::clip_name::ClipName;
 use crate::folder_picker::{self, Choice};
 use crate::icons::Icon;
 use crate::settings::{
-    AspectRatio, Codec, FrameRateMode, Look, MAX_VOLUME, QualityPreset, Resolution, Settings,
+    AspectRatio, Codec, FrameRateMode, Look, MAX_VOLUME, PcSound, QualityPreset, Resolution,
+    Settings,
 };
 use crate::{games, hotkey_page, log, parts, per_game_card, screens, shell, sound, style, window};
 use eframe::egui::{
@@ -549,6 +550,22 @@ impl SettingsWindow {
                 &mut settings.game_sound,
                 None,
             );
+            let about = if settings.game_sound {
+                "Without Discord, your friends are not in your clips. Discord in a browser stays in."
+            } else {
+                "Turn on your PC's sound first."
+            };
+            choice_if(
+                settings.game_sound,
+                ui,
+                "Which sound",
+                about,
+                &mut settings.pc_sound,
+                &[
+                    (PcSound::Everything, "Everything you hear"),
+                    (PcSound::NoDiscord, "Everything except Discord"),
+                ],
+            );
         });
 
         parts::header(ui, "Your voice");
@@ -904,17 +921,32 @@ fn choice<T: Copy + PartialEq>(
     value: &mut T,
     options: &[(T, &str)],
 ) {
+    choice_if(true, ui, name, about, value, options);
+}
+
+/// The same, but gray and not to change if it is not `on`.
+fn choice_if<T: Copy + PartialEq>(
+    on: bool,
+    ui: &mut Ui,
+    name: &str,
+    about: &str,
+    value: &mut T,
+    options: &[(T, &str)],
+) {
     let current = options.iter().find(|(option, _)| option == value);
     parts::row(ui, name, about, CHOICE, |ui| {
-        ComboBox::from_id_salt(name)
-            .width(CHOICE)
-            .selected_text(current.map_or("", |(_, text)| text))
-            .show_ui(ui, |ui| {
-                for (option, text) in options {
-                    ui.selectable_value(value, *option, *text);
-                }
-            })
-            .response
+        let list = |ui: &mut Ui| {
+            ComboBox::from_id_salt(name)
+                .width(CHOICE)
+                .selected_text(current.map_or("", |(_, text)| text))
+                .show_ui(ui, |ui| {
+                    for (option, text) in options {
+                        ui.selectable_value(value, *option, *text);
+                    }
+                })
+                .response
+        };
+        ui.add_enabled_ui(on, list).inner
     });
 }
 
