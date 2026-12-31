@@ -330,6 +330,11 @@ impl SettingsWindow {
 
     /// Fills in the defaults everywhere. Like any other change, they only count after Save.
     fn reset(&mut self) {
+        let before = (
+            self.settings.clone(),
+            lines(&self.extra_games),
+            self.output_folder.clone(),
+        );
         let settings = Settings::default();
         self.extra_games = String::new();
         self.output_folder = settings.output_folder.display().to_string();
@@ -338,8 +343,18 @@ impl SettingsWindow {
         self.message = if self.changed() {
             "These are the defaults, also for the clips folder and your own games. Press Save to \
              use them, or Undo changes to keep yours."
-        } else {
+        } else if let Some(warning) = &self.broken {
+            warning
+        } else if before
+            == (
+                self.settings.clone(),
+                Vec::new(),
+                self.output_folder.clone(),
+            )
+        {
             "These already are the defaults."
+        } else {
+            "These are the defaults again. They are saved already."
         }
         .to_string();
     }
@@ -1088,6 +1103,20 @@ mod tests {
         window.undo();
         assert_eq!(window.message, "Careful!");
         assert_eq!(window.broken.as_deref(), Some("Careful!"));
+    }
+
+    #[test]
+    fn reset_says_what_it_did() {
+        let mut window = SettingsWindow::new(Settings::default(), String::new());
+        window.reset();
+        assert_eq!(window.message, "These already are the defaults.");
+        window.settings.clip_seconds = 99; // a change that isn't saved
+        window.reset();
+        assert!(window.message.contains("the defaults again"));
+
+        let mut window = SettingsWindow::broken("Careful!".to_string());
+        window.reset(); // Save would still replace the damaged file
+        assert_eq!(window.message, "Careful!");
     }
 
     #[test]

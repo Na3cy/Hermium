@@ -29,7 +29,7 @@ pub fn show(ui: &mut Ui, settings: &mut Settings) {
     let about = |at: usize, text: &str| About {
         text: text.to_string(),
         warning: warning(&keys, at),
-        hint: typing_hint(&keys[at].text),
+        hint: hint(&keys[at].text),
     };
 
     parts::header(ui, "Clips");
@@ -53,7 +53,7 @@ pub fn show(ui: &mut Ui, settings: &mut Settings) {
         if let Some(at) = remove {
             settings.extra_hotkeys.remove(at);
         }
-        let text = "Save another length with a key of its own.";
+        let text = "NVIDIA's overlay uses Alt+F9 and Alt+F10.";
         if parts::button_row(ui, "More clip hotkeys", text, 150.0, "Add a clip hotkey") {
             settings.extra_hotkeys.push(ExtraHotkey {
                 hotkey: String::new(),
@@ -141,13 +141,20 @@ fn warning(keys: &[Key], at: usize) -> Option<String> {
     other.map(|(_, other)| format!("\"{}\" has this key too.", other.name))
 }
 
-/// What to say about a key you type with, because that key stops working elsewhere.
-fn typing_hint(hotkey: &str) -> Option<String> {
-    let stops_typing = Hotkey::parse(hotkey).is_ok_and(Hotkey::stops_typing);
-    stops_typing.then(|| {
-        let key = hotkey.trim();
-        format!("You can't type {key} anywhere while Hermium runs. Add Ctrl or Alt.")
-    })
+/// What to say about a key that works, but isn't the best one.
+fn hint(hotkey: &str) -> Option<String> {
+    let parsed = Hotkey::parse(hotkey).ok()?;
+    let key = hotkey.trim();
+    let nvidia = ["Alt+F9", "Alt+F10"].map(Hotkey::parse);
+    if nvidia.into_iter().flatten().any(|taken| taken == parsed) {
+        return Some(format!(
+            "NVIDIA's overlay uses {key} too. Better pick another key."
+        ));
+    }
+    // Windows gives it only to Hermium then.
+    let stops_typing = parsed.stops_typing();
+    stops_typing
+        .then(|| format!("You can't type {key} anywhere while Hermium runs. Add Ctrl or Alt."))
 }
 
 /// The line under the name of a hotkey. Only the first one that is there shows.
@@ -235,6 +242,17 @@ impl<'a> KeyRow<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_that_are_not_the_best_get_a_hint() {
+        let hint = |key| hint(key).unwrap_or_default();
+        assert!(hint("alt + f9").contains("NVIDIA"));
+        assert!(hint("Alt+F10").contains("NVIDIA"));
+        assert!(hint("S").contains("You can't type S"));
+        for fine in ["Alt+F8", "F9", "Mouse4", "", "nonsense"] {
+            assert_eq!(hint(fine), "", "{fine}");
+        }
+    }
 
     #[test]
     fn a_hotkey_that_does_two_things_is_found() {
