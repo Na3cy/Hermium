@@ -1,13 +1,16 @@
 //! The buttons of a game controller, for hotkeys like `PadView+PadRB`.
 //!
 //! This uses `XInput`, a part of Windows that most games use too. It knows Xbox controllers and others
-//! that work the same way. It only tells which buttons are down, and doesn't touch the game.
+//! that work the same way. It only tells which buttons are down, and doesn't touch the game. The ones
+//! from `PlayStation` are in playstation.rs. They use the same names.
 
 // Asking Windows needs `unsafe` Rust, see hotkey.rs. It is kept to this file.
 #![allow(unsafe_code)]
 
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::{Duration, Instant};
+
+use crate::playstation::PlayStation;
 
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
 use windows_sys::Win32::UI::Input::XboxController::{
@@ -43,8 +46,9 @@ const MOST: usize = 4;
 /// few seconds, because it is slow.
 const SEARCH: Duration = Duration::from_secs(3);
 
-/// The buttons that were down on each controller at the last look.
-static DOWN: [AtomicU16; MOST] = [const { AtomicU16::new(0) }; MOST];
+/// The buttons that were down on each controller at the last look. First come the Xbox ones, then as many
+/// from `PlayStation`.
+static DOWN: [AtomicU16; 2 * MOST] = [const { AtomicU16::new(0) }; 2 * MOST];
 
 /// The button with this name, like `PadA`.
 pub fn button(name: &str) -> Option<u16> {
@@ -72,6 +76,8 @@ pub struct Controllers {
     down: [Option<u16>; MOST],
     /// When Hermium last looked for new ones.
     searched: Option<Instant>,
+    /// The ones from `PlayStation`. Stays `None` if Windows doesn't let Hermium listen to them.
+    playstation: Option<PlayStation>,
 }
 
 impl Controllers {
@@ -81,6 +87,9 @@ impl Controllers {
         let search = self.searched.is_none_or(|time| time.elapsed() >= SEARCH);
         if search {
             self.searched = Some(Instant::now());
+            if self.playstation.is_none() {
+                self.playstation = PlayStation::listen();
+            }
         }
         let mut changes = Vec::new();
         for (place, down) in self.down.iter_mut().enumerate() {
@@ -91,6 +100,13 @@ impl Controllers {
             *down = buttons_of(place);
             DOWN[place].store(down.unwrap_or(0), Ordering::Relaxed);
             changes.extend(before.zip(*down));
+        }
+        if let Some(playstation) = &mut self.playstation {
+            changes.extend(playstation.look());
+            let down = playstation.down().chain(std::iter::repeat(0));
+            for (place, down) in DOWN[MOST..].iter().zip(down) {
+                place.store(down, Ordering::Relaxed);
+            }
         }
         changes
     }

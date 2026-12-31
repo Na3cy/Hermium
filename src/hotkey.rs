@@ -42,6 +42,10 @@ const SIDE_BUTTONS: [(&str, u32); 2] = [
 /// How often to look whether a button of the mouse or a controller is down.
 const BUTTON_CHECK: Duration = Duration::from_millis(10);
 
+/// Some programs make a `PlayStation` controller look like an Xbox one too. Then one press comes twice,
+/// almost at the same time, and counts once.
+const SAME_PRESS: Duration = Duration::from_millis(100);
+
 /// A shortcut such as `Alt+F8`: modifier keys plus one normal key or a side button of the mouse.
 /// Or one or more buttons of a controller, such as `PadView+PadRB`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,6 +222,7 @@ fn look_at_buttons(thread: u32) {
     let look = || SIDE_BUTTONS.map(|(_, button)| key_state(button));
     let mut before = look(); // a click from before this doesn't count
     let mut controllers = Controllers::default();
+    let mut last: Option<(i32, Instant)> = None;
     loop {
         std::thread::sleep(BUTTON_CHECK);
         let now = look();
@@ -240,7 +245,13 @@ fn look_at_buttons(thread: u32) {
             .any(|(_, hotkey)| hotkey.buttons != 0)
         {
             for (before, now) in controllers.look() {
-                ids.extend(pressed_together(&watched.hotkeys, before, now));
+                let Some(id) = pressed_together(&watched.hotkeys, before, now) else {
+                    continue;
+                };
+                if last.is_none_or(|(old, time)| old != id || time.elapsed() > SAME_PRESS) {
+                    ids.push(id);
+                    last = Some((id, Instant::now()));
+                }
             }
         }
         for id in ids {
