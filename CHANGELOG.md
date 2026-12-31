@@ -46,6 +46,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   end of the part moves to the nearest one. **Put part back** brings the part back.
 - Every quality in the settings says how much space a 30-second clip and an hour take.
 - New clips from an NVIDIA card need less memory to play, most of all in 4K.
+- The popups are smaller and have an icon of their own for each kind: a clip, a screenshot, a bookmark, a long
+  recording, a pause, shrinking, ready to share, a new version, and a warning when something went wrong.
 - Saving a clip needs less memory. In 4K, Hermium went up to 185 MB for a moment, and now it stays under 120 MB.
 
 ## [0.1.0-beta.6] - 2026-12-31

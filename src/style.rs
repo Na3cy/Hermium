@@ -37,6 +37,8 @@ pub struct Colors {
     pub text_on_accent: Color32,
     /// Deleting, and problems.
     pub danger: Color32,
+    /// Something worked, like "Clip saved".
+    pub success: Color32,
 }
 
 /// Space gray and wing green.
@@ -50,6 +52,7 @@ const GRAY: Colors = Colors {
     accent: Color32::from_rgb(0x1F, 0xC2, 0x8E),
     text_on_accent: Color32::from_rgb(0x04, 0x21, 0x1A),
     danger: Color32::from_rgb(0xFF, 0x94, 0x89),
+    success: Color32::from_rgb(0x1F, 0xC2, 0x8E),
 };
 
 /// Ink blue and wing green.
@@ -63,6 +66,7 @@ const INK: Colors = Colors {
     accent: Color32::from_rgb(0x1F, 0xC2, 0x8E),
     text_on_accent: Color32::from_rgb(0x06, 0x23, 0x1A),
     danger: Color32::from_rgb(0xFF, 0x90, 0x86),
+    success: Color32::from_rgb(0x1F, 0xC2, 0x8E),
 };
 
 /// Deep pine and white wing.
@@ -76,6 +80,7 @@ const PINE: Colors = Colors {
     accent: Color32::from_rgb(0xFF, 0xFF, 0xFF),
     text_on_accent: Color32::from_rgb(0x0E, 0x30, 0x29),
     danger: Color32::from_rgb(0xFF, 0xA1, 0x95),
+    success: Color32::from_rgb(0x5B, 0xE0, 0xB1),
 };
 
 /// Plum and honey.
@@ -89,6 +94,7 @@ const PLUM: Colors = Colors {
     accent: Color32::from_rgb(0xF5, 0xB9, 0x4F),
     text_on_accent: Color32::from_rgb(0x2A, 0x1C, 0x05),
     danger: Color32::from_rgb(0xFF, 0x95, 0x95),
+    success: Color32::from_rgb(0x52, 0xD3, 0xA2),
 };
 
 /// The colors of this look.
@@ -264,7 +270,8 @@ mod tests {
                 (look.quiet_text, look.background),
                 (look.quiet_text, look.card),
                 (look.text_on_accent, look.accent),
-                (look.accent, look.card), // the title of a popup
+                (look.accent, look.card), // the icon of a popup, and the next one
+                (look.success, look.card),
                 (look.danger, look.background),
                 (look.danger, look.card),
                 (look.danger, look.raised),
