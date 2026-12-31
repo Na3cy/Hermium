@@ -13,6 +13,7 @@
 
 use crate::clips;
 use serde::Deserialize;
+use std::cmp::Reverse;
 use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -147,8 +148,12 @@ pub fn main_program(names: &[&str]) -> std::io::Result<Option<u32>> {
 fn first_of(running: &[Program], names: &[&str]) -> Option<u32> {
     let wanted = |program: &&Program| names.iter().any(|n| n.eq_ignore_ascii_case(&program.name));
     let family: Vec<&Program> = running.iter().filter(wanted).collect();
-    let is_helper = |program: &Program| family.iter().any(|other| other.id == program.parent);
-    let first = family.iter().find(|program| !is_helper(program));
+    // Not just the one that no other started: Windows can give the number of a closed program, like
+    // the updater that started Discord, to a helper. Then that helper seems to have started Discord.
+    let helpers = |id: u32| family.iter().filter(|program| program.parent == id).count();
+    let first = family
+        .iter()
+        .min_by_key(|program| Reverse(helpers(program.id)));
     first.map(|program| program.id)
 }
 
@@ -316,6 +321,16 @@ mod tests {
         let names = ["Discord.exe", "DiscordPTB.exe"];
         assert_eq!(first_of(&running, &names), Some(5));
         assert_eq!(first_of(&running[..1], &names), None);
+
+        // The updater (7) started Discord (5) and closed. Then a helper got its number.
+        let running = [
+            program("Discord.exe", 5, 7),
+            program("Discord.exe", 7, 5),
+            program("Discord.exe", 9, 5),
+        ];
+        assert_eq!(first_of(&running, &names), Some(5));
+        // Without helpers, it is the first one.
+        assert_eq!(first_of(&running[..1], &names), Some(5));
     }
 
     #[test]

@@ -747,10 +747,10 @@ fn everything_except(program: u32) -> windows::core::Result<IAudioClient> {
     });
     let (done, wait) = channel();
     let done: IActivateAudioInterfaceCompletionHandler = Opened(done).into();
+    let mut envelope = Box::new(ManuallyDrop::new(PROPVARIANT::default()));
     // SAFETY: `envelope` says that it holds `wish`, with its size, and both live until Windows is
-    // done with them. `envelope` is not cleaned up, because `wish` is not Windows' to give back.
+    // done with them. What is in `envelope` is not cleaned up, because `wish` is not Windows' to give back.
     unsafe {
-        let mut envelope = ManuallyDrop::new(PROPVARIANT::default());
         let inside = &mut *envelope.Anonymous.Anonymous;
         inside.vt = VT_BLOB;
         inside.Anonymous.blob = BLOB {
@@ -760,11 +760,13 @@ fn everything_except(program: u32) -> windows::core::Result<IAudioClient> {
         let work = ActivateAudioInterfaceAsync(
             VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
             &IAudioClient::IID,
-            Some(&raw const *envelope),
+            Some(&raw const **envelope),
             &done,
         )?;
         if wait.recv_timeout(OPEN_TIME).is_err() {
-            Box::leak(wish); // Windows may still read it
+            // Windows may still read them, so they stay in memory.
+            Box::leak(wish);
+            Box::leak(envelope);
             return Err(E_FAIL.into());
         }
         let (mut result, mut client) = (E_FAIL, None);
