@@ -653,7 +653,9 @@ impl TrimWindow {
     /// this skips the moments in between and always goes for the newest one.
     fn load_next(&mut self, window: &Context) {
         let at = self.cut.now;
-        if self.loading.is_none() && self.player.is_none() && self.picture_at != Some(at) {
+        // One FFmpeg after the other, because each one needs memory.
+        let busy = self.loading.is_some() || self.saving_picture.is_some();
+        if !busy && self.player.is_none() && self.picture_at != Some(at) {
             let clip = self.clip.clone();
             let work = Work::start(window, move || trim::big_picture(&clip, at));
             self.loading = Some((at, work));
