@@ -78,17 +78,17 @@ see [Open decisions](#open-decisions).
 - A header on every section: icon, title, one line about what it is for.
 - Settings in cards, one card per group. Every row: the name in bold, one gray line under it, the
   control on the right. Text boxes have their label above them.
-- **Quality** as a list of choices that each show resolution and fps, the size of a 30-second clip
-  and how many hours fit in the storage limit. Custom shows its own fields only when it is chosen.
+- **Quality** as a list of choices that each show resolution and fps, and the size of a 30-second clip
+  and of an hour. Custom shows its own fields only when it is chosen.
 - A small **?** next to settings that need more words (like H.265 vs H.264). Hovering shows the
   explanation.
 - **Reset settings** apart from the rest, at the bottom. It only fills in the defaults until you Save.
 
-#### The settings that are only in `settings.json`
+#### The settings that were only in `settings.json`
 
-Eight settings have no place in the window yet. Four of them are hotkeys. Together with the
-clip hotkey, the extra clip hotkeys and the screenshot hotkey, that is enough for a section of its own,
-between Clips and Video: **Hotkeys**.
+Eight settings had no place in the window before. This is where they went. Four of them are hotkeys.
+Together with the clip hotkey, the extra clip hotkeys and the screenshot hotkey, that is enough for a
+section of its own, between Clips and Video: **Hotkeys**.
 
 | Setting | Section | Name | Control | The gray line under the name |
 | --- | --- | --- | --- | --- |
@@ -98,8 +98,8 @@ between Clips and Video: **Hotkeys**.
 | `record_hotkey` | Hotkeys, "Long recordings" | Start or stop a long recording | A hotkey | For a whole match. You can still save clips in between. |
 | `bookmark_hotkey` | Hotkeys, "Long recordings" | Set a bookmark | A hotkey | Marks a moment in a long recording, so you can jump to it later. |
 | `desktop_mode` | Games, "When to record" | Record your screen when no game is open | A switch | It switches to the game when one starts. That begins a new recording, so save your clip first. |
-| `record_session` | Games, "When to record" | Record every game from start to end | A switch | Makes a long recording each time you play. An hour takes about 6 GB, and nothing deletes it for you. |
-| `per_game` | Games, in a card of its own | Games with their own length or quality | A row for each game, with a list for the length, a list for the quality and a button to remove it. Under them, a list to add a game | |
+| `record_session` | Games, "When to record" | Record every game from start to end | A switch | A long recording each time you play. About 5.5 GB an hour, and nothing deletes it for you. |
+| `per_game` | Games, in a card of its own | Games with their own length or quality | A row for each game, with a list for the length, a list for the quality and a button to remove it. Under them, a list to add a game | With a length or quality of its own. |
 
 - The four hotkeys are off until you choose one. An empty one says so, and a filled one has a button
   to turn it off again.
@@ -317,8 +317,8 @@ Small pull requests, one at a time, each checked with `check-ram.ps1`:
 2. **Settings:** section headers, cards and rows, switches, one row of buttons for clip length, the
    **?** hints, hold to confirm for the storage limit, and choosing a look (issue #151). After that, in
    pull requests of their own, the Hotkeys section and the
-   [settings that are only in `settings.json`](#the-settings-that-are-only-in-settingsjson).
-3. **Quality choices** that show the size of a 30-second clip and how many hours fit.
+   [settings that were only in `settings.json`](#the-settings-that-were-only-in-settingsjson).
+3. **Quality choices** that show the size of a 30-second clip and of an hour.
 4. **My clips:** the card grid grouped by day, the progress bar for shrinking, the storage bar,
    and keeping the scroll position.
 5. **Popups:** the new look, the icons, "Ready to clip" and the setting for the corner, without motion.

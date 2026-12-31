@@ -15,6 +15,8 @@ pub enum Icon {
     Sound,
     Games,
     App,
+    /// Removes something, or turns it off.
+    Cross,
 }
 
 impl Icon {
@@ -76,6 +78,10 @@ impl Icon {
                 pen.line(&[(3.0, 14.0), (6.0, 14.0)]);
                 pen.line(&[(10.0, 14.0), (17.0, 14.0)]);
                 pen.circle((8.0, 14.0), 2.0);
+            }
+            Icon::Cross => {
+                pen.line(&[(5.5, 5.5), (14.5, 14.5)]);
+                pen.line(&[(14.5, 5.5), (5.5, 14.5)]);
             }
         }
     }
