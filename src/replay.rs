@@ -12,7 +12,7 @@
 //! with anti-cheat) and makes the video on the NVIDIA chip (NVENC), or on the processor if there
 //! is none (see `encoder.rs`).
 
-use crate::encoder::{Encoder, NO_ENCODER};
+use crate::encoder::{Encoder, NO_ENCODER, NVIDIA_CARD, NVIDIA_NAME};
 use crate::memory;
 use crate::picture::{Limits, Picture, picture};
 use crate::settings::{Codec, FrameRateMode, Settings};
@@ -272,9 +272,13 @@ pub fn buffer_args(
         "0.016", // in seconds, so for about every picture
         "-filter_threads",
         "1", // more of them would only cost memory
-        "-filter_complex",
-        &source, // the video source: Windows Graphics Capture
     ];
+    // Record with the card that also makes the video.
+    let card = match encoder {
+        Encoder::Nvidia => [&NVIDIA_CARD[..], &["-filter_hw_device", NVIDIA_NAME]].concat(),
+        Encoder::Processor => Vec::new(),
+    };
+    let source = ["-filter_complex", &source]; // the video source: Windows Graphics Capture
     let mut make_video = encoder.args(settings.codec, "p4");
     if encoder == Encoder::Nvidia {
         // Make every keyframe below one that a clip can start with.
@@ -313,7 +317,8 @@ pub fn buffer_args(
     ];
 
     let text = |args: &[&str]| args.iter().map(ToString::to_string).collect::<Vec<_>>();
-    [text(&start), text(frame_timing), make_video, text(&rest)].concat()
+    let before = [&start, &card[..], &source, frame_timing].concat();
+    [text(&before), make_video, text(&rest)].concat()
 }
 
 /// When the first picture of a recording was made. The right sound for a clip is found with it.
@@ -1014,6 +1019,14 @@ mod tests {
             |pair| pair[0] == "-segment_format_options" && pair[1].contains("flush_packets=1")
         ));
         assert_eq!(args[0], "-nostdin");
+    }
+
+    #[test]
+    fn records_with_the_card_that_makes_the_video() {
+        let args = |encoder| buffer_args(&Settings::default(), encoder, WIDE, 60).join(" ");
+        let card = "-init_hw_device d3d11va=nvidia:,vendor_id=0x10de -filter_hw_device nvidia";
+        assert!(args(Encoder::Nvidia).contains(&format!("{card} -filter_complex gfxcapture=")));
+        assert!(!args(Encoder::Processor).contains("hw_device")); // any chip is fine for that
     }
 
     #[test]
