@@ -20,6 +20,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   its green handles, type the times, or click **Start here** and **End here** to cut at the picture you see. It also says
   about how big the new clip gets.
 - Every quality in the settings says how much space a 30-second clip and an hour take.
+- New clips from an NVIDIA card need less memory to play, most of all in 4K.
 
 ## [0.1.0-beta.6] - 2026-12-30
 
