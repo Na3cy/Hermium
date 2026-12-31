@@ -127,6 +127,8 @@ const LONG_RECORDING: i32 = 12;
 const BOOKMARK: i32 = 13;
 /// Pauses the recording, or goes on with it. Not in the menu either.
 const PAUSE: i32 = 14;
+/// Copies the last clip for Discord, and shrinks it first if it is too big. Not in the menu either.
+const COPY_CLIP: i32 = 15;
 /// Not in the menu: settings.json changed.
 const RELOAD: i32 = 6;
 
@@ -335,7 +337,8 @@ impl App {
             SHOW_CLIPS => show_window(&self.settings, &mut self.clips_window, CLIPS_ARGUMENT),
             OPEN_LAST_CLIP => self.open_last_clip(),
             TRIM_CLIP => show_window(&self.settings, &mut self.trim_window, TRIM_ARGUMENT),
-            SHRINK_CLIP => self.shrink_clip(),
+            SHRINK_CLIP => self.shrink_clip(false),
+            COPY_CLIP => self.shrink_clip(true),
             RELOAD => self.reload(),
             QUIT => {
                 if let Some(tray) = &self.tray {
@@ -531,8 +534,8 @@ impl App {
     }
 
     /// Makes a small version of the newest clip. This takes a few seconds, so it runs on its
-    /// own thread, and the hotkeys keep working.
-    fn shrink_clip(&mut self) {
+    /// own thread, and the hotkeys keep working. With `copy`, you can paste it in Discord after that.
+    fn shrink_clip(&mut self, copy: bool) {
         if self
             .shrinking
             .as_ref()
@@ -548,7 +551,20 @@ impl App {
         }
         self.shrinking = Some(std::thread::spawn(move || {
             let limit = settings.upload_limit_mb;
-            let text = match shrink::newest_clip(&settings.output_folder, limit) {
+            let shrunk = if copy {
+                shrink::newest_to_share(&settings.output_folder, limit)
+            } else {
+                shrink::newest_clip(&settings.output_folder, limit)
+            };
+            let text = match shrunk {
+                Ok(Shrunk::Made(file) | Shrunk::AlreadyFits(file)) if copy => {
+                    let name = file_name(&file);
+                    if shell::copy(&file) {
+                        format!("Ready to share: {name}\nCopied. Press Ctrl+V in Discord")
+                    } else {
+                        format!("Could not copy {name}. Please try again\n{}", place(&file))
+                    }
+                }
                 Ok(Shrunk::Made(file)) => {
                     format!("Ready to share: {}\n{}", file_name(&file), place(&file))
                 }
@@ -637,6 +653,7 @@ impl App {
         hotkey::release(LONG_RECORDING);
         hotkey::release(BOOKMARK);
         hotkey::release(PAUSE);
+        hotkey::release(COPY_CLIP);
         let mut clip_key = claim(SAVE_CLIP, &new.hotkey);
         if let Err(error) = &clip_key
             && new.hotkey != self.settings.hotkey
@@ -674,7 +691,7 @@ impl App {
         }
     }
 
-    /// The keys for switching games, long recordings, bookmarks and pausing are a bonus too.
+    /// The keys for switching games, long recordings, bookmarks, pausing and copying are a bonus too.
     fn claim_bonus_keys(&self) {
         let keys = [
             (
@@ -696,6 +713,11 @@ impl App {
                 PAUSE,
                 &self.settings.pause_hotkey,
                 "pause the recording and go on with it",
+            ),
+            (
+                COPY_CLIP,
+                &self.settings.copy_hotkey,
+                "copy the last clip for Discord",
             ),
         ];
         // An empty one is turned off.

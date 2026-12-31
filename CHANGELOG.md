@@ -13,6 +13,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
 - Buttons of an Xbox, PS5 or PS4 controller can be hotkeys, one or more together, like `PadView+PadRB`. Nobody has
   tested this with a real Xbox or PS4 controller yet. If you have one, please tell us whether it works.
+- Copy your last clip for Discord with a hotkey, the new `copy_hotkey` setting. If the clip is too big, Hermium
+  shrinks it first. Then press Ctrl+V in a chat.
 
 ### Changed
 
