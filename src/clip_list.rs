@@ -5,17 +5,21 @@
 //! move that folder. A clip that you rename or delete is taken off the list. What isn't on the list
 //! always stays.
 //!
+//! Your favorites are in it too, on a line of their own with a `*` in front. They always stay, also if
+//! they are on the list.
+//!
 //! If there is no list yet, or if it is damaged, Hermium makes it from the clips that still have a
 //! name from Hermium with the game in it.
 
 use crate::clip_name::ClipName;
 use crate::clips::{self, Clip};
 use crate::log;
-use std::collections::BTreeSet;
+use std::cell::Cell;
+use std::collections::{BTreeSet, HashSet};
 use std::fs::File;
 use std::io::{ErrorKind, Read, Seek, Write};
 use std::os::windows::fs::OpenOptionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The name of the list in the clips folder.
 const FILE: &str = "hermium-clips.txt";
@@ -25,8 +29,20 @@ const HIDDEN: u32 = 2;
 const TITLE: &str =
     "The clips that Hermium saved. The storage limit only deletes clips from this list.";
 
-/// The places of clips, in small letters: "Ace" and "ace" are the same file for Windows.
+/// Comes before the place of a favorite. Windows doesn't allow it in the name of a file.
+const STAR: char = '*';
+
+/// The places of clips, in small letters: "Ace" and "ace" are the same file for Windows. Favorites
+/// have a `STAR` in front.
 type Places = BTreeSet<String>;
+
+/// What the list says about a clip.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Known {
+    /// Hermium saved it and made up its name, so it counts for the storage limit.
+    pub ours: bool,
+    pub favorite: bool,
+}
 
 /// Adds the `clip` that was just saved in the clips folder `folder`. `names` is what clips are
 /// called now, to make the list if there is none.
@@ -56,20 +72,82 @@ pub fn add_copy(clip: &Path, copy: &Path) {
 }
 
 /// Takes `clip` off the list, because you renamed or deleted it, or gave this name to another clip.
-pub fn forget(clip: &Path) {
+/// Returns what was on there.
+pub fn forget(clip: &Path) -> Known {
+    let known = Cell::new(Known::default());
     in_lists_of(clip, |file, folder| {
         let (mut places, damaged) = read(file)?;
-        let was_on_it = place(folder, clip).is_some_and(|place| places.remove(&place));
+        let Some(place) = place(folder, clip) else {
+            return Ok(());
+        };
+        let here = Known {
+            ours: places.remove(&place),
+            favorite: places.remove(&starred(&place)),
+        };
+        known.set(Known {
+            ours: known.get().ours || here.ours,
+            favorite: known.get().favorite || here.favorite,
+        });
         // A damaged list is made again later, and this must not make it look like a good one.
-        if was_on_it && !damaged {
+        if here != Known::default() && !damaged {
             write(file, &places)?;
+        }
+        Ok(())
+    });
+    known.get()
+}
+
+/// Puts what `forget` returned back on the list, for a clip that you took out of the Recycle Bin or
+/// that has another name now.
+pub fn put_back(clip: &Path, known: Known) {
+    in_lists_of(clip, |file, folder| {
+        if known.ours {
+            append(file, folder, clip)?;
+        }
+        if known.favorite {
+            append_star(file, folder, clip)?;
         }
         Ok(())
     });
 }
 
-/// The clips in `folder` that are on the list, the newest first. Makes the list if there is none,
-/// and takes clips off that are gone.
+/// Makes `clip`, which is in `folder`, a favorite, or not anymore. Makes the list if there is none,
+/// like `add`.
+pub fn set_favorite(
+    folder: &Path,
+    clip: &Path,
+    favorite: bool,
+    names: &ClipName,
+) -> std::io::Result<()> {
+    let mut file = open(folder, true)?;
+    let (mut places, damaged) = read(&mut file)?;
+    if favorite && !damaged {
+        return append_star(&mut file, folder, clip);
+    }
+    if damaged {
+        places.extend(recognized(folder, names));
+    }
+    if let Some(star) = place(folder, clip).map(|place| starred(&place)) {
+        if favorite {
+            places.insert(star);
+        } else {
+            places.remove(&star);
+        }
+    }
+    write(&mut file, &places)
+}
+
+/// Which of `clips`, which are all in `folder`, are your favorites. Only looks, like `counted`.
+pub fn favorites(folder: &Path, clips: &[Clip]) -> std::io::Result<HashSet<PathBuf>> {
+    let (places, _) = look(folder)?;
+    let is_favorite =
+        |clip: &&Clip| place(folder, &clip.path).is_some_and(|at| places.contains(&starred(&at)));
+    let favorites = clips.iter().filter(is_favorite);
+    Ok(favorites.map(|clip| clip.path.clone()).collect())
+}
+
+/// The clips in `folder` that are on the list, the newest first, but not your favorites. Makes the
+/// list if there is none, and takes clips off that are gone.
 pub fn ours(folder: &Path, names: &ClipName) -> std::io::Result<Vec<Clip>> {
     let mut file = open(folder, true)?;
     let (mut places, damaged) = read(&mut file)?;
@@ -79,27 +157,45 @@ pub fn ours(folder: &Path, names: &ClipName) -> std::io::Result<Vec<Clip>> {
     let on_list = places.len();
     // Ask Windows about every single one. If the folder can't be read for a moment, it only looks
     // empty, and the list must not get empty too.
-    places.retain(|place| folder.join(place).try_exists().unwrap_or(true));
+    places.retain(|place| {
+        let file = folder.join(place.trim_start_matches(STAR));
+        file.try_exists().unwrap_or(true)
+    });
     if damaged || places.len() < on_list {
         write(&mut file, &places)?;
     }
     let mut clips = clips::list(folder);
-    clips.retain(|clip| place(folder, &clip.path).is_some_and(|place| places.contains(&place)));
+    clips.retain(|clip| place(folder, &clip.path).is_some_and(|place| counts(&places, &place)));
     Ok(clips)
 }
 
 /// How many bytes `clips`, which are all in `folder`, count for the storage limit. Only looks: unlike
 /// `ours`, it never makes or changes the list.
 pub fn counted(folder: &Path, clips: &[Clip], names: &ClipName) -> std::io::Result<u64> {
-    let (mut places, damaged) = match open(folder, false) {
-        Err(error) if error.kind() == ErrorKind::NotFound => (Places::new(), true),
-        opened => read(&mut opened?)?,
-    };
+    let (mut places, damaged) = look(folder)?;
     if damaged {
         places.extend(recognized(folder, names));
     }
-    let counts = |clip: &&Clip| place(folder, &clip.path).is_some_and(|at| places.contains(&at));
+    let counts = |clip: &&Clip| place(folder, &clip.path).is_some_and(|at| counts(&places, &at));
     Ok(clips.iter().filter(counts).map(|clip| clip.size).sum())
+}
+
+/// Whether the clip at `place` counts for the storage limit.
+fn counts(places: &Places, place: &str) -> bool {
+    places.contains(place) && !places.contains(&starred(place))
+}
+
+/// How the clip at `place` is on the list as a favorite.
+fn starred(place: &str) -> String {
+    format!("{STAR}{place}")
+}
+
+/// Reads the list in `folder`, and says whether it is damaged. No list counts as damaged too.
+fn look(folder: &Path) -> std::io::Result<(Places, bool)> {
+    match open(folder, false) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok((Places::new(), true)),
+        opened => read(&mut opened?),
+    }
 }
 
 /// The places of the clips in `folder` that Hermium made up the name of.
@@ -159,14 +255,21 @@ fn read(file: &mut File) -> std::io::Result<(Places, bool)> {
     Ok((places.collect(), damaged))
 }
 
-/// Adds the place of `clip` in `folder` at the end of the list, so the lines before it can't get
-/// damaged. It starts a new line, because a power cut may have left half a line at the end.
+/// Adds the place of `clip` in `folder` at the end of the list.
 fn append(file: &mut File, folder: &Path, clip: &Path) -> std::io::Result<()> {
-    let Some(place) = place(folder, clip) else {
-        return Ok(());
-    };
+    place(folder, clip).map_or(Ok(()), |place| append_line(file, &place))
+}
+
+/// Adds `clip` at the end of the list as a favorite.
+fn append_star(file: &mut File, folder: &Path, clip: &Path) -> std::io::Result<()> {
+    place(folder, clip).map_or(Ok(()), |place| append_line(file, &starred(&place)))
+}
+
+/// Adds a line at the end of the list, so the lines before it can't get damaged. It starts a new line,
+/// because a power cut may have left half a line at the end.
+fn append_line(file: &mut File, line: &str) -> std::io::Result<()> {
     file.seek(std::io::SeekFrom::End(0))?;
-    file.write_all(format!("\r\n{place}").as_bytes())
+    file.write_all(format!("\r\n{line}").as_bytes())
 }
 
 /// Replaces everything on the list.
@@ -193,7 +296,6 @@ fn say_if_failed(done: std::io::Result<()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     /// Names like the videos of OBS have.
     fn like_obs() -> ClipName {
@@ -391,6 +493,79 @@ mod tests {
         clips::rename(&clip, "Ace").unwrap(); // clips you renamed always stay
         assert_eq!(counted().unwrap(), 0);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    fn favorites_in(folder: &Path) -> Vec<String> {
+        let favorites = favorites(folder, &clips::list(folder)).unwrap();
+        let mut names: Vec<String> = favorites.iter().map(|clip| clips::name(clip)).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn the_storage_limit_never_deletes_a_favorite() {
+        let folder = folder("clip-list-favorites");
+        let clip = video(&folder, "VALORANT\\VALORANT 2026-12-22 14-20-55.mp4");
+        video(&folder, "VALORANT\\VALORANT 2026-12-22 14-20-56.mp4");
+        let other = video(&folder, "Tutorial.mp4"); // from another program
+        let usual = ClipName::default();
+        let ours = || ours(&folder, &usual).unwrap();
+        // There is no list yet, so this makes one with the other clip on it too.
+        set_favorite(&folder, &clip, true, &usual).unwrap();
+        set_favorite(&folder, &other, true, &usual).unwrap();
+        assert_eq!(ours().len(), 1);
+        assert_eq!(
+            favorites_in(&folder),
+            ["Tutorial", "VALORANT 2026-12-22 14-20-55"]
+        );
+        std::fs::write(&clip, [0; 100]).unwrap();
+        assert_eq!(counted(&folder, &clips::list(&folder), &usual).unwrap(), 0);
+        // Not a favorite anymore: the clip of Hermium counts again, the other video still doesn't.
+        set_favorite(&folder, &clip, false, &usual).unwrap();
+        set_favorite(&folder, &other, false, &usual).unwrap();
+        assert_eq!(ours().len(), 2);
+        assert_eq!(
+            counted(&folder, &clips::list(&folder), &usual).unwrap(),
+            100
+        );
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_favorite_stays_one_with_another_name() {
+        let folder = folder("clip-list-favorite-name");
+        let clip = video(&folder, "VALORANT\\2026-12-22 14-20-55.mp4");
+        add(&folder, &clip, &like_obs());
+        set_favorite(&folder, &clip, true, &like_obs()).unwrap();
+        clips::rename(&clip, "Ace").unwrap();
+        assert_eq!(favorites_in(&folder), ["Ace"]);
+        // The new name is yours, so it also stays when it isn't a favorite anymore.
+        let ace = folder.join("VALORANT\\Ace.mp4");
+        set_favorite(&folder, &ace, false, &like_obs()).unwrap();
+        assert_eq!(names(&folder), Vec::<String>::new());
+        // A deleted favorite doesn't make the next clip with its name one.
+        set_favorite(&folder, &ace, true, &like_obs()).unwrap();
+        std::fs::remove_file(&ace).unwrap();
+        assert_eq!(names(&folder), Vec::<String>::new());
+        video(&folder, "VALORANT\\Ace.mp4");
+        assert_eq!(favorites_in(&folder), Vec::<String>::new());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_clip_from_the_recycle_bin_goes_back_on_the_list() {
+        let folder = folder("clip-list-undo");
+        let clip = video(&folder, "VALORANT\\2026-12-22 14-20-55.mp4");
+        add(&folder, &clip, &like_obs());
+        set_favorite(&folder, &clip, true, &like_obs()).unwrap();
+        let known = forget(&clip);
+        assert!(known.ours && known.favorite);
+        assert_eq!(forget(&clip), Known::default()); // not on it anymore
+        put_back(&clip, known);
+        assert_eq!(favorites_in(&folder), ["2026-12-22 14-20-55"]);
+        set_favorite(&folder, &clip, false, &like_obs()).unwrap();
+        assert_eq!(names(&folder), ["2026-12-22 14-20-55"]);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

@@ -117,12 +117,15 @@ section of its own, between Clips and Video: **Hotkeys**.
 
 - A grid of cards: the picture, the length in a corner, the name, the game, the size and when it
   was saved. Grouped by day: Today, Yesterday, then dates.
-- The search box and the list of games at the top stay.
+- The search box and the list of games at the top stay. **Favorites** next to them shows only your favorites.
+- A star in the top right corner of the picture, filled for a favorite.
 - A storage bar at the bottom: how much the clips take, and the limit if there is one.
 - Each card: clicking the picture plays the clip. Under it are Trim and Shrink for Discord. A clip
   that is small enough has **Copy for Discord** in place of Shrink: it copies the file, so you can
   paste it in a chat.
 - Behind the three dots: Rename, Show in folder, and **Delete**, red and apart from the others.
+- After Delete, the line at the bottom has **Undo**. It takes the clip out of the Recycle Bin again,
+  and stays until there is something else to tell.
 - The list keeps its scroll position after renaming, shrinking or deleting a clip.
 
 ### Trim
