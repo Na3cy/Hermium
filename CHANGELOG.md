@@ -30,6 +30,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   about how big the new clip gets.
 - **Trim** can take back changes and make them again, also with Ctrl+Z and Ctrl+Y. Zoom in with the buttons or the **+**
   and **-** keys, so a short moment is easy to hit. The **0** key shows the whole clip again.
+- **Save picture** in **Trim** saves the picture you see next to the clip, as a PNG file as big as the video.
 - Every quality in the settings says how much space a 30-second clip and an hour take.
 - New clips from an NVIDIA card need less memory to play, most of all in 4K.
 - Saving a clip needs less memory. In 4K, Hermium went up to 185 MB for a moment, and now it stays under 120 MB.

@@ -33,7 +33,7 @@ pub enum TrimError {
     NotAllowed,
     #[error("FFmpeg stopped with an error ({0})")]
     Failed(ExitStatus),
-    #[error("could not give the new clip its name: {0}")]
+    #[error("could not give the new file its name: {0}")]
     Name(#[source] std::io::Error),
 }
 
@@ -147,25 +147,52 @@ pub fn is_huge(about: &str) -> bool {
 pub fn cut(clip: &Path, start: f64, end: f64, sounds: &[Sound]) -> Result<PathBuf, TrimError> {
     let output = trimmed_name(clip);
     let unfinished = shrink::unfinished_name(&output);
-    let status = ffmpeg::command()
-        .args(cut_args(clip, start, end, sounds, &unfinished))
-        .status()
-        .map_err(TrimError::Start)?;
-    let made = if status.success() {
-        std::fs::rename(&unfinished, &output).map_err(TrimError::Name)
-    } else if ffmpeg::disk_was_full(status) {
-        Err(TrimError::DiskFull)
-    } else if ffmpeg::was_not_allowed(status) {
-        Err(TrimError::NotAllowed)
-    } else {
-        Err(TrimError::Failed(status))
-    };
+    let made = run(cut_args(clip, start, end, sounds, &unfinished))
+        .and_then(|()| std::fs::rename(&unfinished, &output).map_err(TrimError::Name));
     if made.is_err() {
         let _ = std::fs::remove_file(&unfinished); // don't leave half a clip behind
     }
     made?;
     clip_list::add_copy(clip, &output);
     Ok(output)
+}
+
+/// Saves the picture that the clip shows `at` this many seconds next to the clip, as big as the
+/// video, and returns its name.
+pub fn save_picture(clip: &Path, at: f64) -> Result<PathBuf, TrimError> {
+    let output = free_name(clip, "picture", "png");
+    let unfinished = shrink::unfinished_name(&output);
+    let made = make_picture(clip, at, &unfinished)
+        .and_then(|()| std::fs::rename(&unfinished, &output).map_err(TrimError::Name));
+    if made.is_err() {
+        let _ = std::fs::remove_file(&unfinished); // often there is nothing to remove
+    }
+    made.map(|()| output)
+}
+
+fn make_picture(clip: &Path, at: f64, output: &Path) -> Result<(), TrimError> {
+    for earlier in LOOK_BACK {
+        run(save_picture_args(clip, (at - earlier).max(0.0), output))?;
+        if output.exists() {
+            return Ok(());
+        }
+    }
+    Err(TrimError::NoPicture)
+}
+
+/// Starts FFmpeg to make a file, and waits until it is done.
+fn run(args: Vec<String>) -> Result<(), TrimError> {
+    let status = ffmpeg::command().args(args).status();
+    let status = status.map_err(TrimError::Start)?;
+    if status.success() {
+        Ok(())
+    } else if ffmpeg::disk_was_full(status) {
+        Err(TrimError::DiskFull)
+    } else if ffmpeg::was_not_allowed(status) {
+        Err(TrimError::NotAllowed)
+    } else {
+        Err(TrimError::Failed(status))
+    }
 }
 
 /// The instructions for FFmpeg. Kept separate so tests can check them.
@@ -177,6 +204,23 @@ fn picture_args(clip: &Path, at: f64, width: usize) -> Vec<String> {
     let after = ["-i", &clip, "-frames:v", "1", "-vf", &scale];
     let form = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"];
     [&before[..], &after, &form]
+        .concat()
+        .into_iter()
+        .map(String::from)
+        .collect()
+}
+
+/// The instructions for FFmpeg. Kept separate so tests can check them.
+fn save_picture_args(clip: &Path, at: f64, output: &Path) -> Vec<String> {
+    let (at, clip) = (format!("{at:.3}"), clip.display().to_string());
+    let output = output.display().to_string();
+    // One thread each: a bit slower, but it needs far less memory.
+    let before = ["-nostdin", "-n", "-v", "fatal", "-threads", "1"];
+    let from = ["-ss", &at, "-i", &clip, "-frames:v", "1"];
+    let form = ["-threads", "1", "-filter_threads", "1", "-c:v", "png"];
+    // -update: use the file name as it is, or FFmpeg would put a number in place of `%d`.
+    let to = ["-f", "image2", "-update", "1", &output];
+    [&before[..], &from, &form, &to]
         .concat()
         .into_iter()
         .map(String::from)
@@ -223,14 +267,19 @@ fn kept_tracks(sounds: &[Sound]) -> Vec<String> {
 /// number if that already exists. Also if only its small version is left: shrinking the new clip
 /// would replace that one. Or if another window is making a clip with that name right now.
 fn trimmed_name(clip: &Path) -> PathBuf {
+    free_name(clip, "trimmed", "mp4")
+}
+
+/// The name of the clip with `what` it is after it, or also with a number if that already exists.
+fn free_name(clip: &Path, what: &str, kind: &str) -> PathBuf {
     let name = clip.file_stem().unwrap_or_default().to_string_lossy();
-    let mut path = clip.with_file_name(format!("{name}-trimmed.mp4"));
+    let mut path = clip.with_file_name(format!("{name}-{what}.{kind}"));
     let mut number = 2;
     while path.exists()
         || shrink::small_name(&path).exists()
         || shrink::unfinished_name(&path).exists()
     {
-        path = clip.with_file_name(format!("{name}-trimmed-{number}.mp4"));
+        path = clip.with_file_name(format!("{name}-{what}-{number}.{kind}"));
         number += 1;
     }
     path
@@ -304,6 +353,20 @@ At least one output file must be specified";
         assert_eq!(tracks(false, true), ["0:v", "0:a:2"]);
         assert_eq!(tracks(false, false), ["0:v"]);
         assert_eq!(kept_tracks(&[]), ["0:v", "0:a?"]); // a clip without sound
+    }
+
+    #[test]
+    fn a_picture_is_as_big_as_the_video_and_keeps_its_name() {
+        let (clip, output) = (Path::new("a.mp4"), Path::new("50%d.png"));
+        let args = save_picture_args(clip, 1.5, output).join(" ");
+        assert!(args.contains("-ss 1.500 -i a.mp4 -frames:v 1"));
+        assert!(args.contains(" -n "));
+        assert!(!args.contains("scale"));
+        assert!(args.ends_with("-update 1 50%d.png"));
+        assert_eq!(
+            free_name(Path::new("no-folder-like-this/a.mp4"), "picture", "png"),
+            Path::new("no-folder-like-this/a-picture.png")
+        );
     }
 
     #[test]
