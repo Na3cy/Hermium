@@ -15,6 +15,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
 - Copy your last clip for Discord with a hotkey, the new `copy_hotkey` setting. If the clip is too big, Hermium
   shrinks it first. Then press Ctrl+V in a chat.
+- Deleted the wrong clip in **My clips...**? Click **Undo** at the bottom, and it comes back from the Recycle Bin.
 
 ### Changed
 

@@ -11,6 +11,7 @@
 use crate::clip_name::ClipName;
 use crate::clips::{self, Clip};
 use crate::log;
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{ErrorKind, Read, Seek, Write};
@@ -56,16 +57,25 @@ pub fn add_copy(clip: &Path, copy: &Path) {
 }
 
 /// Takes `clip` off the list, because you renamed or deleted it, or gave this name to another clip.
-pub fn forget(clip: &Path) {
+/// Returns whether it was on there.
+pub fn forget(clip: &Path) -> bool {
+    let was_there = Cell::new(false);
     in_lists_of(clip, |file, folder| {
         let (mut places, damaged) = read(file)?;
         let was_on_it = place(folder, clip).is_some_and(|place| places.remove(&place));
+        was_there.set(was_there.get() || was_on_it);
         // A damaged list is made again later, and this must not make it look like a good one.
         if was_on_it && !damaged {
             write(file, &places)?;
         }
         Ok(())
     });
+    was_there.get()
+}
+
+/// Puts a deleted `clip` that was on the list back on it, because you took it out of the Recycle Bin.
+pub fn put_back(clip: &Path) {
+    in_lists_of(clip, |file, folder| append(file, folder, clip));
 }
 
 /// The clips in `folder` that are on the list, the newest first. Makes the list if there is none,
@@ -391,6 +401,19 @@ mod tests {
         clips::rename(&clip, "Ace").unwrap(); // clips you renamed always stay
         assert_eq!(counted().unwrap(), 0);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_clip_from_the_recycle_bin_goes_back_on_the_list() {
+        let folder = folder("clip-list-undo");
+        let clip = video(&folder, "VALORANT\\2026-12-22 14-20-55.mp4");
+        add(&folder, &clip, &like_obs());
+        assert!(forget(&clip));
+        assert!(!forget(&clip)); // not on it anymore
+        assert_eq!(names(&folder), Vec::<String>::new());
+        put_back(&clip);
+        assert_eq!(names(&folder), ["2026-12-22 14-20-55"]);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
