@@ -13,6 +13,7 @@
 
 use crate::clips;
 use serde::Deserialize;
+use std::cmp::Reverse;
 use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -100,8 +101,8 @@ pub fn in_front<'a>(games: &'a [Game], running: &[String], playing: &str) -> Opt
     // SAFETY: asks Windows for the window in front and the number of its program. `id` is a valid
     // place for the answer. Without a window, it stays 0.
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &raw mut id) };
-    let (program, _) = self::running().ok()?.into_iter().find(|(_, i)| *i == id)?;
-    let program = [program];
+    let program = self::running().ok()?.into_iter().find(|p| p.id == id)?;
+    let program = [program.name];
     games.iter().find(|game| game.runs(&program))
 }
 
@@ -120,7 +121,7 @@ pub fn folder_name(game: &str) -> String {
 
 /// The names of all programs running right now, for example `["explorer.exe", "cs2.exe"]`.
 pub fn running_programs() -> std::io::Result<Vec<String>> {
-    Ok(running()?.into_iter().map(|(name, _)| name).collect())
+    Ok(running()?.into_iter().map(|program| program.name).collect())
 }
 
 /// The process numbers of the running programs called one of `programs`. Capital letters don't
@@ -133,13 +134,43 @@ pub fn running_ids(programs: &[String]) -> std::io::Result<Vec<u32>> {
     };
     Ok(running()?
         .into_iter()
-        .filter(|(name, _)| wanted(name))
-        .map(|(_, id)| id)
+        .filter(|program| wanted(&program.name))
+        .map(|program| program.id)
         .collect())
 }
 
-/// The name and process number of every program running right now.
-fn running() -> std::io::Result<Vec<(String, u32)>> {
+/// The process number of the running program called one of `names` that started the others with
+/// those names. Programs like Discord run several times: one main program and its helpers.
+pub fn main_program(names: &[impl AsRef<str>]) -> std::io::Result<Option<u32>> {
+    Ok(first_of(&running()?, names))
+}
+
+fn first_of(running: &[Program], names: &[impl AsRef<str>]) -> Option<u32> {
+    let wanted = |program: &&Program| {
+        let same = |name: &str| name.eq_ignore_ascii_case(&program.name);
+        names.iter().any(|name| same(name.as_ref()))
+    };
+    let family: Vec<&Program> = running.iter().filter(wanted).collect();
+    // Not just the one that no other started: Windows can give the number of a closed program, like
+    // the updater that started Discord, to a helper. Then that helper seems to have started Discord.
+    let helpers = |id: u32| family.iter().filter(|program| program.parent == id).count();
+    let first = family
+        .iter()
+        .min_by_key(|program| Reverse(helpers(program.id)));
+    first.map(|program| program.id)
+}
+
+/// A program that is running right now.
+struct Program {
+    name: String,
+    /// Its process number.
+    id: u32,
+    /// The process number of the program that started it.
+    parent: u32,
+}
+
+/// Every program running right now.
+fn running() -> std::io::Result<Vec<Program>> {
     // SAFETY: asks Windows for a list of running programs. Both arguments are plain numbers.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snapshot == INVALID_HANDLE_VALUE {
@@ -158,7 +189,11 @@ fn running() -> std::io::Result<Vec<(String, u32)>> {
         // The name is in a fixed-size box; a zero marks where it ends.
         let name = &entry.szExeFile;
         let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
-        programs.push((String::from_utf16_lossy(&name[..end]), entry.th32ProcessID));
+        programs.push(Program {
+            name: String::from_utf16_lossy(&name[..end]),
+            id: entry.th32ProcessID,
+            parent: entry.th32ParentProcessID,
+        });
         // SAFETY: same as above.
         more = unsafe { Process32NextW(snapshot, &raw mut entry) };
     }
@@ -270,6 +305,35 @@ mod tests {
             .map(|game| folder_name(&game.name).to_lowercase())
             .collect();
         assert_eq!(folders.len(), list(&[]).unwrap().len());
+    }
+
+    #[test]
+    fn the_main_program_is_the_one_that_started_the_others() {
+        let program = |name: &str, id, parent| Program {
+            name: name.to_string(),
+            id,
+            parent,
+        };
+        let running = [
+            program("explorer.exe", 1, 0),
+            program("Discord.exe", 7, 5), // a helper
+            program("discord.exe", 5, 1),
+            program("Discord.exe", 9, 5),
+            program("DiscordSystemHelper.exe", 3, 1),
+        ];
+        let names = ["Discord.exe", "DiscordPTB.exe"];
+        assert_eq!(first_of(&running, &names), Some(5));
+        assert_eq!(first_of(&running[..1], &names), None);
+
+        // The updater (7) started Discord (5) and closed. Then a helper got its number.
+        let running = [
+            program("Discord.exe", 5, 7),
+            program("Discord.exe", 7, 5),
+            program("Discord.exe", 9, 5),
+        ];
+        assert_eq!(first_of(&running, &names), Some(5));
+        // Without helpers, it is the first one.
+        assert_eq!(first_of(&running[..1], &names), Some(5));
     }
 
     #[test]
