@@ -244,6 +244,29 @@ impl Widget for Field<'_> {
     }
 }
 
+/// A box to tick, green when it is on. `true` if it was changed.
+pub fn checkbox(ui: &mut Ui, on: &mut bool, name: &str) -> bool {
+    ui.scope(|ui| {
+        ui.spacing_mut().icon_width = 18.0;
+        let visuals = ui.visuals_mut();
+        visuals.override_text_color = Some(visuals.text_color());
+        if *on {
+            let accent = visuals.selection;
+            let widgets = &mut visuals.widgets;
+            for widget in [
+                &mut widgets.inactive,
+                &mut widgets.hovered,
+                &mut widgets.active,
+            ] {
+                widget.bg_fill = accent.bg_fill;
+                widget.fg_stroke = Stroke::new(2.0, accent.stroke.color);
+            }
+        }
+        ui.checkbox(on, name).changed()
+    })
+    .inner
+}
+
 /// A row with an on/off switch. If `off_because` says why it can't be used now, it is gray.
 pub fn switch_row(
     ui: &mut Ui,

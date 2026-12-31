@@ -52,11 +52,11 @@ The highest numbers we measured, for Hermium and everything it starts, like FFmp
 | **While recording** | **54 MB** | **68 MB** | **109 MB** |
 | Saving a clip while recording | 63 MB | 78 MB | 119 MB |
 | After a recording | 2 MB | 2 MB | 2 MB |
-| Trim open, not recording | 43 MB | 64 MB | 122 MB |
-| Trim open while recording | 95 MB | 130 MB | 229 MB |
+| Trim playing a clip, not recording | 77 MB | 102 MB | 156 MB |
+| Trim playing a clip while recording | 128 MB | 167 MB | 263 MB |
 
-Our own limit is 150 MB. The one known exception is Trim with a big clip while Hermium records. It gives the
-memory back when you close it.
+Our own limit is 150 MB. The one known exception is Trim playing a big clip: a 4K one, or a 1440p one while Hermium
+records. It gives the memory back when you close it.
 
 Measured on 31 December 2026 with Windows 11 and an RTX 5060 Ti: 60 fps, H.264, 20, 30 and 60 Mbps, without a
 microphone. The screen was 1080p, so the picture was scaled up to 1440p and 4K. We haven't tried a real 4K screen yet.

@@ -62,8 +62,8 @@ These keep Hermium light and safe:
 - **Keep frames on the GPU** and store only encoded video.
 - **Saving a clip must be instant:** join recorded pieces, never re-encode.
 - **Low memory:** Hermium and everything it starts, like FFmpeg, must stay under 150 MB of RAM
-  together, at every moment. There is one known exception: Trim may use more while it shows or plays
-  a 1440p or 4K clip during a recording. The numbers are in [docs/ram.md](docs/ram.md). If you change
+  together, at every moment. There is one known exception: Trim may use more while it plays a 4K
+  clip, or a 1440p one during a recording. The numbers are in [docs/ram.md](docs/ram.md). If you change
   recording, saving, shrinking or a window, run `.\scripts\check-ram.ps1`. It records, saves a
   clip, shrinks one and opens the settings window, and fails if the total goes over the limit even
   for a moment. Add `-Processor` to test the processor instead of the NVIDIA card.
