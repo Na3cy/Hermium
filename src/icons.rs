@@ -47,7 +47,6 @@ pub enum Icon {
 
 impl Icon {
     /// Draws the icon in the square `place`.
-    #[expect(clippy::too_many_lines, reason = "it is only one icon after the other")]
     pub fn draw(self, painter: &Painter, place: Rect, color: Color32) {
         let scale = place.width() / GRID;
         let at = |(x, y): Point| place.min + vec2(x, y) * scale;
