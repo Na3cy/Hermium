@@ -2,13 +2,13 @@
 //!
 //! FFmpeg is made for the terminal, so Windows gives it a black window of its own when the
 //! program that starts it has none. Every part of Hermium starts FFmpeg through `command`,
-//! which starts it without a terminal. (`CREATE_NO_WINDOW` only hides the terminal: Windows still
-//! starts one for each FFmpeg, and each takes 1 MB of memory.)
+//! which hides that window. Starting it without any terminal would save 1 MB, but the FFmpeg from
+//! Scoop or Chocolatey is a small starter for the real one, which then gets a window that you see.
 
 use crate::log;
 use std::os::windows::process::CommandExt;
 use std::process::{Command, ExitStatus, Stdio};
-use windows_sys::Win32::System::Threading::DETACHED_PROCESS;
+use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 /// The number FFmpeg stops with if there is no space left on the disk.
 pub const DISK_FULL: i32 = -28;
@@ -36,7 +36,7 @@ pub fn was_not_allowed(status: ExitStatus) -> bool {
 pub fn command() -> Command {
     let mut ffmpeg = Command::new("ffmpeg");
     ffmpeg.stdin(Stdio::null());
-    ffmpeg.creation_flags(DETACHED_PROCESS);
+    ffmpeg.creation_flags(CREATE_NO_WINDOW);
     // A pipe works like a straw: FFmpeg talks into one end, and the log listens at the other.
     // Without one, FFmpeg works just as well, only its errors are lost.
     if let Ok((listen, talk)) = std::io::pipe() {
