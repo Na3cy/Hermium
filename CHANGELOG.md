@@ -25,7 +25,6 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   picture to play a clip. **Rename** and **Delete** are behind the three dots.
 - A clip in **My clips...** shows on its own card how far shrinking is. At the bottom, you see how much room your clips
   take, also as a bar if you have a storage limit, and there is a button for the folder.
-- New clips from an NVIDIA card need less memory to play, most of all in 4K.
 - The settings window has a page for each kind of setting, with a list of them on the left. You choose a look from
   small pictures of its colors, **Undo changes** goes back to what you saved last, and the Tab key scrolls along.
 - The settings window is calmer: there are no lines around and inside the boxes anymore. Only what you can type in has
@@ -33,7 +32,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Every setting is in the settings window now, also the names of your clips, recording your screen without a game, a
   length and quality of its own for a game, and the hotkeys for pausing, bookmarks and long recordings. The new
   **Hotkeys** page tells you if two hotkeys are the same, and a button turns a hotkey off.
+- **Trim** plays your clip, with sound. A timeline shows how loud the clip is, so you find the right moment sooner. Drag
+  its green handles, type the times, or click **Start here** and **End here** to cut at the picture you see. It also says
+  about how big the new clip gets.
 - Every quality in the settings says how much space a 30-second clip and an hour take.
+- New clips from an NVIDIA card need less memory to play, most of all in 4K.
 - Saving a clip needs less memory. In 4K, Hermium went up to 185 MB for a moment, and now it stays under 120 MB.
 
 ## [0.1.0-beta.6] - 2026-12-31
