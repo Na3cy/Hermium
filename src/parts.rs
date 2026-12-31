@@ -6,8 +6,8 @@ use crate::icons::Icon;
 use crate::style;
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Margin, Rect, Response,
-    RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2, Widget,
-    WidgetInfo, pos2, vec2,
+    RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextStyle, Ui, UiBuilder,
+    Vec2, Widget, WidgetInfo, pos2, vec2,
 };
 
 /// The size of an on/off switch.
@@ -52,7 +52,9 @@ fn scroll_to_focus(ui: &Ui) {
 pub fn title(ui: &mut Ui, icon: Icon, name: &str, about: &str) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
-        let (room, _) = ui.allocate_exact_size(vec2(22.0, 28.0), Sense::hover());
+        // As high as the name, so the icon is next to its middle.
+        let line = ui.fonts_mut(|fonts| fonts.row_height(&style::thick_font(22.0)));
+        let (room, _) = ui.allocate_exact_size(vec2(22.0, line), Sense::hover());
         let place = Rect::from_center_size(room.center(), Vec2::splat(22.0));
         icon.draw(ui.painter(), place, ui.visuals().selection.bg_fill);
         ui.vertical(|ui| {
@@ -137,7 +139,7 @@ pub fn on_card(ui: &mut Ui) {
 pub fn row(
     ui: &mut Ui,
     name: &str,
-    about: &str,
+    about: impl Into<RichText>,
     width: f32,
     control: impl FnOnce(&mut Ui) -> Response,
 ) -> Response {
@@ -146,16 +148,54 @@ pub fn row(
 }
 
 /// A row with a button. `true` if it was clicked. A screen reader says the text of the button.
-pub fn button_row(ui: &mut Ui, name: &str, about: &str, width: f32, button: &str) -> bool {
+pub fn button_row(
+    ui: &mut Ui,
+    name: &str,
+    about: impl Into<RichText>,
+    width: f32,
+    button: &str,
+) -> bool {
     let (button, _) = beside(ui, name, about, width, |ui| ui.button(button));
     button.clicked()
+}
+
+/// For more than one thing in a row, in the order you read them. A row itself starts on the right.
+pub fn left_to_right<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.with_layout(Layout::left_to_right(Align::Center), content)
+        .inner
+}
+
+/// A small button with only an icon. `name` says what it does, when the mouse is on it and to a
+/// screen reader.
+pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
+    let size = Vec2::splat(ui.spacing().interact_size.y);
+    let (place, button) = ui.allocate_exact_size(size, Sense::click());
+    let enabled = ui.is_enabled();
+    button.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
+    let visuals = ui.visuals();
+    let color = if button.hovered() || button.has_focus() {
+        let raised = visuals.widgets.hovered;
+        ui.painter().rect(
+            place,
+            raised.corner_radius,
+            raised.weak_bg_fill,
+            raised.bg_stroke,
+            StrokeKind::Inside,
+        );
+        visuals.text_color()
+    } else {
+        visuals.weak_text_color()
+    };
+    let square = Rect::from_center_size(place.center(), Vec2::splat(16.0));
+    icon.draw(ui.painter(), square, color);
+    button.on_hover_text(name)
 }
 
 /// Like `row`, for something wide: it goes under the texts.
 pub fn tall_row(
     ui: &mut Ui,
     name: &str,
-    about: &str,
+    about: impl Into<RichText>,
     control: impl FnOnce(&mut Ui) -> Response,
 ) -> Response {
     let (control, name) = below(ui, name, about, control);
@@ -200,7 +240,13 @@ impl Widget for Field<'_> {
 }
 
 /// A row with an on/off switch. If `off_because` says why it can't be used now, it is gray.
-pub fn switch_row(ui: &mut Ui, name: &str, about: &str, on: &mut bool, off_because: Option<&str>) {
+pub fn switch_row(
+    ui: &mut Ui,
+    name: &str,
+    about: impl Into<RichText>,
+    on: &mut bool,
+    off_because: Option<&str>,
+) {
     row(ui, name, about, SWITCH.x, |ui| {
         ui.add_enabled_ui(off_because.is_none(), |ui| switch(ui, on, name))
             .inner
@@ -254,7 +300,7 @@ fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
 fn beside<R>(
     ui: &mut Ui,
     name: &str,
-    about: &str,
+    about: impl Into<RichText>,
     width: f32,
     control: impl FnOnce(&mut Ui) -> R,
 ) -> (R, Id) {
@@ -286,7 +332,12 @@ fn beside<R>(
 }
 
 /// Like `beside`, with `control` under the texts.
-fn below<R>(ui: &mut Ui, name: &str, about: &str, control: impl FnOnce(&mut Ui) -> R) -> (R, Id) {
+fn below<R>(
+    ui: &mut Ui,
+    name: &str,
+    about: impl Into<RichText>,
+    control: impl FnOnce(&mut Ui) -> R,
+) -> (R, Id) {
     line(ui);
     let name = describe(ui, name, about);
     ui.add_space(2.0);
@@ -297,11 +348,17 @@ fn below<R>(ui: &mut Ui, name: &str, about: &str, control: impl FnOnce(&mut Ui) 
 
 /// The name of a setting, with what it does under it. Gives back which text the name is, so a
 /// screen reader can say it.
-fn describe(ui: &mut Ui, name: &str, about: &str) -> Id {
+fn describe(ui: &mut Ui, name: &str, about: impl Into<RichText>) -> Id {
     ui.spacing_mut().item_spacing.y = 2.0;
+    let about = about.into();
+    if about.is_empty() {
+        // Only one line, so it goes in the middle, next to what is on the right.
+        let line = ui.text_style_height(&TextStyle::Body);
+        ui.add_space((ui.spacing().interact_size.y - line) / 2.0);
+    }
     let name = ui.label(style::thick(name)).id;
     if !about.is_empty() {
-        ui.label(RichText::new(about).small().weak());
+        ui.label(about.small().weak());
     }
     name
 }
