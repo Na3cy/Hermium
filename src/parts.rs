@@ -2,10 +2,12 @@
 //!
 //! The colors come from `style.rs`. `docs/ui-plan.md` says how the parts should look.
 
+use crate::icons::Icon;
 use crate::style;
 use eframe::egui::{
-    Align, Align2, CornerRadius, Frame, Id, Layout, Margin, Rect, Response, RichText, Role,
-    ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    self, Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Margin, Rect, Response,
+    RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2, Widget,
+    WidgetInfo, pos2, vec2,
 };
 
 /// The size of an on/off switch.
@@ -25,15 +27,81 @@ pub fn page<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
                 bottom: 16,
                 ..Margin::same(8)
             };
-            Frame::new().inner_margin(margin).show(ui, content).inner
+            let content = Frame::new().inner_margin(margin).show(ui, content).inner;
+            scroll_to_focus(ui);
+            content
         })
         .inner
 }
 
-/// The name of a group of settings, above its card.
+/// Someone who goes through a page with the Tab key must see where they are.
+fn scroll_to_focus(ui: &Ui) {
+    let focus = ui.memory(egui::Memory::focused);
+    let Some(focus) = focus.and_then(|id| ui.ctx().read_response(id)) else {
+        return;
+    };
+    // Something you can see outside of the page, like the Save button, isn't part of it.
+    let seen = focus.interact_rect;
+    let elsewhere = seen.is_positive() && !ui.clip_rect().intersects(seen);
+    if focus.gained_focus() && !elsewhere {
+        ui.scroll_to_rect(focus.rect, None);
+    }
+}
+
+/// The top of a page: its icon, its name, and what it is for.
+pub fn title(ui: &mut Ui, icon: Icon, name: &str, about: &str) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        let (room, _) = ui.allocate_exact_size(vec2(22.0, 28.0), Sense::hover());
+        let place = Rect::from_center_size(room.center(), Vec2::splat(22.0));
+        icon.draw(ui.painter(), place, ui.visuals().selection.bg_fill);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(style::thick(name).size(22.0));
+            ui.label(RichText::new(about).weak());
+        });
+    });
+    ui.add_space(4.0);
+}
+
+/// One page in the list on the left of a window. `chosen` is the page you are on.
+pub fn list_item(ui: &mut Ui, icon: Icon, name: &str, chosen: bool) -> Response {
+    let size = vec2(ui.available_width(), 40.0);
+    let (place, item) = ui.allocate_exact_size(size, Sense::click());
+    item.widget_info(|| WidgetInfo::selected(Role::Tab, true, chosen, name));
+
+    let visuals = ui.visuals();
+    let (back, icon_color, text) = if chosen {
+        let accent = visuals.selection.bg_fill;
+        (
+            visuals.widgets.hovered.bg_fill,
+            accent,
+            visuals.text_color(),
+        )
+    } else {
+        let quiet = visuals.weak_text_color();
+        (Color32::TRANSPARENT, quiet, quiet)
+    };
+    let (border, text) = if item.has_focus() || item.hovered() {
+        (visuals.window_stroke, visuals.text_color())
+    } else {
+        (Stroke::NONE, text)
+    };
+    let painter = ui.painter();
+    painter.rect(place, 6.0, back, border, StrokeKind::Inside);
+    let middle = pos2(place.left() + 21.0, place.center().y);
+    let square = Rect::from_center_size(middle, Vec2::splat(18.0));
+    icon.draw(painter, square, icon_color);
+    let font = style::thick_font(14.0);
+    let left = pos2(place.left() + 42.0, place.center().y);
+    painter.text(left, Align2::LEFT_CENTER, name, font, text);
+    item
+}
+
+/// The name of a card, above it.
 pub fn header(ui: &mut Ui, name: &str) {
     ui.add_space(12.0);
-    ui.label(RichText::new(name).heading().strong());
+    ui.label(style::thick(name).size(16.0));
     ui.add_space(4.0);
 }
 
@@ -49,14 +117,18 @@ pub fn card<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 4.0;
-            // Fields are as dark as the page and buttons lighter than the card, or you couldn't
-            // see them here.
-            let here = ui.visuals_mut();
-            here.extreme_bg_color = visuals.panel_fill;
-            here.widgets.inactive.weak_bg_fill = visuals.widgets.hovered.weak_bg_fill;
+            on_card(ui);
             content(ui)
         })
         .inner
+}
+
+/// Call this before drawing on a card that you don't make with `card`. Fields get as dark as the
+/// page and buttons lighter than the card, or you couldn't see them there.
+pub fn on_card(ui: &mut Ui) {
+    let visuals = ui.visuals_mut();
+    visuals.extreme_bg_color = visuals.panel_fill;
+    visuals.widgets.inactive.weak_bg_fill = visuals.widgets.hovered.weak_bg_fill;
 }
 
 /// One setting: its name, what it does in a few words, and on the right what you change it with.
@@ -91,10 +163,40 @@ pub fn tall_row(
 }
 
 /// A field to type one line in. Its text is in the middle, like the text of a button next to it.
-pub fn field(text: &mut String, width: f32) -> TextEdit<'_> {
-    TextEdit::singleline(text)
-        .desired_width(width)
-        .align(Align2::LEFT_CENTER)
+pub fn field(text: &mut String, width: f32) -> Field<'_> {
+    let field = TextEdit::singleline(text).desired_width(width);
+    Field(field.align(Align2::LEFT_CENTER))
+}
+
+/// A field to type more than one line in, as wide as there is room for.
+pub fn big_field(text: &mut String, rows: usize) -> Field<'_> {
+    let field = TextEdit::multiline(text).desired_rows(rows);
+    Field(field.desired_width(f32::INFINITY))
+}
+
+/// A field to type in. The one you are typing in has a border in the accent color.
+pub struct Field<'a>(TextEdit<'a>);
+
+impl Field<'_> {
+    /// Gray text for when the field is empty.
+    pub fn hint_text(self, hint: &'static str) -> Self {
+        Self(self.0.hint_text(hint))
+    }
+}
+
+impl Widget for Field<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let field = ui.add(self.0);
+        if field.has_focus() {
+            // egui's own border has the color of the text on the accent, which is hard to see.
+            let visuals = ui.visuals();
+            let border = Stroke::new(2.0, visuals.selection.bg_fill);
+            let corners = visuals.widgets.active.corner_radius;
+            ui.painter()
+                .rect_stroke(field.rect, corners, border, StrokeKind::Inside);
+        }
+        field
+    }
 }
 
 /// A row with an on/off switch. If `off_because` says why it can't be used now, it is gray.
