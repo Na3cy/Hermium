@@ -36,6 +36,7 @@ mod per_game_card; // the code in per_game_card.rs
 mod picture; // the code in picture.rs
 mod player; // the code in player.rs
 mod popup_window; // the code in popup_window.rs
+mod recycle_bin; // the code in recycle_bin.rs
 mod replay; // the code in replay.rs
 mod screens; // the code in screens.rs
 mod screenshot; // the code in screenshot.rs

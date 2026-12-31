@@ -10,7 +10,7 @@ use crate::shrink::{self, Progress, Shrunk};
 use crate::trim::{self, Picture};
 use crate::trim_window::TrimWindow;
 use crate::window::{self, Work};
-use crate::{clip_list, file_name, parts, shell, style};
+use crate::{clip_list, file_name, parts, recycle_bin, shell, style};
 use eframe::egui::containers::menu::MenuButton;
 use eframe::egui::{
     Align, Align2, Button, CentralPanel, Color32, ComboBox, Context, CornerRadius, FontId, Frame,
@@ -86,6 +86,8 @@ struct ClipsWindow {
     renaming: Option<Renaming>,
     /// What to tell the person, at the bottom.
     message: String,
+    /// The clip you deleted last.
+    deleted: Option<Deleted>,
 }
 
 /// What FFmpeg found out about a clip. A broken video has no picture or no length.
@@ -103,6 +105,15 @@ struct Shrinking {
     clip: PathBuf,
     progress: Arc<Progress>,
     work: Work<Shrunk>,
+}
+
+/// A clip in the Recycle Bin.
+struct Deleted {
+    clip: PathBuf,
+    /// Whether it was on the list for the storage limit.
+    was_on_list: bool,
+    /// What the window said about it. As long as it says that, there is a button to undo it.
+    message: String,
 }
 
 /// The clip that is getting another name.
@@ -130,6 +141,7 @@ impl ClipsWindow {
             trimming: None,
             renaming: None,
             message: String::new(),
+            deleted: None,
         }
     }
 
@@ -176,7 +188,7 @@ impl ClipsWindow {
                     self.show_progress(ui);
                 }
                 if !self.message.is_empty() {
-                    ui.label(&self.message);
+                    self.show_message(ui);
                 }
             });
         }
@@ -285,6 +297,40 @@ impl ClipsWindow {
                 ui.add(bar.desired_width(ui.available_width().min(420.0)));
             });
         });
+    }
+
+    /// Draws what there is to tell. After deleting a clip, there is a button to undo that.
+    fn show_message(&mut self, ui: &mut Ui) {
+        let deleted = self.deleted.as_ref();
+        let Some(deleted) = deleted.filter(|deleted| deleted.message == self.message) else {
+            ui.label(&self.message);
+            return;
+        };
+        // From right to left, so a long name gets what the button leaves.
+        let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
+        let from_the_right = Layout::right_to_left(Align::Center);
+        let undo = ui.allocate_ui_with_layout(row, from_the_right, |ui| {
+            let undo = ui.button("Undo").clicked();
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(Label::new(&self.message).truncate());
+            });
+            undo
+        });
+        if !undo.inner {
+            return;
+        }
+        let name = file_name(&deleted.clip);
+        self.message = match recycle_bin::restore(&deleted.clip) {
+            Ok(()) => {
+                if deleted.was_on_list {
+                    clip_list::put_back(&deleted.clip);
+                }
+                format!("{name} is back.")
+            }
+            Err(error) => format!("{name} is not back: {error}."),
+        };
+        self.deleted = None;
+        self.looked = None;
     }
 
     /// Draws how far shrinking is, with a button to cancel it. Nothing if no clip is being shrunk.
@@ -511,8 +557,13 @@ impl ClipsWindow {
             .clicked()
         {
             self.message = if shell::recycle(clip) {
-                clip_list::forget(clip); // so it stays if you take it out again
-                format!("{} is in the Recycle Bin.", file_name(clip))
+                let message = format!("{} is in the Recycle Bin.", file_name(clip));
+                self.deleted = Some(Deleted {
+                    clip: clip.to_path_buf(),
+                    was_on_list: clip_list::forget(clip), // so it stays if you take it out yourself
+                    message: message.clone(),
+                });
+                message
             } else {
                 format!("{} was not deleted. Is it still open?", file_name(clip))
             };

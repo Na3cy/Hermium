@@ -123,6 +123,8 @@ section of its own, between Clips and Video: **Hotkeys**.
   that is small enough has **Copy for Discord** in place of Shrink: it copies the file, so you can
   paste it in a chat.
 - Behind the three dots: Rename, Show in folder, and **Delete**, red and apart from the others.
+- After Delete, the line at the bottom has **Undo**. It takes the clip out of the Recycle Bin again,
+  and stays until there is something else to tell.
 - The list keeps its scroll position after renaming, shrinking or deleting a clip.
 
 ### Trim
