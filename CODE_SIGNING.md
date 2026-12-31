@@ -34,8 +34,10 @@ All team members must use multi-factor authentication for GitHub.
 
 ## Privacy
 
-Hermium does not send any information to other networked systems. It has no accounts, no
-telemetry and no automatic updates. Clips, screenshots, settings and the log file stay on your
+Hermium does not send any information to other networked systems, unless you turn on **Tell me about
+new versions** in the settings. Then it asks GitHub once a day for the list of releases. It sends
+nothing about you or your clips, but like every website, GitHub sees your IP address. Hermium has no
+accounts, no telemetry and no automatic updates. Clips, screenshots, settings and the log file stay on your
 PC, in the folders shown in the [README](README.md#settings). The installer doesn't download anything
 either: FFmpeg is already inside it.
 

@@ -31,9 +31,11 @@ mod log; // the code in log.rs
 mod long_recording; // the code in long_recording.rs
 mod memory; // the code in memory.rs
 mod message_box; // the code in message_box.rs
+mod new_version; // the code in new_version.rs
 mod parts; // the code in parts.rs
 mod per_game_card; // the code in per_game_card.rs
 mod picture; // the code in picture.rs
+mod player; // the code in player.rs
 mod playstation; // the code in playstation.rs
 mod popup_window; // the code in popup_window.rs
 mod replay; // the code in replay.rs
@@ -44,12 +46,15 @@ mod settings_window; // the code in settings_window.rs
 mod shell; // the code in shell.rs
 mod shrink; // the code in shrink.rs
 mod sound; // the code in sound.rs
+mod speaker; // the code in speaker.rs
 mod startup; // the code in startup.rs
 mod status; // the code in status.rs
 mod style; // the code in style.rs
+mod timeline; // the code in timeline.rs
 mod tray; // the code in tray.rs
 mod trim; // the code in trim.rs
 mod trim_window; // the code in trim_window.rs
+mod wave; // the code in wave.rs
 mod window; // the code in window.rs
 
 use encoder::Encoder;
@@ -129,6 +134,10 @@ const BOOKMARK: i32 = 13;
 const PAUSE: i32 = 14;
 /// Copies the last clip for Discord, and shrinks it first if it is too big. Not in the menu either.
 const COPY_CLIP: i32 = 15;
+/// Opens the page with the new version. Only in the menu if there is one.
+const GET_NEW_VERSION: i32 = 16;
+/// Not in the menu: there is a new version to tell about.
+const TELL_NEW_VERSION: i32 = 17;
 /// Not in the menu: settings.json changed.
 const RELOAD: i32 = 6;
 
@@ -190,6 +199,9 @@ fn run() -> Result<(), String> {
     let tray = Tray::show()
         .inspect_err(|error| log::problem(&format!("warning: {error}.")))
         .ok();
+
+    new_version::use_setting(settings.tell_new_version);
+    new_version::watch();
 
     // 2. Record in the background.
     let buffer = replay::buffer_folder();
@@ -362,6 +374,12 @@ impl App {
             LONG_RECORDING => self.start_or_end_long_recording(),
             BOOKMARK => self.add_bookmark(),
             PAUSE => self.pause_or_go_on(),
+            GET_NEW_VERSION => {
+                if !shell::open(Path::new(new_version::PAGE)) {
+                    self.warn(&format!("Could not open {}", new_version::PAGE));
+                }
+            }
+            TELL_NEW_VERSION => self.tell_new_version(),
             _ => {
                 // An extra hotkey saves its own length, the normal one the usual length or the
                 // one for holding it.
@@ -521,6 +539,19 @@ impl App {
         popup(&self.settings, "Bookmark added", Ding::Never);
     }
 
+    /// Says once that there is a new version. Not while you play: then it is asked again later.
+    fn tell_new_version(&self) {
+        let playing = |r: &Recording| r.running && !r.game_folder.is_empty();
+        if lock(&self.recorded).as_ref().is_some_and(playing) {
+            return;
+        }
+        if let Some(version) = new_version::to_get() {
+            let text = format!("Hermium {version} is out\nClick the tray icon to get it");
+            popup(&self.settings, &text, Ding::Never);
+            new_version::told();
+        }
+    }
+
     /// Deletes the oldest clips if there are more than the storage limit allows. On its own
     /// thread, so the next clip never has to wait for it.
     fn make_room(&self) {
@@ -640,6 +671,7 @@ impl App {
             self.warn(&error.to_string());
         }
         popup_window::use_look(new.look);
+        new_version::use_setting(new.tell_new_version);
         if let Err(error) = create_folder(&new.output_folder) {
             self.warn(&format!("Kept the old clips folder: {error}"));
             new.output_folder.clone_from(&self.settings.output_folder);

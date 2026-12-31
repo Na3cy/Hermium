@@ -13,6 +13,9 @@ use std::process::ExitStatus;
 
 /// How wide the small pictures of the clip are. Their height follows from the clip's shape.
 const PICTURE_WIDTH: usize = 320;
+/// How wide the big picture of the Trim window is. That is sharp enough for the size it is shown at,
+/// and every bigger step costs memory while it plays.
+pub const BIG_WIDTH: usize = 800;
 /// If there is no picture at the chosen moment, look this many seconds earlier. The sound can
 /// go on a bit longer than the pictures, for example when the screen stood still.
 const LOOK_BACK: [f64; 4] = [0.0, 0.5, 2.0, 10.0];
@@ -45,22 +48,39 @@ pub struct Picture {
 impl Picture {
     /// Gives the picture to the graphics card, so `window` can draw it.
     pub fn load(&self, window: &Context) -> TextureHandle {
-        let image = ColorImage::from_rgb([self.width, self.height], &self.dots);
-        window.load_texture("picture", image, TextureOptions::default())
+        window.load_texture("picture", self.image(), TextureOptions::default())
+    }
+
+    /// Puts the picture in the place of an older one on the graphics card.
+    pub fn replace(&self, older: &mut TextureHandle) {
+        older.set(self.image(), TextureOptions::default());
+    }
+
+    fn image(&self) -> ColorImage {
+        ColorImage::from_rgb([self.width, self.height], &self.dots)
     }
 }
 
-/// The picture that the clip shows `at` this many seconds.
+/// The small picture that the clip shows `at` this many seconds.
 pub fn picture(clip: &Path, at: f64) -> Result<Picture, TrimError> {
+    picture_of_width(clip, at, PICTURE_WIDTH)
+}
+
+/// The same, but big.
+pub fn big_picture(clip: &Path, at: f64) -> Result<Picture, TrimError> {
+    picture_of_width(clip, at, BIG_WIDTH)
+}
+
+fn picture_of_width(clip: &Path, at: f64, width: usize) -> Result<Picture, TrimError> {
     for earlier in LOOK_BACK {
         let output = ffmpeg::command()
-            .args(picture_args(clip, (at - earlier).max(0.0)))
+            .args(picture_args(clip, (at - earlier).max(0.0), width))
             .output()
             .map_err(TrimError::Start)?;
-        let height = output.stdout.len() / (PICTURE_WIDTH * 3);
+        let height = output.stdout.len() / (width * 3);
         if height > 0 {
             return Ok(Picture {
-                width: PICTURE_WIDTH,
+                width,
                 height,
                 dots: output.stdout,
             });
@@ -73,7 +93,7 @@ pub fn picture(clip: &Path, at: f64) -> Result<Picture, TrimError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sound {
     /// Which sound track of the clip it is. The first one is 0.
-    track: usize,
+    pub track: usize,
     pub name: String,
     /// Whether the new clip gets it.
     pub keep: bool,
@@ -106,6 +126,19 @@ pub fn sounds(about: &str) -> Vec<Sound> {
         .collect()
 }
 
+/// Whether the pictures of a clip are bigger than 1440p, from what FFmpeg says about it.
+pub fn is_huge(about: &str) -> bool {
+    let video = about.lines().find(|line| line.contains(": Video:"));
+    let words = video.unwrap_or_default().split([',', ' ']);
+    let mut sizes = words.filter_map(|word| {
+        let (width, height) = word.split_once('x')?;
+        Some((width.parse::<u64>().ok()?, height.parse::<u64>().ok()?))
+    });
+    // The name of the format has a number like 0x31637661 too.
+    let size = sizes.find(|&(width, _)| width > 0);
+    size.is_some_and(|(width, height)| width * height > 2560 * 1440)
+}
+
 /// Copies the part from `start` until `end` (in seconds) into a new file next to the clip, and
 /// returns its name. Leaves out the `sounds` you don't keep. The clip itself doesn't change.
 ///
@@ -136,9 +169,9 @@ pub fn cut(clip: &Path, start: f64, end: f64, sounds: &[Sound]) -> Result<PathBu
 }
 
 /// The instructions for FFmpeg. Kept separate so tests can check them.
-fn picture_args(clip: &Path, at: f64) -> Vec<String> {
+fn picture_args(clip: &Path, at: f64, width: usize) -> Vec<String> {
     let (at, clip) = (format!("{at:.3}"), clip.display().to_string());
-    let scale = format!("scale={PICTURE_WIDTH}:-2");
+    let scale = format!("scale={width}:-2");
     // One thread: a bit slower, but it needs far less memory.
     let before = ["-nostdin", "-v", "fatal", "-threads", "1", "-ss", &at];
     let after = ["-i", &clip, "-frames:v", "1", "-vf", &scale];
@@ -206,6 +239,19 @@ fn trimmed_name(clip: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_which_clips_are_huge() {
+        let about = |size| {
+            format!(
+                "Input #0, mov, from 'a 3840x2160.mp4':\n  Stream #0:0[0x1](und): Video: h264 (High) \
+                 (avc1 / 0x31637661), yuv420p(tv, bt709), {size} [SAR 1:1 DAR 16:9], 30 kb/s, 60 fps"
+            )
+        };
+        assert!(is_huge(&about("3840x2160")));
+        assert!(!is_huge(&about("2560x1440")));
+        assert!(!is_huge("no video"));
+    }
 
     #[test]
     fn cutting_copies_only_the_chosen_part() {
