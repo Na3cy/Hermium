@@ -14,8 +14,9 @@
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
+use crate::icons::Icon;
 use crate::settings::Look;
-use crate::style;
+use crate::style::{self, Colors};
 use eframe::egui::Color32;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -23,13 +24,15 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWMWINDOWATTRIBUTE,
+    DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, CLEARTYPE_QUALITY, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DT_CALCRECT,
-    DT_EDITCONTROL, DT_NOPREFIX, DT_WORDBREAK, DeleteObject, DrawTextW, EndPaint, FW_NORMAL,
-    FW_SEMIBOLD, FillRect, GetDC, GetMonitorInfoW, HDC, InvalidateRect, MONITORINFO, PAINTSTRUCT,
-    ReleaseDC, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    BITMAPINFO, BITMAPINFOHEADER, BeginPaint, CLEARTYPE_QUALITY, CreateFontW, CreateSolidBrush,
+    DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CALCRECT, DT_EDITCONTROL, DT_NOPREFIX, DT_WORDBREAK,
+    DeleteObject, DrawTextW, EndPaint, FW_NORMAL, FW_SEMIBOLD, FillRect, GetDC, GetMonitorInfoW,
+    HDC, InvalidateRect, MONITORINFO, PAINTSTRUCT, ReleaseDC, SelectObject, SetBkMode,
+    SetDIBitsToDevice, SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -39,20 +42,19 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DI_NORMAL, DefWindowProcW, DrawIconEx, GetClientRect, HWND_TOPMOST, KillTimer,
-    LoadIconW, PostMessageW, RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetTimer,
-    SetWindowDisplayAffinity, SetWindowPos, SetWindowTextW, ShowWindow, WDA_EXCLUDEFROMCAPTURE,
-    WM_APP, WM_LBUTTONUP, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, GetClientRect, HWND_TOPMOST, KillTimer, PostMessageW,
+    RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetTimer, SetWindowDisplayAffinity,
+    SetWindowPos, SetWindowTextW, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_LBUTTONUP,
+    WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
-use windows_sys::core::{PCWSTR, w};
+use windows_sys::core::w;
 
 // Sizes for a screen at 100% scaling. `scaled` makes them bigger on sharper screens.
-const WIDTH: i32 = 320;
-const PADDING: i32 = 16;
+const WIDTH: i32 = 270;
+const PADDING: i32 = 12;
 const ICON: i32 = 24;
-const TITLE_HEIGHT: i32 = 20;
-const FONT_SIZE: i32 = 15;
+/// The space between one text and the next one under it.
+const GAP: i32 = 2;
 /// The space between the popup and the edges of the screen.
 const MARGIN: i32 = 16;
 
@@ -90,6 +92,8 @@ impl Ding {
 
 /// What the popup says.
 struct Popup {
+    icon: Icon,
+    /// The first line is the title. The rest is under it, smaller.
     text: String,
     /// Which screen to show it on, counted like the `monitor` setting.
     monitor: u32,
@@ -103,6 +107,7 @@ struct Popup {
 }
 
 static POPUP: Mutex<Popup> = Mutex::new(Popup {
+    icon: Icon::Clips,
     text: String::new(),
     monitor: 0,
     stays: false,
@@ -149,22 +154,22 @@ pub fn use_look(look: Look) {
 
 /// Shows `text` for a few seconds on the screen that is recorded. Replaces the popup that is
 /// there now.
-pub fn show(monitor: u32, text: &str, ding: Ding) {
-    replace(monitor, text, false, ding, false);
+pub fn show(monitor: u32, icon: Icon, text: &str, ding: Ding) {
+    replace(monitor, icon, text, false, ding, false);
 }
 
 /// Shows a problem you should know about. If another popup comes right after it, like "Recording"
 /// when Hermium starts during a game, that one says the problem too.
 pub fn warn(monitor: u32, text: &str) {
-    replace(monitor, text, false, Ding::Never, true);
+    replace(monitor, Icon::Warning, text, false, Ding::Never, true);
 }
 
 /// Shows `text` until the next popup. Use it for work that ends with a popup too.
-pub fn show_until_next(monitor: u32, text: &str) {
-    replace(monitor, text, true, Ding::Never, false);
+pub fn show_until_next(monitor: u32, icon: Icon, text: &str) {
+    replace(monitor, icon, text, true, Ding::Never, false);
 }
 
-fn replace(monitor: u32, text: &str, stays: bool, ding: Ding, warns: bool) {
+fn replace(monitor: u32, icon: Icon, text: &str, stays: bool, ding: Ding, warns: bool) {
     let window = WINDOW.load(Ordering::Relaxed) as HWND;
     if window.is_null() {
         return;
@@ -177,6 +182,11 @@ fn replace(monitor: u32, text: &str, stays: bool, ding: Ding, warns: bool) {
         .filter(|(_, came)| now.duration_since(*came) < WARNING_TIME);
     let text = with_warning(text, recent.as_ref().map(|(warning, _)| warning.as_str()));
     *popup = Popup {
+        icon: if recent.is_some() {
+            Icon::Warning
+        } else {
+            icon
+        },
         warning: if warns {
             Some((text.clone(), now))
         } else {
@@ -206,7 +216,7 @@ fn with_warning(text: &str, warning: Option<&str>) -> String {
 fn create_window() -> HWND {
     let class = w!("HermiumPopup");
     // SAFETY: `class` is a valid text that lives forever, null means "this program" or "none",
-    // `corners` lives until the call returns, and `on_message` has the shape Windows expects.
+    // and `on_message` has the shape Windows expects.
     unsafe {
         // Without this, Windows draws the popup small and stretches it, which looks blurry.
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -236,16 +246,21 @@ fn create_window() -> HWND {
         if !window.is_null() {
             // Both are extras. If Windows is too old for them, the popup still works.
             SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE);
-            let corners = DWMWCP_ROUND;
-            DwmSetWindowAttribute(
+            ask_dwm(
                 window,
-                DWMWA_WINDOW_CORNER_PREFERENCE.cast_unsigned(),
-                (&raw const corners).cast(),
-                4, // the size of `corners` in bytes
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                DWMWCP_ROUND.cast_unsigned(),
             );
         }
         window
     }
+}
+
+/// Changes how Windows itself draws our window. Windows 10 doesn't know the ones we use, and then
+/// nothing happens.
+fn ask_dwm(window: HWND, what: DWMWINDOWATTRIBUTE, value: u32) {
+    // SAFETY: `value` lives until the call returns, and 4 is its size in bytes.
+    unsafe { DwmSetWindowAttribute(window, what.cast_unsigned(), (&raw const value).cast(), 4) };
 }
 
 /// Windows calls this for every message to the popup.
@@ -294,28 +309,22 @@ fn show_window(window: HWND) {
     if hidden {
         return;
     }
-    let text = wide(&popup.text);
+    let name = wide(&popup.text);
     let (screen, dpi) = screen(popup.monitor);
-    // SAFETY: `text` ends with a zero, and the drawing area is given back before the function ends.
+    let width = scaled(WIDTH, dpi);
+    let colors = style::colors(popup.look);
+    // The border is as light as the one of a card in the windows.
+    ask_dwm(window, DWMWA_BORDER_COLOR, for_windows(colors.line));
+    // SAFETY: `name` ends with a zero, and the drawing area is given back before the function ends.
     unsafe {
         // The name of the window, so screen readers can read it.
-        SetWindowTextW(window, text.as_ptr());
+        SetWindowTextW(window, name.as_ptr());
         let area = GetDC(window);
-        let mut needed = text_area(dpi, scaled(WIDTH, dpi));
-        // Only measures, so the color doesn't matter.
-        draw_text(
-            area,
-            &popup.text,
-            &mut needed,
-            0,
-            FW_NORMAL,
-            dpi,
-            DT_CALCRECT,
-        );
+        let bottom = draw_texts(area, &popup.text, colors, width, dpi, false);
         ReleaseDC(window, area);
 
-        let width = scaled(WIDTH, dpi);
-        let height = needed.bottom + scaled(PADDING, dpi);
+        // Never smaller than the icon with the same room on every side.
+        let height = bottom.max(scaled(PADDING + ICON, dpi)) + scaled(PADDING, dpi);
         let (x, y) = corner(&screen, width, height, scaled(MARGIN, dpi));
         SetWindowPos(
             window,
@@ -353,7 +362,7 @@ fn play(ding: Ding) {
     unsafe { PlaySoundW(sound, null_mut(), flags) };
 }
 
-/// Draws the popup: the background, the wing, "Hermium" and the text.
+/// Draws the popup: the background, the icon and the texts.
 fn paint(window: HWND) {
     let popup = POPUP.lock().unwrap_or_else(PoisonError::into_inner);
     let dpi = dpi(window);
@@ -361,77 +370,118 @@ fn paint(window: HWND) {
     let mut work = PAINTSTRUCT::default();
     let mut all = RECT::default();
     // SAFETY: `work` and `all` are valid places for Windows to write to, and everything made
-    // here is deleted or given back before the function ends. `1 as PCWSTR` is how Windows
-    // wants icon number 1 (the one build.rs puts in hermium.exe); it is never read as text.
+    // here is deleted or given back before the function ends.
     unsafe {
         let area = BeginPaint(window, &raw mut work);
         GetClientRect(window, &raw mut all);
         let background = CreateSolidBrush(for_windows(colors.card));
         FillRect(area, &raw const all, background);
         DeleteObject(background);
-
-        let (padding, icon) = (scaled(PADDING, dpi), scaled(ICON, dpi));
-        let wing = LoadIconW(GetModuleHandleW(null()), 1 as PCWSTR);
-        DrawIconEx(
-            area,
-            padding,
-            padding,
-            wing,
-            icon,
-            icon,
-            0,
-            null_mut(),
-            DI_NORMAL,
-        );
-
-        let mut text = text_area(dpi, all.right);
-        let mut title = RECT {
-            top: padding,
-            bottom: text.top,
-            ..text
-        };
-        let color = for_windows(colors.accent);
-        draw_text(area, "Hermium", &mut title, color, FW_SEMIBOLD, dpi, 0);
-        text.bottom = all.bottom;
-        let color = for_windows(colors.text);
-        draw_text(area, &popup.text, &mut text, color, FW_NORMAL, dpi, 0);
+        draw_icon(area, popup.icon, colors, dpi);
+        draw_texts(area, &popup.text, colors, all.right, dpi, true);
         EndPaint(window, &raw const work);
     }
 }
 
-/// Where the text goes in a popup of this width: right of the wing and under the title.
-/// The bottom is not known yet, so it is the same as the top.
-fn text_area(dpi: i32, width: i32) -> RECT {
-    let top = scaled(PADDING + TITLE_HEIGHT, dpi);
-    RECT {
-        left: scaled(PADDING + ICON + PADDING, dpi),
-        top,
-        right: width - scaled(PADDING, dpi),
-        bottom: top,
-    }
+fn draw_icon(area: HDC, icon: Icon, colors: &Colors, dpi: i32) {
+    let color = match icon {
+        Icon::Warning => colors.danger,
+        Icon::Clips | Icon::Screenshot | Icon::Share => colors.success,
+        _ => colors.accent,
+    };
+    let place = scaled(PADDING, dpi);
+    let size = u16::try_from(scaled(ICON, dpi)).unwrap_or(0);
+    let pixels = icon.pixels(size, color, colors.card);
+    let pixels: Vec<COLORREF> = pixels.into_iter().map(for_picture).collect();
+    let about = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).unwrap_or(0),
+            biWidth: size.into(),
+            biHeight: -i32::from(size), // minus means: the first row is the top one
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // SAFETY: `about` says how many `pixels` there are, and both live until the call returns.
+    unsafe {
+        SetDIBitsToDevice(
+            area,
+            place,
+            place,
+            size.into(),
+            size.into(),
+            0,
+            0,
+            0,
+            size.into(),
+            pixels.as_ptr().cast(),
+            &raw const about,
+            DIB_RGB_COLORS,
+        )
+    };
 }
 
-/// Draws `text` inside `place`. With `DT_CALCRECT` as `extra` it draws nothing, and makes
-/// `place` as high as the text needs.
+/// How a text looks. The size is for a screen at 100% scaling.
+struct Letters {
+    size: i32,
+    weight: u32,
+    color: Color32,
+}
+
+/// Draws the texts under each other, next to the icon, in a popup of this width: "Hermium", the
+/// first line of `text` as the title, and the rest. Returns where the last one ends. If not
+/// `visible`, it only measures.
+fn draw_texts(area: HDC, text: &str, colors: &Colors, width: i32, dpi: i32, visible: bool) -> i32 {
+    let (title, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let letters = |size, weight, color| Letters {
+        size,
+        weight,
+        color,
+    };
+    let mut bottom = scaled(PADDING, dpi);
+    for (text, letters) in [
+        ("Hermium", letters(12, FW_NORMAL, colors.quiet_text)),
+        (title, letters(15, FW_SEMIBOLD, colors.text)),
+        (rest, letters(13, FW_NORMAL, colors.quiet_text)),
+    ] {
+        if text.is_empty() {
+            continue;
+        }
+        let place = RECT {
+            left: scaled(PADDING + ICON + PADDING, dpi),
+            top: bottom,
+            right: width - scaled(PADDING, dpi),
+            bottom,
+        };
+        bottom = draw_text(area, text, place, &letters, dpi, visible) + scaled(GAP, dpi);
+    }
+    bottom - scaled(GAP, dpi)
+}
+
+/// Draws `text` from the top of `place`, as wide as `place`. Returns where it ends. If not `visible`,
+/// it only measures.
 fn draw_text(
     area: HDC,
     text: &str,
-    place: &mut RECT,
-    color: COLORREF,
-    weight: u32,
+    mut place: RECT,
+    letters: &Letters,
     dpi: i32,
-    extra: u32,
-) {
+    visible: bool,
+) -> i32 {
     let text = wide(text);
-    // SAFETY: `text` ends with a zero (-1 means "read until the zero"), `place` is valid, and
-    // the font is put back and deleted before the function ends.
+    // Continue on the next line when it doesn't fit, also in the middle of a long file name.
+    let flags = DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX;
+    // SAFETY: `text` ends with a zero (-1 means "read until the zero"), `place` and `needed` are
+    // valid, and the font is put back and deleted before the function ends.
     unsafe {
         let font = CreateFontW(
-            -scaled(FONT_SIZE, dpi), // minus means: the height of the letters themselves
+            -scaled(letters.size, dpi), // minus means: the height of the letters themselves
             0,
             0,
             0,
-            weight.cast_signed(),
+            letters.weight.cast_signed(),
             0,
             0,
             0,
@@ -443,19 +493,34 @@ fn draw_text(
             w!("Segoe UI"),
         );
         let old_font = SelectObject(area, font);
-        SetBkMode(area, TRANSPARENT.cast_signed());
-        SetTextColor(area, color);
-        // Continue on the next line when it doesn't fit, also in the middle of a long file name.
-        let flags = DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX | extra;
-        DrawTextW(area, text.as_ptr(), -1, &raw mut *place, flags);
+        let mut needed = place;
+        DrawTextW(
+            area,
+            text.as_ptr(),
+            -1,
+            &raw mut needed,
+            flags | DT_CALCRECT,
+        );
+        place.bottom = needed.bottom;
+        if visible {
+            SetBkMode(area, TRANSPARENT.cast_signed());
+            SetTextColor(area, for_windows(letters.color));
+            DrawTextW(area, text.as_ptr(), -1, &raw mut place, flags);
+        }
         SelectObject(area, old_font);
         DeleteObject(font);
     }
+    place.bottom
 }
 
 /// The same color the way Windows writes it: blue, green, red.
 fn for_windows(color: Color32) -> COLORREF {
     COLORREF::from_le_bytes([color.r(), color.g(), color.b(), 0])
+}
+
+/// The same color the way it is in a picture for Windows: the other way around.
+fn for_picture(color: Color32) -> COLORREF {
+    COLORREF::from_le_bytes([color.b(), color.g(), color.r(), 0])
 }
 
 /// How sharp the screen is: 96 at 100% scaling, 144 at 150%, and so on.
@@ -508,6 +573,7 @@ mod tests {
         // Red is the lowest byte for Windows, so the codes look turned around.
         let color = Color32::from_rgb(0x1F, 0xC2, 0x8E);
         assert_eq!(for_windows(color), 0x008E_C21F);
+        assert_eq!(for_picture(color), 0x001F_C28E);
     }
 
     #[test]
@@ -519,7 +585,7 @@ mod tests {
             right: 1920,
             bottom: 1032,
         };
-        assert_eq!(corner(&screen, 320, 80, 16), (1584, 936));
+        assert_eq!(corner(&screen, 270, 60, 16), (1634, 956));
     }
 
     #[test]
@@ -531,7 +597,7 @@ mod tests {
             right: 0,
             bottom: 1032,
         };
-        assert_eq!(corner(&screen, 320, 80, 16), (-336, 936));
+        assert_eq!(corner(&screen, 270, 60, 16), (-286, 956));
     }
 
     #[test]
@@ -555,8 +621,8 @@ mod tests {
 
     #[test]
     fn sizes_grow_with_the_screen_scaling() {
-        assert_eq!(scaled(320, 96), 320); // 100%
-        assert_eq!(scaled(320, 144), 480); // 150%
+        assert_eq!(scaled(270, 96), 270); // 100%
+        assert_eq!(scaled(270, 144), 405); // 150%
     }
 
     #[test]

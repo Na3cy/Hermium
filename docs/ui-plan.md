@@ -2,7 +2,8 @@
 
 **Status:** a draft for N, A and Y to agree on. The colors are chosen (see [Colors](#colors)), and the
 three windows and the popups have all four looks to choose from (`src/style.rs`). The settings window has the new cards, rows
-and switches (`src/parts.rs`), and a list of its pages on the left with our own icons (`src/icons.rs`). The rest isn't built yet.
+and switches (`src/parts.rs`), and a list of its pages on the left with our own icons (`src/icons.rs`).
+The popups have their new look and icons. The rest isn't built yet.
 
 This plan says how Hermium's windows should look, feel and fit together, so every window we
 build from now on looks like the same app. It is based on what Medal's app does well, on
