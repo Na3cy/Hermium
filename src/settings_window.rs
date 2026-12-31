@@ -135,8 +135,8 @@ struct SettingsWindow {
     microphones: Vec<String>,
     /// Connected screens when the window was opened.
     screens: Vec<String>,
-    /// True if settings.json could not be read, so saving would lose what is in it.
-    broken: bool,
+    /// The warning if settings.json could not be read, because saving would lose what is in it.
+    broken: Option<String>,
     /// What to tell the person, next to the Save button.
     message: String,
 }
@@ -146,16 +146,18 @@ impl SettingsWindow {
     fn load() -> SettingsWindow {
         match Settings::load() {
             Ok(settings) => SettingsWindow::new(settings, String::new()),
-            Err(error) => SettingsWindow {
-                broken: true,
-                ..SettingsWindow::new(
-                    Settings::default(),
-                    format!(
-                        "These are the default settings, because of a problem: {error}. \
-                         If you press Save, your old file is kept as settings.json.bak."
-                    ),
-                )
-            },
+            Err(error) => SettingsWindow::broken(format!(
+                "These are the default settings, because of a problem: {error}. \
+                 If you press Save, your old file is kept as settings.json.bak."
+            )),
+        }
+    }
+
+    /// The defaults, with a warning that stays until you save.
+    fn broken(warning: String) -> SettingsWindow {
+        SettingsWindow {
+            broken: Some(warning.clone()),
+            ..SettingsWindow::new(Settings::default(), warning)
         }
     }
 
@@ -170,7 +172,7 @@ impl SettingsWindow {
             settings,
             microphones: Vec::new(),
             screens: Vec::new(),
-            broken: false,
+            broken: None,
             message,
         }
     }
@@ -614,8 +616,8 @@ impl SettingsWindow {
             logo: self.logo.take(),
             microphones: std::mem::take(&mut self.microphones),
             screens: std::mem::take(&mut self.screens),
-            broken: self.broken,
-            ..SettingsWindow::new(self.saved.clone(), String::new())
+            broken: self.broken.clone(),
+            ..SettingsWindow::new(self.saved.clone(), self.broken.take().unwrap_or_default())
         };
     }
 
@@ -626,7 +628,7 @@ impl SettingsWindow {
                 output_folder: folder,
                 ..self.settings.clone()
             };
-            save(&settings, &Settings::file_path(), self.broken)?;
+            save(&settings, &Settings::file_path(), self.broken.is_some())?;
             Ok(settings)
         });
         match saved {
@@ -634,7 +636,7 @@ impl SettingsWindow {
                 self.output_folder = settings.output_folder.display().to_string();
                 self.saved = settings.clone();
                 self.settings = settings;
-                self.broken = false;
+                self.broken = None;
                 self.message = SAVED.to_string();
             }
             Err(error) => self.message = format!("Not saved: {error}"),
@@ -647,7 +649,7 @@ impl SettingsWindow {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.set_min_height(ui.spacing().interact_size.y);
             // A broken file can be replaced without changing anything first.
-            let can_save = changed || self.broken;
+            let can_save = changed || self.broken.is_some();
             let save = if can_save {
                 style::main_button(ui, "Save")
             } else {
@@ -1043,6 +1045,16 @@ mod tests {
             assert_eq!(window.extra_games, "A.exe");
             assert_eq!(window.page, Page::Games); // you stay where you are
         }
+    }
+
+    #[test]
+    fn undo_keeps_the_warning_about_a_broken_file() {
+        let mut window = SettingsWindow::broken("Careful!".to_string());
+        window.settings.clip_seconds = 99;
+        window.message = "Something else".to_string();
+        window.undo();
+        assert_eq!(window.message, "Careful!");
+        assert_eq!(window.broken.as_deref(), Some("Careful!"));
     }
 
     #[test]
