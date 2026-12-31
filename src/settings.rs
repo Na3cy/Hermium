@@ -86,7 +86,7 @@ pub struct Settings {
     pub clip_sound: bool,
     /// Record the sound of the PC: the game and everything else you hear.
     pub game_sound: bool,
-    /// Which sound of the PC: `everything` or `no_discord` (see `PcSound`).
+    /// Which sound of the PC: `everything`, `no_discord` or `only_game` (see `PcSound`).
     pub pc_sound: PcSound,
     /// The microphone to record: "default" for the one Windows uses, "calls" for the one Windows
     /// uses for calls, or its name, for example "Microphone (USB Audio)". Empty ("") means your
@@ -297,13 +297,15 @@ pub enum FrameRateMode {
 
 /// Which sound of the PC is in your clips.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[serde(rename_all = "snake_case")] // written as "everything" or "no_discord" in settings.json
+#[serde(rename_all = "snake_case")] // written as "everything", "no_discord" or "only_game"
 pub enum PcSound {
     /// All you hear: the game, music and voice chat.
     #[default]
     Everything,
     /// All you hear, except the Discord app.
     NoDiscord,
+    /// Only the game that is recorded. Without a game, all you hear.
+    OnlyGame,
 }
 
 impl Default for Settings {
@@ -704,6 +706,8 @@ mod tests {
         assert_eq!(Settings::default().pc_sound, PcSound::Everything);
         let settings = Settings::from_json(r#"{ "pc_sound": "no_discord" }"#).unwrap();
         assert_eq!(settings.pc_sound, PcSound::NoDiscord);
+        let settings = Settings::from_json(r#"{ "pc_sound": "only_game" }"#).unwrap();
+        assert_eq!(settings.pc_sound, PcSound::OnlyGame);
         assert!(Settings::from_json(r#"{ "pc_sound": "no_music" }"#).is_err());
     }
 
