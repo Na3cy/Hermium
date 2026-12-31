@@ -24,6 +24,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   length and quality of its own for a game, and the hotkeys for pausing, bookmarks and long recordings. The new
   **Hotkeys** page tells you if two hotkeys are the same, and a button turns a hotkey off.
 - Every quality in the settings says how much space a 30-second clip and an hour take.
+- Saving a clip needs less memory. In 4K, Hermium went up to 185 MB for a moment, and now it stays under 120 MB.
 
 ## [0.1.0-beta.6] - 2026-12-31
 
