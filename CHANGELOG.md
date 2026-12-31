@@ -7,6 +7,17 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The settings window has a page for each kind of setting, with a list of them on the left. You choose a look from
+  small pictures of its colors, **Undo changes** goes back to what you saved last, and the Tab key scrolls along.
+- Every quality in the settings says how much space a 30-second clip and an hour take.
+
+## [0.1.0-beta.6] - 2026-12-30
+
+The sixth test version. Hermium can record a whole match or every game from start to end, and you can pause it and set
+bookmarks. It works on laptops with two graphics chips, knows many more games, and has a new look.
+
 ### Added
 
 - Choose what new clips are called with the `clip_name` setting, for example `{date} {time} in {game}`. For now, you
@@ -20,6 +31,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Hermium remembers which clips it saved. So the storage limit never deletes a video from another program, whatever
   your clips are called.
 - The side buttons of your mouse can be hotkeys: `Mouse4` and `Mouse5`, also with Ctrl, Alt, Shift or Win.
+- If your microphone only fills the left or the right side, you hear your voice in both ears now. Hermium notices
+  that by itself.
 - Start and stop a long recording with a hotkey, for example for a whole match. Choose the key with the
   `record_hotkey` setting. You can still save clips in between.
 - Hermium can record every game from its start until it closes. Turn it on with the `record_session` setting.
@@ -40,10 +53,12 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   windows keep the colors they have, and you can choose space gray under **Look** in the settings.
 - The settings window is easier to read: every setting has a line that says what it does, and things you turn on or
   off have a switch. Buttons and texts are a little bigger in all windows.
-- The settings window has a page for each kind of setting, with a list of them on the left. You choose a look from
-  small pictures of its colors, **Undo changes** goes back to what you saved last, and the Tab key scrolls along.
-- Every quality in the settings says how much space a 30-second clip and an hour take.
 - The text in all windows is easier to read. It has the letters of Windows now, like the popups.
+
+### Fixed
+
+- On a PC with an NVIDIA card and a second graphics chip, like many laptops, recording and shrinking work if Windows
+  picks the other chip. Before, the recording kept stopping.
 
 ## [0.1.0-beta.5] - 2026-12-25
 
