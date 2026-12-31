@@ -8,7 +8,7 @@
 //! limit on its memory. So shrinking while a game is being recorded stays under Hermium's limit.
 //! Without an NVIDIA graphics card, the processor does both. That takes longer.
 
-use crate::encoder::{Encoder, NO_ENCODER, SMALLEST};
+use crate::encoder::{Encoder, NO_ENCODER, NVIDIA_CARD, NVIDIA_NAME, SMALLEST};
 use crate::settings::Codec;
 use crate::{clip_list, clips, ffmpeg, job, memory};
 use std::fs::File;
@@ -222,7 +222,15 @@ fn shrink_args(clip: &Path, bitrate: Option<u64>, output: &Path, encoder: Encode
     .to_vec();
     if encoder == Encoder::Nvidia {
         // Read the clip on the graphics card. Without this, FFmpeg needs up to 390 MB.
-        let on_the_card = ["-hwaccel", "d3d11va", "-hwaccel_output_format", "d3d11"];
+        let on_the_card = [
+            "-hwaccel",
+            "d3d11va",
+            "-hwaccel_device",
+            NVIDIA_NAME,
+            "-hwaccel_output_format",
+            "d3d11",
+        ];
+        args.extend(NVIDIA_CARD.map(String::from));
         args.extend(on_the_card.map(String::from));
     }
     args.extend(["-i".to_string(), clip.display().to_string()]);
@@ -446,7 +454,8 @@ mod tests {
         assert!(args(2000).contains("-b:v 2000k -maxrate 3000k -bufsize 4000k"));
         assert!(args(2000).contains("-map 0:v:0 -map 0:a:0?"));
         assert!(args(2000).ends_with("b.mp4"));
-        assert!(args(5000).contains("-hwaccel d3d11va"));
+        let card = "-init_hw_device d3d11va=nvidia:,vendor_id=0x10de -hwaccel d3d11va -hwaccel_device nvidia";
+        assert!(args(5000).contains(card));
         assert!(args(5000).contains("-progress pipe:1"));
 
         // The processor never makes more than 720p.

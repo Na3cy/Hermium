@@ -16,6 +16,7 @@
 #![allow(unsafe_code)]
 
 use crate::log;
+use std::borrow::Cow;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -59,6 +60,11 @@ const GAP: i64 = samples(50);
 /// The sound card's clock is never exactly as fast as the PC's. From this much difference,
 /// correct it by one sample at a time, which nobody can hear.
 const DRIFT: i64 = samples(5);
+/// How many times louder one side of a microphone has to be, so the other one counts as empty.
+const MUCH_LOUDER: u16 = 16;
+/// Anything quieter than this (1% of the loudest there is) can be noise. It doesn't tell which sides of
+/// a microphone are in use.
+const NOISE: u16 = 328;
 
 /// How many samples fit in this many milliseconds.
 const fn samples(milliseconds: i64) -> i64 {
@@ -436,7 +442,7 @@ fn record(source: &Source, shared: &Shared, tape: &mut Tape<File>) {
     // after everything that uses it is gone.
     let ready = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
     while !shared.stop.load(Ordering::Relaxed) {
-        let result = Device::open(source).and_then(|device| {
+        let result = Device::open(source).and_then(|mut device| {
             shared.set_problem(None);
             device.record(shared, tape)
         });
@@ -478,9 +484,47 @@ impl Shared {
     }
 }
 
+/// Some microphones only fill one side, for example at an audio interface with two inputs. Then you
+/// would hear your voice in one ear only, so this puts it in both.
+#[derive(Debug, Default)]
+struct BothEars {
+    /// The side with the voice if the other one is empty: 0 is left, 1 is right.
+    only: Option<usize>,
+}
+
+impl BothEars {
+    /// The next `sound` of the microphone, with the voice in both ears. Quiet moments don't change
+    /// which side is used, so it can't jump between your words.
+    fn put<'a>(&mut self, sound: &'a [u8]) -> Cow<'a, [u8]> {
+        let (samples, _) = sound.as_chunks::<{ SAMPLE_BYTES as usize }>();
+        let loudest = |side: usize| {
+            let values = samples
+                .iter()
+                .map(|sample| i16::from_le_bytes([sample[2 * side], sample[2 * side + 1]]));
+            values.map(i16::unsigned_abs).max().unwrap_or(0)
+        };
+        let (left, right) = (loudest(0), loudest(1));
+        let (louder, quieter) = (left.max(right), left.min(right));
+        if louder >= NOISE && quieter < louder / MUCH_LOUDER {
+            self.only = Some(usize::from(right > left));
+        } else if quieter >= NOISE {
+            self.only = None; // both sides are in use
+        }
+        let Some(side) = self.only else {
+            return Cow::Borrowed(sound);
+        };
+        let twice = |sample: &[u8; SAMPLE_BYTES as usize]| {
+            let [low, high] = [sample[2 * side], sample[2 * side + 1]];
+            [low, high, low, high]
+        };
+        samples.iter().flat_map(twice).collect()
+    }
+}
+
 /// The headset, speaker or microphone whose sound is being recorded.
 struct Device {
     source: Source,
+    both_ears: BothEars,
     list: IMMDeviceEnumerator,
     id: String,
     client: IAudioClient,
@@ -524,6 +568,7 @@ impl Device {
             client.Start()?;
             Ok(Device {
                 source: source.clone(),
+                both_ears: BothEars::default(),
                 id: device_id(&device)?,
                 list,
                 client,
@@ -533,7 +578,7 @@ impl Device {
     }
 
     /// Records until told to stop, or until Windows switches to another device.
-    fn record(&self, shared: &Shared, tape: &mut Tape<File>) -> Result<(), SoundError> {
+    fn record(&mut self, shared: &Shared, tape: &mut Tape<File>) -> Result<(), SoundError> {
         let mut last_check = Instant::now();
         while !shared.stop.load(Ordering::Relaxed) {
             std::thread::sleep(PICK_UP);
@@ -550,7 +595,7 @@ impl Device {
     }
 
     /// Puts all the sound Windows has for us on the tape.
-    fn pick_up(&self, start: Moment, tape: &mut Tape<File>) -> Result<(), SoundError> {
+    fn pick_up(&mut self, start: Moment, tape: &mut Tape<File>) -> Result<(), SoundError> {
         loop {
             let (mut data, mut count, mut flags, mut played_at) = (std::ptr::null_mut(), 0, 0, 0);
             // SAFETY: all four are valid places for Windows to write to.
@@ -577,7 +622,11 @@ impl Device {
                 tape.add_at(at, &vec![0; bytes])
             } else {
                 // SAFETY: Windows promises `count` samples at `data` until we give them back below.
-                tape.add_at(at, unsafe { std::slice::from_raw_parts(data, bytes) })
+                let sound = unsafe { std::slice::from_raw_parts(data, bytes) };
+                match self.source {
+                    Source::Pc => tape.add_at(at, sound),
+                    Source::Microphone(_) => tape.add_at(at, &self.both_ears.put(sound)),
+                }
             };
             // SAFETY: gives back exactly what we got above. `data` is not used after this.
             unsafe { self.sound.ReleaseBuffer(count) }?;
@@ -753,6 +802,33 @@ mod tests {
             tape.add_at(samples(500) + off_by, &packet).unwrap();
             assert_eq!(tape.written - samples(500), added, "off by {off_by}");
         }
+    }
+
+    #[test]
+    fn a_voice_on_one_side_is_put_in_both_ears() {
+        let sound = |samples: &[(i16, i16)]| -> Vec<u8> {
+            let bytes = |&(left, right): &(i16, i16)| [left.to_le_bytes(), right.to_le_bytes()];
+            samples.iter().flat_map(bytes).flatten().collect()
+        };
+        let mut ears = BothEars::default();
+        let mut put = |samples: &[(i16, i16)]| ears.put(&sound(samples)).into_owned();
+
+        // Nothing changes while there is only noise, or if both sides are in use.
+        assert_eq!(put(&[(20, 0), (-9, 3)]), sound(&[(20, 0), (-9, 3)]));
+        let stereo = [(9000, -4000), (-700, 2000)];
+        assert_eq!(put(&stereo), sound(&stereo));
+
+        // The right side only has a little noise.
+        let left = put(&[(9000, 5), (-8000, -3)]);
+        assert_eq!(left, sound(&[(9000, 9000), (-8000, -8000)]));
+        // It stays like that between two words.
+        assert_eq!(put(&[(12, 9), (-7, 4)]), sound(&[(12, 12), (-7, -7)]));
+        // The other way around, also with the loudest sound there is.
+        let right = put(&[(0, i16::MIN), (2, 500)]);
+        assert_eq!(right, sound(&[(i16::MIN, i16::MIN), (500, 500)]));
+
+        assert_eq!(put(&stereo), sound(&stereo)); // both sides again
+        assert_eq!(put(&[]), sound(&[]));
     }
 
     #[test]
