@@ -126,6 +126,19 @@ pub fn sounds(about: &str) -> Vec<Sound> {
         .collect()
 }
 
+/// Whether the pictures of a clip are bigger than 1440p, from what FFmpeg says about it.
+pub fn is_huge(about: &str) -> bool {
+    let video = about.lines().find(|line| line.contains(": Video:"));
+    let words = video.unwrap_or_default().split([',', ' ']);
+    let mut sizes = words.filter_map(|word| {
+        let (width, height) = word.split_once('x')?;
+        Some((width.parse::<u64>().ok()?, height.parse::<u64>().ok()?))
+    });
+    // The name of the format has a number like 0x31637661 too.
+    let size = sizes.find(|&(width, _)| width > 0);
+    size.is_some_and(|(width, height)| width * height > 2560 * 1440)
+}
+
 /// Copies the part from `start` until `end` (in seconds) into a new file next to the clip, and
 /// returns its name. Leaves out the `sounds` you don't keep. The clip itself doesn't change.
 ///
@@ -226,6 +239,19 @@ fn trimmed_name(clip: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_which_clips_are_huge() {
+        let about = |size| {
+            format!(
+                "Input #0, mov, from 'a 3840x2160.mp4':\n  Stream #0:0[0x1](und): Video: h264 (High) \
+                 (avc1 / 0x31637661), yuv420p(tv, bt709), {size} [SAR 1:1 DAR 16:9], 30 kb/s, 60 fps"
+            )
+        };
+        assert!(is_huge(&about("3840x2160")));
+        assert!(!is_huge(&about("2560x1440")));
+        assert!(!is_huge("no video"));
+    }
 
     #[test]
     fn cutting_copies_only_the_chosen_part() {

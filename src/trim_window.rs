@@ -51,6 +51,8 @@ pub fn run() -> Result<(), String> {
 /// Everything the window remembers while it is open.
 pub struct TrimWindow {
     clip: PathBuf,
+    /// Whether its pictures are bigger than 1440p.
+    huge: bool,
     /// How many bytes the clip has.
     size: u64,
     /// The part to keep, and the moment you are looking at.
@@ -84,13 +86,16 @@ impl TrimWindow {
         let about = shrink::describe(&clip).map_err(|e| e.to_string())?;
         let length = shrink::parse_length(&about).ok_or(ShrinkError::Length);
         let length = length.map_err(|e| e.to_string())?.as_secs_f64();
-        Ok(TrimWindow::new(clip, length, trim::sounds(&about)))
+        let mut window = TrimWindow::new(clip, length, trim::sounds(&about));
+        window.huge = trim::is_huge(&about);
+        Ok(window)
     }
 
     fn new(clip: PathBuf, length: f64, sounds: Vec<Sound>) -> TrimWindow {
         TrimWindow {
             size: std::fs::metadata(&clip).map_or(0, |about| about.len()),
             clip,
+            huge: false,
             cut: Cut::new(length),
             sounds,
             picture: None,
@@ -399,7 +404,8 @@ impl TrimWindow {
             self.cut.set(Mark::Now, start);
         }
         let height = picture.resolution()[1];
-        match Player::start(&self.clip, (self.cut.now, end), &self.sounds, height) {
+        let part = (self.cut.now, end);
+        match Player::start(&self.clip, part, &self.sounds, height, self.huge) {
             Ok(player) => self.player = Some(player),
             Err(error) => self.say_problem(format!("Can't play this clip: {error}.")),
         }

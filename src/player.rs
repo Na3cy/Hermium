@@ -45,12 +45,13 @@ pub struct Player {
 
 impl Player {
     /// Plays the clip `from` until `until` (in seconds), with the `sounds` you keep. `height` is how
-    /// high its pictures are when they are `BIG_WIDTH` wide.
+    /// high its pictures are when they are `BIG_WIDTH` wide. `huge` is for clips in 4K.
     pub fn start(
         clip: &Path,
         (from, until): (f64, f64),
         sounds: &[Sound],
         height: usize,
+        huge: bool,
     ) -> Result<Player, TrimError> {
         let (sender, pictures) = sync_channel(READY);
         let mut player = Player {
@@ -65,7 +66,7 @@ impl Player {
             done: false,
             switch: Arc::default(),
         };
-        let mut video = player.run(clip, PICTURES_AHEAD, &picture_args())?;
+        let mut video = player.run(clip, PICTURES_AHEAD, quicker(huge), &picture_args())?;
         let size = BIG_WIDTH * height * 3;
         std::thread::spawn(move || {
             loop {
@@ -77,7 +78,7 @@ impl Player {
             }
         });
         if let Some(args) = sound_args(sounds) {
-            let sound = player.run(clip, SOUND_AHEAD, &args)?;
+            let sound = player.run(clip, SOUND_AHEAD, &[], &args)?;
             let switch = player.switch.clone();
             std::thread::spawn(move || {
                 if let Err(error) = speaker::play(sound, &switch) {
@@ -90,11 +91,19 @@ impl Player {
 
     /// Starts an FFmpeg that makes something out of this part of the clip.
     /// It works `ahead` this many seconds and not more, or a lot would wait in its memory.
-    fn run(&mut self, clip: &Path, ahead: &str, args: &[String]) -> Result<ChildStdout, TrimError> {
+    /// `before` are instructions for reading the clip, `args` for what to make.
+    fn run(
+        &mut self,
+        clip: &Path,
+        ahead: &str,
+        before: &[&str],
+        args: &[String],
+    ) -> Result<ChildStdout, TrimError> {
         let mut ffmpeg = ffmpeg::command()
             // One thread: quick enough for this, and it needs the least memory.
             .args(["-nostdin", "-v", "fatal", "-threads", "1"])
             .args(["-filter_threads", "1"])
+            .args(before)
             .args(["-readrate", "1", "-readrate_initial_burst", ahead])
             .args(["-ss", &format!("{:.3}", self.from), "-i"])
             .arg(clip)
@@ -168,6 +177,17 @@ impl Drop for Player {
             let _ = program.kill(); // it may have just stopped by itself, which is fine
             let _ = program.wait();
         }
+    }
+}
+
+/// One thread is too slow for H.265 in 4K, and a second one costs a lot of memory. So for `huge`
+/// clips FFmpeg leaves out the step that smooths the edges of blocks. You don't see that when the
+/// picture gets this much smaller.
+fn quicker(huge: bool) -> &'static [&'static str] {
+    if huge {
+        &["-skip_loop_filter", "all"]
+    } else {
+        &[]
     }
 }
 
