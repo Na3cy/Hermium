@@ -1,7 +1,7 @@
 //! Small pictures made of lines, for the windows. We draw them ourselves, so they have the colors
 //! of the look and stay sharp at every size.
 
-use eframe::egui::{Color32, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2};
+use eframe::egui::{Color32, Mesh, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2};
 use std::f32::consts::TAU;
 
 /// The icons are drawn on a square of this size, and then made as big as they need to be.
@@ -22,6 +22,9 @@ pub enum Icon {
     ZoomIn,
     ZoomOut,
     Camera,
+    Star,
+    /// The same, but filled: this is a favorite.
+    FullStar,
 }
 
 impl Icon {
@@ -117,12 +120,29 @@ impl Icon {
                     pen.line(&[(9.0, 6.5), (9.0, 11.5)]);
                 }
             }
+            Icon::Star => pen.closed(&star()),
+            Icon::FullStar => {
+                pen.filled((10.0, 10.8), &star());
+                pen.closed(&star());
+            }
         }
     }
 }
 
 /// A place on the grid: how far from the left, and how far from the top.
 type Point = (f32, f32);
+
+/// The corners of a star, from the top one.
+fn star() -> Vec<Point> {
+    let tenth = TAU / 10.0;
+    let far = [8.0, 3.6]; // the tips, and the corners between them
+    let corners = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0];
+    let corners = corners.iter().zip(far.iter().cycle());
+    let corners = corners.map(|(corner, far)| {
+        (vec2(10.0, 10.8) + Vec2::angled(corner * tenth - TAU / 4.0) * *far).into()
+    });
+    corners.collect()
+}
 
 /// Points on a part of a circle, clockwise from one place to another.
 fn arc(from: Point, to: Point, radius: f32) -> Vec<Point> {
@@ -168,6 +188,19 @@ impl Pen<'_> {
         let points = points.iter().map(|&point| self.at(point)).collect();
         let line = eframe::egui::Shape::closed_line(points, self.stroke());
         self.painter.add(line);
+    }
+
+    /// Fills the shape with these corners. From `middle`, you must be able to see all of them.
+    fn filled(&self, middle: Point, corners: &[Point]) {
+        let mut shape = Mesh::default();
+        shape.colored_vertex(self.at(middle), self.color);
+        for &corner in corners.iter().chain(corners.first()) {
+            shape.colored_vertex(self.at(corner), self.color);
+        }
+        for (number, _) in (1..).zip(corners) {
+            shape.add_triangle(0, number, number + 1);
+        }
+        self.painter.add(shape);
     }
 
     /// A box with round corners.
