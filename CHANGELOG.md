@@ -7,11 +7,20 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A clip that is small enough for Discord has **Copy for Discord** in **My clips...**. Click it, and paste the clip in
+  a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
+
 ### Changed
 
+- **My clips...** shows your clips as cards, grouped by day, with a bigger picture and the length of every clip. Click the
+  picture to play a clip. **Rename** and **Delete** are behind the three dots.
+- A clip in **My clips...** shows on its own card how far shrinking is. At the bottom, you see how much room your clips
+  take, also as a bar if you have a storage limit, and there is a button for the folder.
 - New clips from an NVIDIA card need less memory to play, most of all in 4K.
 
-## [0.1.0-beta.6] - 2026-12-30
+## [0.1.0-beta.6] - 2026-12-31
 
 The sixth test version. Hermium can record a whole match or every game from start to end, and you can pause it and set
 bookmarks. It works on laptops with two graphics chips, knows many more games, and has a new look.

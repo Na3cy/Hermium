@@ -4,7 +4,7 @@
 
 # Hermium
 
-[![CI](https://github.com/Na3cy/Hermium/actions/workflows/ci.yml/badge.svg)](https://github.com/Na3cy/Hermium/actions/workflows/ci.yml)
+[![CI](https://github.com/Novoah/Hermium/actions/workflows/ci.yml/badge.svg)](https://github.com/Novoah/Hermium/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows%2011-informational)
 ![Rust 1.100](https://img.shields.io/badge/rust-1.100-orange.svg)
@@ -73,11 +73,11 @@ Not tested yet:
 - A game at more than 120 frames per second. Recording at 144 and 240 worked on the desktop
 - Unplugging the microphone while recording, and Bluetooth headsets
 
-Did you try one of these? Please tell us in the [beta test](https://github.com/Na3cy/Hermium/issues/55).
+Did you try one of these? Please tell us in the [beta test](https://github.com/Novoah/Hermium/issues/55).
 
 ## Installing
 
-1. Download `hermium-<version>-setup.exe` from [Releases](https://github.com/Na3cy/Hermium/releases).
+1. Download `hermium-<version>-setup.exe` from [Releases](https://github.com/Novoah/Hermium/releases).
    It includes FFmpeg, so you don't need to install anything else.
 2. Run it. It installs for your user only and doesn't need admin rights.
 3. The installer isn't signed, so Windows may show "Windows protected your PC". Click
@@ -109,7 +109,7 @@ Hermium includes code and fonts made by other people. Their licences are in
 4. Open a new terminal, so it can find what you just installed, and run:
 
    ```
-   git clone https://github.com/Na3cy/Hermium.git
+   git clone https://github.com/Novoah/Hermium.git
    cd Hermium
    cargo run
    ```
@@ -179,7 +179,7 @@ can't be saved. Changing only the microphone volume doesn't do that.
 
 Hermium keeps a log of what it does in `%LOCALAPPDATA%\Hermium\hermium.log`. Right-click the tray icon,
 choose **Open settings**, and press **Open log folder** to find it. Then
-[open a bug report](https://github.com/Na3cy/Hermium/issues/new/choose) and add the file.
+[open a bug report](https://github.com/Novoah/Hermium/issues/new/choose) and add the file.
 
 Hermium never sends the log anywhere. Bug reports are public, so your Windows user folder is written as
 `%USERPROFILE%`. The log does have the names of your games, clips and microphone in it, so read it before you

@@ -27,7 +27,7 @@ Its version and SHA-256 are pinned in [installer/build.ps1](installer/build.ps1)
 
 ## Team roles
 
-- **Committers and reviewers:** [Na3cy](https://github.com/Na3cy),
+- **Committers and reviewers:** [Novoah](https://github.com/Novoah),
   [Yousefz-z](https://github.com/Yousefz-z), [anirrudhgg](https://github.com/anirrudhgg)
 
 All team members must use multi-factor authentication for GitHub.

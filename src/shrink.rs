@@ -120,11 +120,16 @@ pub fn newest_clip(folder: &Path, limit_mb: u32) -> Result<Shrunk, ShrinkError> 
     shrink(&clip, limit_mb, &Progress::default())
 }
 
+/// Whether a clip of this many bytes can be shared without shrinking it.
+pub fn fits(size: u64, limit_mb: u32) -> bool {
+    size <= u64::from(limit_mb) * 1_000_000
+}
+
 /// Shrinks `clip` to at most `limit_mb` megabytes. `progress` says how far it is, and can stop it.
 pub fn shrink(clip: &Path, limit_mb: u32, progress: &Progress) -> Result<Shrunk, ShrinkError> {
     // Discord doesn't say if its MB are 1,000,000 or 1,048,576 bytes, so use the smaller one.
     let limit = u64::from(limit_mb) * 1_000_000;
-    if size(clip)? <= limit {
+    if fits(size(clip)?, limit_mb) {
         return Ok(Shrunk::AlreadyFits(clip.to_path_buf()));
     }
     let length = length(clip)?;

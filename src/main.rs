@@ -9,11 +9,13 @@
 // can read what Hermium prints while you work on it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clip_grid; // the code in clip_grid.rs
 mod clip_list; // the code in clip_list.rs
 mod clip_name; // the code in clip_name.rs
 mod clips; // the code in clips.rs
 mod clips_window; // the code in clips_window.rs
 mod close; // the code in close.rs
+mod day; // the code in day.rs
 mod disk; // the code in disk.rs
 mod encoder; // the code in encoder.rs
 mod ffmpeg; // the code in ffmpeg.rs
@@ -95,7 +97,7 @@ fn show_crashes() {
         log::problem(&format!("crash: {crash}"));
         message_box::show_error(&format!(
             "Something went wrong inside Hermium. Please start it again, and report this at \
-             https://github.com/Na3cy/Hermium/issues\n\n{crash}"
+             https://github.com/Novoah/Hermium/issues\n\n{crash}"
         ));
     }));
 }
@@ -1254,7 +1256,7 @@ fn after_stopping(problem: &str) -> (&'static str, &'static str) {
     } else {
         (
             "The recording stopped. Starting it again",
-            "Please report it at https://github.com/Na3cy/Hermium/issues",
+            "Please report it at https://github.com/Novoah/Hermium/issues",
         )
     }
 }
