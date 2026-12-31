@@ -28,6 +28,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - **Trim** plays your clip, with sound. A timeline shows how loud the clip is, so you find the right moment sooner. Drag
   its green handles, type the times, or click **Start here** and **End here** to cut at the picture you see. It also says
   about how big the new clip gets.
+- **Trim** can take back changes and make them again, also with Ctrl+Z and Ctrl+Y. Zoom in with the buttons or the **+**
+  and **-** keys, so a short moment is easy to hit. The **0** key shows the whole clip again.
 - Every quality in the settings says how much space a 30-second clip and an hour take.
 - New clips from an NVIDIA card need less memory to play, most of all in 4K.
 
