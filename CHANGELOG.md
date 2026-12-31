@@ -20,6 +20,9 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   take, also as a bar if you have a storage limit, and there is a button for the folder.
 - The settings window has a page for each kind of setting, with a list of them on the left. You choose a look from
   small pictures of its colors, **Undo changes** goes back to what you saved last, and the Tab key scrolls along.
+- Every setting is in the settings window now, also the names of your clips, recording your screen without a game, a
+  length and quality of its own for a game, and the hotkeys for pausing, bookmarks and long recordings. The new
+  **Hotkeys** page tells you if two hotkeys are the same, and a button turns a hotkey off.
 - Every quality in the settings says how much space a 30-second clip and an hour take.
 - Saving a clip needs less memory. In 4K, Hermium went up to 185 MB for a moment, and now it stays under 120 MB.
 
