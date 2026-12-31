@@ -283,6 +283,9 @@ pub fn buffer_args(
     if encoder == Encoder::Nvidia {
         // Make every keyframe below one that a clip can start with.
         make_video.extend(["-forced-idr", "1"].map(String::from));
+        // Every picture only needs the one before it. Then a player keeps fewer pictures in memory,
+        // which matters in 4K. We measured no difference in quality or size.
+        make_video.extend(["-dpb_size", "1"].map(String::from));
     }
     let rest = [
         "-b:v",
@@ -1027,6 +1030,13 @@ mod tests {
         let card = "-init_hw_device d3d11va=nvidia:,vendor_id=0x10de -filter_hw_device nvidia";
         assert!(args(Encoder::Nvidia).contains(&format!("{card} -filter_complex gfxcapture=")));
         assert!(!args(Encoder::Processor).contains("hw_device")); // any chip is fine for that
+    }
+
+    #[test]
+    fn clips_need_little_memory_to_play() {
+        let args = |encoder| buffer_args(&Settings::default(), encoder, WIDE, 60).join(" ");
+        assert!(args(Encoder::Nvidia).contains("-dpb_size 1"));
+        assert!(!args(Encoder::Processor).contains("-dpb_size")); // only NVIDIA's encoder knows it
     }
 
     #[test]

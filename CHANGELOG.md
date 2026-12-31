@@ -7,6 +7,10 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- New clips from an NVIDIA card need less memory to play, most of all in 4K.
+
 ## [0.1.0-beta.6] - 2026-12-30
 
 The sixth test version. Hermium can record a whole match or every game from start to end, and you can pause it and set
