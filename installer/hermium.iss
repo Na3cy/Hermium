@@ -25,8 +25,8 @@ VersionInfoVersion={#FileVersion}
 VersionInfoProductName=Hermium
 VersionInfoProductTextVersion={#AppVersion}
 AppPublisher=Hermium contributors
-AppPublisherURL=https://github.com/Na3cy/Hermium
-AppSupportURL=https://github.com/Na3cy/Hermium/issues
+AppPublisherURL=https://github.com/Novoah/Hermium
+AppSupportURL=https://github.com/Novoah/Hermium/issues
 ; Current user only: installs to %LOCALAPPDATA%\Programs\Hermium and needs no admin rights.
 PrivilegesRequired=lowest
 ; Hermium holds this lock while it runs (src/instance.rs). Installing or uninstalling asks you to

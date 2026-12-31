@@ -393,7 +393,7 @@ impl ClipsWindow {
             if self.shrinking_clip() == Some(&*clip.path) {
                 self.show_progress(ui);
             } else {
-                ui.horizontal(|ui| self.show_buttons(ui, &clip.path));
+                ui.horizontal(|ui| self.show_buttons(ui, clip));
             }
         });
     }
@@ -444,22 +444,40 @@ impl ClipsWindow {
         play
     }
 
-    fn show_buttons(&mut self, ui: &mut Ui, clip: &Path) {
+    fn show_buttons(
+        &mut self,
+        ui: &mut Ui,
+        Clip {
+            path: clip, size, ..
+        }: &Clip,
+    ) {
         // Trimming and shrinking both need memory, so only one at a time.
         let free = self.shrinking.is_none() && self.shrink_next.is_none();
         let busy = "Wait until shrinking is done";
         let trim = ui.add_enabled(free, Button::new("Trim"));
         if trim.on_disabled_hover_text(busy).clicked() {
             self.message.clear();
-            match TrimWindow::open(clip.to_path_buf()) {
+            match TrimWindow::open(clip.clone()) {
                 Ok(window) => self.trimming = Some(window),
                 Err(error) => self.message = format!("Can't trim this clip: {error}"),
             }
         }
-        let shrink = ui.add_enabled(free, Button::new("Shrink for Discord"));
-        if shrink.on_disabled_hover_text(busy).clicked() {
-            self.message.clear();
-            self.shrink_next = Some(clip.to_path_buf());
+        if shrink::fits(*size, self.settings.upload_limit_mb) {
+            let copy = ui.button("Copy for Discord");
+            let hint = "It's small enough. Copy it, then press Ctrl+V in a chat.";
+            if copy.on_hover_text(hint).clicked() {
+                self.message = if shell::copy(clip) {
+                    format!("Copied {}. Press Ctrl+V in Discord.", file_name(clip))
+                } else {
+                    format!("Could not copy {}. Please try again.", file_name(clip))
+                };
+            }
+        } else {
+            let shrink = ui.add_enabled(free, Button::new("Shrink for Discord"));
+            if shrink.on_disabled_hover_text(busy).clicked() {
+                self.message.clear();
+                self.shrink_next = Some(clip.clone());
+            }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let dots = Button::new("•••").frame_when_inactive(false);
@@ -478,6 +496,13 @@ impl ClipsWindow {
                 name: clips::name(clip),
                 is_new: true,
             });
+        }
+        if ui.button("Show in folder").clicked() {
+            self.message = if shell::show_in_folder(clip) {
+                String::new()
+            } else {
+                format!("Could not show {}.", file_name(clip))
+            };
         }
         ui.separator();
         let delete = ui.button(style::danger(ui, "Delete"));
