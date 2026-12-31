@@ -3,6 +3,7 @@
 //! How it works (the simple version):
 //! - FFmpeg can't record the PC's own sound on Windows, so Hermium asks Windows for a copy
 //!   of it ("loopback"). This never touches the game, so it is safe with anti-cheat.
+//! - If you don't want Discord in your clips, Windows gives us a copy of everything except Discord.
 //! - The microphone works the same way, next to it. It is only opened if you chose one.
 //! - Each sound goes into its own file that works like a loop of tape: the newest seconds are
 //!   recorded over the oldest, so it never grows, and almost nothing is kept in RAM.
@@ -14,30 +15,43 @@
 // Talking to Windows directly needs `unsafe` Rust: the compiler cannot check
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
+#![allow(clippy::inline_always)] // in the code that `#[implement]` writes for us
 
-use crate::log;
+use crate::{games, log};
 use std::borrow::Cow;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{E_ACCESSDENIED, ERROR_NOT_FOUND};
+use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL, ERROR_NOT_FOUND, HANDLE};
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_E_DEVICE_IN_USE,
-    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_LOOPBACK,
-    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE, ERole, IAudioCaptureClient,
-    IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, WAVE_FORMAT_PCM,
-    WAVEFORMATEX, eCapture, eCommunications, eConsole, eRender,
+    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK,
+    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, AUDIOCLIENT_ACTIVATION_PARAMS,
+    AUDIOCLIENT_ACTIVATION_PARAMS_0, AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+    AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, ActivateAudioInterfaceAsync, DEVICE_STATE_ACTIVE, ERole,
+    IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
+    IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient, IAudioClient, IMMDevice,
+    IMMDeviceEnumerator, MMDeviceEnumerator, PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+    VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVE_FORMAT_PCM, WAVEFORMATEX, eCapture,
+    eCommunications, eConsole, eRender,
 };
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    BLOB, CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
     CoUninitialize, STGM_READ,
 };
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows::Win32::System::Variant::VT_BLOB;
+use windows::core::{Interface, Owned, Ref, implement};
 
 /// Samples per second. One sample here means one for the left and one for the right ear.
 pub const RATE: u32 = 48_000;
@@ -51,7 +65,11 @@ const SAMPLE_BYTES: u16 = CHANNELS * 2;
 pub const SPARE_SECONDS: u32 = 90;
 /// How often to pick up new sound from Windows, which keeps up to a second for us.
 const PICK_UP: Duration = Duration::from_millis(50);
-/// How often to check whether you switched to another headset or speaker.
+/// How long Windows may take to open the sound without Discord. It takes a few milliseconds.
+const OPEN_TIME: Duration = Duration::from_secs(5);
+/// What the Discord app is called. There are two test versions of it.
+const DISCORD: [&str; 3] = ["Discord.exe", "DiscordPTB.exe", "DiscordCanary.exe"];
+/// How often to check whether you switched to another headset or speaker, or opened Discord.
 const DEVICE_CHECK: Duration = Duration::from_secs(1);
 /// Windows sends nothing while nothing plays. Anything older than this is silence for sure.
 const LATEST: i64 = samples(100);
@@ -94,6 +112,11 @@ pub enum SoundError {
     MicrophoneBlocked,
     #[error("the microphone doesn't work: {0}")]
     Microphone(#[source] windows::core::Error),
+    #[error(
+        "Windows couldn't leave Discord out, which needs Windows 11. You can include Discord in \
+         the settings, under Sound: {0}"
+    )]
+    Discord(#[source] windows::core::Error),
     #[error("Windows did not give access to the PC's sound: {0}")]
     Windows(#[from] windows::core::Error),
 }
@@ -110,9 +133,9 @@ impl SoundError {
             code == ERROR_NOT_FOUND.to_hresult(),
         );
         match source {
-            Source::Pc if taken => SoundError::OutputTaken,
-            Source::Pc if missing => SoundError::NoOutput,
-            Source::Pc => SoundError::Windows(error),
+            Source::Pc { .. } if taken => SoundError::OutputTaken,
+            Source::Pc { .. } if missing => SoundError::NoOutput,
+            Source::Pc { .. } => SoundError::Windows(error),
             Source::Microphone(_) if taken => SoundError::MicrophoneTaken,
             Source::Microphone(_) if missing => SoundError::NoMicrophone,
             Source::Microphone(_) if code == E_ACCESSDENIED => SoundError::MicrophoneBlocked,
@@ -130,8 +153,8 @@ pub const CALLS_MICROPHONE: &str = "calls";
 /// What to record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    /// Everything you hear.
-    Pc,
+    /// Everything you hear, with or without the Discord app.
+    Pc { discord: bool },
     /// The microphone with this name, [`DEFAULT_MICROPHONE`] or [`CALLS_MICROPHONE`].
     Microphone(String),
 }
@@ -140,7 +163,7 @@ impl Source {
     /// The file it is recorded into.
     fn file_name(&self) -> &'static str {
         match self {
-            Source::Pc => "sound.pcm",
+            Source::Pc { .. } => "sound.pcm",
             Source::Microphone(_) => "microphone.pcm",
         }
     }
@@ -234,7 +257,7 @@ impl Sound {
     /// What its track in a clip is called.
     pub fn track_name(&self) -> &'static str {
         match self.source {
-            Source::Pc => "PC sound",
+            Source::Pc { .. } => "PC sound",
             Source::Microphone(_) => "Microphone",
         }
     }
@@ -529,6 +552,11 @@ struct Device {
     id: String,
     client: IAudioClient,
     sound: IAudioCaptureClient,
+    /// The process number of Discord, if it is left out right now.
+    without: Option<u32>,
+    /// Windows sets this off when there is new sound. Only used without Discord, because Windows
+    /// then keeps only a few hundredths of a second for us.
+    new_sound: Option<Owned<HANDLE>>,
 }
 
 impl Device {
@@ -546,8 +574,12 @@ impl Device {
         // Let Windows convert it to `format`.
         let mut flags =
             AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-        if *source == Source::Pc {
+        if matches!(source, Source::Pc { .. }) {
             flags |= AUDCLNT_STREAMFLAGS_LOOPBACK; // a copy of what is played
+        }
+        let without = to_leave_out(source)?;
+        if without.is_some() {
+            flags |= AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
         }
         let one_second = 10_000_000; // in units of 100 nanoseconds
         // SAFETY: this thread was prepared in `record`, and `format` lives until the calls return.
@@ -555,7 +587,10 @@ impl Device {
             let list: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let device = find(&list, source)?;
-            let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+            let client: IAudioClient = match without {
+                Some(program) => everything_except(program).map_err(SoundError::Discord)?,
+                None => device.Activate(CLSCTX_ALL, None)?,
+            };
             client.Initialize(
                 AUDCLNT_SHAREMODE_SHARED,
                 flags,
@@ -564,6 +599,12 @@ impl Device {
                 &raw const format,
                 None,
             )?;
+            let mut new_sound = None;
+            if without.is_some() {
+                let event = Owned::new(CreateEventW(None, false, false, None)?);
+                client.SetEventHandle(*event)?;
+                new_sound = Some(event);
+            }
             let sound = client.GetService()?;
             client.Start()?;
             Ok(Device {
@@ -573,20 +614,35 @@ impl Device {
                 list,
                 client,
                 sound,
+                without,
+                new_sound,
             })
         }
     }
 
-    /// Records until told to stop, or until Windows switches to another device.
+    /// Waits until there is probably new sound.
+    fn wait(&self) {
+        match &self.new_sound {
+            // SAFETY: the event exists as long as `self`. Without any sound, this ends by itself.
+            Some(event) => unsafe {
+                WaitForSingleObject(**event, u32::try_from(PICK_UP.as_millis()).unwrap_or(50));
+            },
+            None => std::thread::sleep(PICK_UP),
+        }
+    }
+
+    /// Records until told to stop, until Windows switches to another device, or until Discord
+    /// starts or closes and has to be left out.
     fn record(&mut self, shared: &Shared, tape: &mut Tape<File>) -> Result<(), SoundError> {
         let mut last_check = Instant::now();
         while !shared.stop.load(Ordering::Relaxed) {
-            std::thread::sleep(PICK_UP);
+            self.wait();
             self.pick_up(shared.start, tape)?;
             shared.fill(tape)?;
             if last_check.elapsed() >= DEVICE_CHECK {
                 last_check = Instant::now();
-                if device_id(&find(&self.list, &self.source)?)? != self.id {
+                let device = device_id(&find(&self.list, &self.source)?)?;
+                if device != self.id || to_leave_out(&self.source)? != self.without {
                     break; // `record` above opens the new one
                 }
             }
@@ -624,7 +680,7 @@ impl Device {
                 // SAFETY: Windows promises `count` samples at `data` until we give them back below.
                 let sound = unsafe { std::slice::from_raw_parts(data, bytes) };
                 match self.source {
-                    Source::Pc => tape.add_at(at, sound),
+                    Source::Pc { .. } => tape.add_at(at, sound),
                     Source::Microphone(_) => tape.add_at(at, &self.both_ears.put(sound)),
                 }
             };
@@ -642,12 +698,74 @@ impl Drop for Device {
     }
 }
 
+/// The process number of Discord, if it is running and must not be in the sound.
+fn to_leave_out(source: &Source) -> std::io::Result<Option<u32>> {
+    match source {
+        Source::Pc { discord: false } => games::main_program(&DISCORD),
+        _ => Ok(None),
+    }
+}
+
+/// Lets us know that Windows is done with opening the sound.
+#[implement(IActivateAudioInterfaceCompletionHandler)]
+struct Opened(Sender<()>);
+
+impl IActivateAudioInterfaceCompletionHandler_Impl for Opened_Impl {
+    fn ActivateCompleted(
+        &self,
+        _: Ref<IActivateAudioInterfaceAsyncOperation>,
+    ) -> windows::core::Result<()> {
+        let _ = self.0.send(()); // it only fails if we don't wait anymore
+        Ok(())
+    }
+}
+
+/// All sound of the PC, except that of the program with this process number and the ones it started.
+fn everything_except(program: u32) -> windows::core::Result<IAudioClient> {
+    let mut wish = Box::new(AUDIOCLIENT_ACTIVATION_PARAMS {
+        ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+        Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
+            ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
+                TargetProcessId: program,
+                ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+            },
+        },
+    });
+    let (done, wait) = channel();
+    let done: IActivateAudioInterfaceCompletionHandler = Opened(done).into();
+    // SAFETY: `envelope` says that it holds `wish`, with its size, and both live until Windows is
+    // done with them. `envelope` is not cleaned up, because `wish` is not Windows' to give back.
+    unsafe {
+        let mut envelope = ManuallyDrop::new(PROPVARIANT::default());
+        let inside = &mut *envelope.Anonymous.Anonymous;
+        inside.vt = VT_BLOB;
+        inside.Anonymous.blob = BLOB {
+            cbSize: u32::try_from(size_of_val(&*wish)).unwrap_or(0),
+            pBlobData: (&raw mut *wish).cast(),
+        };
+        let work = ActivateAudioInterfaceAsync(
+            VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
+            &IAudioClient::IID,
+            Some(&raw const *envelope),
+            &done,
+        )?;
+        if wait.recv_timeout(OPEN_TIME).is_err() {
+            Box::leak(wish); // Windows may still read it
+            return Err(E_FAIL.into());
+        }
+        let (mut result, mut client) = (E_FAIL, None);
+        work.GetActivateResult(&raw mut result, &raw mut client)?;
+        result.ok()?;
+        client.ok_or(E_FAIL)?.cast()
+    }
+}
+
 /// The device to record `source` from right now.
 fn find(list: &IMMDeviceEnumerator, source: &Source) -> Result<IMMDevice, SoundError> {
     // SAFETY: only asks Windows which device is in use now.
     let default = |kind, role| unsafe { list.GetDefaultAudioEndpoint(kind, role) };
     match source {
-        Source::Pc => Ok(default(eRender, eConsole)?),
+        Source::Pc { .. } => Ok(default(eRender, eConsole)?),
         Source::Microphone(wanted) => match windows_choice(wanted) {
             Some(role) => Ok(default(eCapture, role)?),
             None => connected(list)?
@@ -846,9 +964,10 @@ mod tests {
                 .to_string()
         };
         let microphone = Source::Microphone(DEFAULT_MICROPHONE.to_string());
+        let pc = Source::Pc { discord: true };
         let gone = ERROR_NOT_FOUND.to_hresult();
         assert_eq!(
-            message(&Source::Pc, AUDCLNT_E_DEVICE_IN_USE),
+            message(&pc, AUDCLNT_E_DEVICE_IN_USE),
             "another program is using this sound output"
         );
         assert_eq!(
@@ -859,7 +978,7 @@ mod tests {
         assert!(message(&microphone, E_ACCESSDENIED).contains("Privacy & security"));
         // Anything else keeps the text from Windows.
         let other = windows::Win32::Media::Audio::AUDCLNT_E_DEVICE_INVALIDATED;
-        assert!(message(&Source::Pc, other).starts_with("Windows did not give access"));
+        assert!(message(&pc, other).starts_with("Windows did not give access"));
         assert!(message(&microphone, other).starts_with("the microphone doesn't work"));
     }
 

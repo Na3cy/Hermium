@@ -384,6 +384,13 @@ impl SettingsWindow {
                 &mut settings.game_sound,
                 None,
             );
+            parts::switch_row(
+                ui,
+                "Include Discord in clips",
+                "When this is off, clips have no sound of the Discord app. Discord in a browser stays in.",
+                &mut settings.discord_sound,
+                (!settings.game_sound).then_some("Clips have no PC sound now"),
+            );
             microphone(ui, &self.microphones, &mut settings.microphone);
             // Without a microphone there is nothing to make louder.
             let on = !settings.microphone.is_empty();

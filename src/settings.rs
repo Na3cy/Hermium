@@ -83,6 +83,8 @@ pub struct Settings {
     pub clip_sound: bool,
     /// Record the sound of the PC: the game and everything else you hear.
     pub game_sound: bool,
+    /// Whether the Discord app is part of that sound.
+    pub discord_sound: bool,
     /// The microphone to record: "default" for the one Windows uses, "calls" for the one Windows
     /// uses for calls, or its name, for example "Microphone (USB Audio)". Empty ("") means your
     /// voice is not recorded.
@@ -318,6 +320,7 @@ impl Default for Settings {
             show_popups: true,
             clip_sound: true,
             game_sound: true,
+            discord_sound: true,
             microphone: String::new(), // nobody is recorded without choosing it
             microphone_volume: 100,
             codec: Codec::default(),
