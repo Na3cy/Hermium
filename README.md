@@ -27,7 +27,7 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Settings window, opened from the tray icon
 - [x] Trim the start and end off the last clip, without losing quality
 - [x] Shrink the last clip to fit Discord's free limit of 20 MB, with one click in the tray menu
-- [x] Low memory: about 50 MB in total while recording at 1080p, and about 65 MB at 1440p (hard limit 150 MB). Medal used about 960 MB on the same PC: see [How much RAM Hermium uses](docs/ram.md)
+- [x] Low memory: about 55 MB in total while recording at 1080p, 70 MB at 1440p and 110 MB in 4K. See [the table](#how-much-memory-it-uses)
 - [x] Choose clip length, hotkey, fps, quality and monitor
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
 - [x] Sound: clips have the sound of your PC (the game and everything else you hear)
@@ -41,9 +41,32 @@ No accounts, no social feed, no uploads.
 
 The full plan is in [ROADMAP.md](ROADMAP.md).
 
+## How much memory it uses
+
+The highest numbers we measured, for Hermium and everything it starts, like FFmpeg:
+
+| | 1080p | 1440p | 4K |
+| --- | ---: | ---: | ---: |
+| Before a recording | 2 MB | 2 MB | 2 MB |
+| **While recording** | **54 MB** | **68 MB** | **109 MB** |
+| Saving a clip while recording | 63 MB | 78 MB | 119 MB |
+| After a recording | 2 MB | 2 MB | 2 MB |
+| Trim playing a clip, not recording | 77 MB | 102 MB | 156 MB |
+| Trim playing a clip while recording | 128 MB | 167 MB | 263 MB |
+
+Our own limit is 150 MB. The one known exception is Trim playing a big clip: a 4K one, or a 1440p one while Hermium
+records. It gives the memory back when you close it.
+
+Measured on 31 December 2026 with Windows 11 and an RTX 5060 Ti: 60 fps, H.264, 20, 30 and 60 Mbps, without a
+microphone. The screen was 1080p, so the picture was scaled up to 1440p and 4K. We haven't tried a real 4K screen yet.
+
+In a real game on another PC, with both apps set as close as we could, Hermium used 53 MB on average and Medal
+959 MB. [How much RAM Hermium uses](docs/ram.md) has all the numbers, and how to measure it yourself.
+
 ## Requirements
 
-- Windows 11. Windows 10 (version 2004 or newer) is meant to work too, but has not been tested yet
+- Windows 11 is recommended. Windows 10 (version 2004 or newer) may work too, but we haven't tested it, and
+  Microsoft has ended its support
 - An NVIDIA graphics card is best (AMD and Intel support is planned). Without one, your processor makes the
   video: always H.264, and at most 720p at 60 fps or 1080p at 30 fps. That is more work for your PC, so a
   game can run slower
