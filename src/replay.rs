@@ -498,6 +498,7 @@ pub fn save_clip(
     save
         // -nostdin: never wait for keyboard input. -n: never overwrite a file; fail instead.
         .args(["-nostdin", "-n", "-hide_banner", "-loglevel", "fatal"])
+        .args(ONLY_COPY)
         .args(["-f", "concat", "-i"])
         .arg(&concat_path);
     if let Some((start, end)) = times {
@@ -803,6 +804,12 @@ pub fn with_still_moments(mut pieces: Vec<Piece>) -> Vec<Piece> {
 /// FFmpeg starts at the last full picture before a moment. The times in a piece are rounded to
 /// milliseconds, so this makes sure that the first picture really is before it. In seconds.
 const JUST_AFTER: f64 = 0.0005;
+
+/// Before it copies an H.264 video, FFmpeg unpacks the first few pictures of it, to find out in which
+/// order they are shown. In 4K that takes about 70 MB. Our pictures are always in the right order, and
+/// each has its time in the file. So this gives FFmpeg a list of the unpackers it may use for the
+/// video, with only a name on it that doesn't exist.
+const ONLY_COPY: [&str; 2] = ["-codec_whitelist", "none"];
 
 /// The small text file FFmpeg's "concat" reads: which pieces to glue, in order.
 ///
