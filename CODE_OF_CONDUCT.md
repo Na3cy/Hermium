@@ -26,7 +26,7 @@ Maintainers may remove comments, commits, code, issues and other contributions t
 code, and may temporarily or permanently ban people who repeatedly or seriously break it.
 
 To report a problem, contact a maintainer privately through GitHub (for example
-[@Na3cy](https://github.com/Na3cy)). Reports are kept confidential.
+[@Novoah](https://github.com/Novoah)). Reports are kept confidential.
 
 ## Scope
 

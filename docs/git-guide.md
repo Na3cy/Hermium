@@ -22,11 +22,11 @@ passing the automatic checks and being approved by someone else.
 **First time only**
 
 1. Install [GitHub Desktop](https://desktop.github.com) and sign in.
-2. Choose **File > Clone repository**, pick `Na3cy/Hermium` and click **Clone**.
+2. Choose **File > Clone repository**, pick `Novoah/Hermium` and click **Clone**.
 
 **Every time you change something**
 
-1. Pick an [issue](https://github.com/Na3cy/Hermium/issues) and comment that you're on it,
+1. Pick an [issue](https://github.com/Novoah/Hermium/issues) and comment that you're on it,
    so two people don't do the same job.
 2. Switch to `main`, then click **Fetch origin**. If the button changes to **Pull origin**, click it again.
 3. Choose **Branch > New branch** and give it a short name, for example `feat/app-icon` or `fix/readme-typo`.
