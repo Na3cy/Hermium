@@ -46,6 +46,9 @@ pub struct Settings {
     /// The shortcut that pauses the recording, and goes on with it when you press it again. Leave it
     /// empty ("") to turn it off.
     pub pause_hotkey: String,
+    /// The shortcut that copies the last clip, so you can paste it in Discord. A clip that is too big
+    /// is shrunk first. Leave it empty ("") to turn it off.
+    pub copy_hotkey: String,
     /// More clip hotkeys, each with its own length, for example a short one for quick moments.
     pub extra_hotkeys: Vec<ExtraHotkey>,
     /// Record only while a game from the list is running. Turn it off to record all the time.
@@ -83,6 +86,8 @@ pub struct Settings {
     pub clip_sound: bool,
     /// Record the sound of the PC: the game and everything else you hear.
     pub game_sound: bool,
+    /// Which sound of the PC: `everything`, `no_discord` or `only_game` (see `PcSound`).
+    pub pc_sound: PcSound,
     /// The microphone to record: "default" for the one Windows uses, "calls" for the one Windows
     /// uses for calls, or its name, for example "Microphone (USB Audio)". Empty ("") means your
     /// voice is not recorded.
@@ -290,6 +295,19 @@ pub enum FrameRateMode {
     Variable,
 }
 
+/// Which sound of the PC is in your clips.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")] // written as "everything", "no_discord" or "only_game"
+pub enum PcSound {
+    /// All you hear: the game, music and voice chat.
+    #[default]
+    Everything,
+    /// All you hear, except the Discord app.
+    NoDiscord,
+    /// Only the game that is recorded. Without a game, all you hear.
+    OnlyGame,
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
@@ -302,6 +320,7 @@ impl Default for Settings {
             record_session: false,
             bookmark_hotkey: String::new(),
             pause_hotkey: String::new(),
+            copy_hotkey: String::new(),
             extra_hotkeys: Vec::new(),
             game_detection: true,
             desktop_mode: false,
@@ -318,6 +337,7 @@ impl Default for Settings {
             show_popups: true,
             clip_sound: true,
             game_sound: true,
+            pc_sound: PcSound::default(),
             microphone: String::new(), // nobody is recorded without choosing it
             microphone_volume: 100,
             codec: Codec::default(),
@@ -485,6 +505,7 @@ impl Settings {
             &self.record_hotkey,
             &self.bookmark_hotkey,
             &self.pause_hotkey,
+            &self.copy_hotkey,
         ] {
             if !key.is_empty() {
                 keys.push(Hotkey::parse(key)?);
@@ -626,6 +647,8 @@ mod tests {
         assert!(matches!(same, Err(SettingsError::SameHotkey)));
         let same = Settings::from_json(r#"{ "pause_hotkey": "F9", "bookmark_hotkey": "f9" }"#);
         assert!(matches!(same, Err(SettingsError::SameHotkey)));
+        let same = Settings::from_json(r#"{ "copy_hotkey": "F9", "pause_hotkey": "f9" }"#);
+        assert!(matches!(same, Err(SettingsError::SameHotkey)));
         let same = Settings::from_json(r#"{ "bookmark_hotkey": "F9", "record_hotkey": "f9" }"#);
         assert!(matches!(same, Err(SettingsError::SameHotkey)));
         let same = Settings::from_json(r#"{ "record_hotkey": "F9", "switch_hotkey": "f9" }"#);
@@ -676,6 +699,16 @@ mod tests {
         assert!(!settings.show_cursor);
         assert_eq!(settings.frame_rate_mode, FrameRateMode::Variable);
         assert!(Settings::from_json(r#"{ "frame_rate_mode": "fast" }"#).is_err());
+    }
+
+    #[test]
+    fn the_pc_sound_is_read_from_the_file() {
+        assert_eq!(Settings::default().pc_sound, PcSound::Everything);
+        let settings = Settings::from_json(r#"{ "pc_sound": "no_discord" }"#).unwrap();
+        assert_eq!(settings.pc_sound, PcSound::NoDiscord);
+        let settings = Settings::from_json(r#"{ "pc_sound": "only_game" }"#).unwrap();
+        assert_eq!(settings.pc_sound, PcSound::OnlyGame);
+        assert!(Settings::from_json(r#"{ "pc_sound": "no_music" }"#).is_err());
     }
 
     #[test]
