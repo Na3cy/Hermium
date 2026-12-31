@@ -158,6 +158,11 @@ pub fn thick(text: &str) -> RichText {
     RichText::new(text).strong().family(thick_family())
 }
 
+/// The thicker letters, for text that isn't drawn with `thick`.
+pub fn thick_font(size: f32) -> FontId {
+    FontId::new(size, thick_family())
+}
+
 /// How big texts and buttons are.
 fn sizes(style: &mut Style) {
     for (text, size, family) in [

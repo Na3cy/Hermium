@@ -19,6 +19,9 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - A clip in **My clips...** shows on its own card how far shrinking is. At the bottom, you see how much room your clips
   take, also as a bar if you have a storage limit, and there is a button for the folder.
 - New clips from an NVIDIA card need less memory to play, most of all in 4K.
+- The settings window has a page for each kind of setting, with a list of them on the left. You choose a look from
+  small pictures of its colors, **Undo changes** goes back to what you saved last, and the Tab key scrolls along.
+- Saving a clip needs less memory. In 4K, Hermium went up to 185 MB for a moment, and now it stays under 120 MB.
 
 ## [0.1.0-beta.6] - 2026-12-31
 
