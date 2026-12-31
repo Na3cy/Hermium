@@ -25,6 +25,7 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Tray icon with a menu: save a clip, open the last clip, your clips, trim or shrink the last clip, open the clips folder or the settings, quit
 - [x] Point at the tray icon to see what is recorded and how many seconds are ready to save
 - [x] Settings window, opened from the tray icon
+- [x] Tells you when there is a new version (off until you turn it on)
 - [x] Trim the start and end off the last clip, without losing quality
 - [x] Shrink the last clip to fit Discord's free limit of 20 MB, with one click in the tray menu, or shrink and copy it with a hotkey (off until you choose a key)
 - [x] Low memory: about 55 MB in total while recording at 1080p, 70 MB at 1440p and 110 MB in 4K. See [the table](#how-much-memory-it-uses)
@@ -196,6 +197,7 @@ can't be saved. Changing only the microphone volume doesn't do that.
 | `output_folder` | `Videos\Hermium`   | Where videos are saved (use `\\` between folders). Every game gets its own folder in it, like `Videos\Hermium\VALORANT` |
 | `clip_name`     | `{game} {date} {time}` | What new clips are called. Hermium fills in `{game}`, `{date}` and `{time}`, and the rest stays as you write it, like `My {game} clip {date} {time}`. `{date}` and `{time}` are always needed, so every clip gets its own name |
 | `start_with_windows` | `false`       | `true` starts Hermium when you sign in to Windows    |
+| `tell_new_version` | `false`         | `true` looks on GitHub once a day for a new version. If there is one, you see a popup once, and the tray menu gets a line that opens the page to download it. Hermium never downloads or installs it by itself. It sends nothing about you or your clips, but like every website, GitHub sees your IP address. With `false`, Hermium never goes online by itself |
 | `upload_limit_mb` | `20`             | **Shrink last clip for Discord** in the tray menu makes a file of at most this size (1 to 1000). [Discord allows](https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ) 20 MB for free, 50 MB with Nitro Basic and up to 1 GB with Nitro |
 | `storage_limit_gb` | `0`           | When you save a clip and all clips together are over this many gigabytes, the oldest ones are **deleted for good**, not moved to the Recycle Bin (up to 10000; `0` means no limit). Clips you renamed don't count and always stay, and so do screenshots and videos from other programs. Hermium keeps a list of its clips for this, in the hidden file `hermium-clips.txt` in your clips folder |
 

@@ -302,6 +302,13 @@ impl SettingsWindow {
                 &mut settings.start_with_windows,
                 None,
             );
+            parts::switch_row(
+                ui,
+                "Tell me about new versions",
+                "Hermium looks on GitHub once a day. It never installs anything by itself.",
+                &mut settings.tell_new_version,
+                None,
+            );
         });
         self.help(ui);
     }
