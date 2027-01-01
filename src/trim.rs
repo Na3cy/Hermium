@@ -406,7 +406,9 @@ fn track_args(sounds: &[Sound]) -> Vec<String> {
     if together {
         let inputs: Vec<String> = kept.iter().map(|track| format!("[0:a:{track}]")).collect();
         let (count, inputs) = (kept.len(), inputs.concat());
-        let mix = format!("{inputs}amix=inputs={count}:normalize=0,{LIMITER}[all]");
+        // atrim: the sound from just before the start goes away. Copied tracks can skip it, but a new
+        // one would start with it, and then its end is missing.
+        let mix = format!("{inputs}amix=inputs={count}:normalize=0,{LIMITER},atrim=start=0[all]");
         args.extend(["-filter_complex".to_string(), mix]);
         tracks.push("[all]".to_string());
     }
@@ -596,6 +598,7 @@ At least one output file must be specified";
         // The other two together come first, or most players would only play one of them.
         let two = args(&[true, false, true]);
         assert!(two.contains("[0:a:1][0:a:3]amix=inputs=2:normalize=0"));
+        assert!(two.contains(",atrim=start=0[all] "));
         assert!(two.contains("-map 0:v -map [all] -map 0:a:1 -map 0:a:3 -c copy -c:a:0 aac"));
         assert!(two.ends_with("-metadata:s:a:0 handler_name=Everything"));
     }
