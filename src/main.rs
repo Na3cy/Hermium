@@ -487,7 +487,7 @@ impl App {
         // Easy to forget. Without this, you would think it saved what you see now.
         let text = if paused {
             format!("{text}\nHermium is paused, so it is from before that")
-        } else if sound::is_microphone_off() && sounds.iter().any(Sound::is_microphone) {
+        } else if sound::is_microphone_off() && !self.settings.microphone.is_empty() {
             format!("{text}\nYour microphone is off")
         } else {
             text
