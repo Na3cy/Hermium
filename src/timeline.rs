@@ -1,5 +1,6 @@
 //! The timeline of the Trim window: how loud the clip is, the part you keep, and where you are.
 
+use crate::pieces::{self, Piece, Pieces};
 use crate::style;
 use eframe::egui::{
     Align2, Color32, CornerRadius, CursorIcon, EventFilter, InputState, Key, Pos2, Rect, Response,
@@ -45,6 +46,8 @@ pub struct Cut {
     pub start: f64,
     pub end: f64,
     pub now: f64,
+    /// What **Split** and **Remove part** did.
+    pub pieces: Pieces,
 }
 
 impl Cut {
@@ -55,6 +58,7 @@ impl Cut {
             start: 0.0,
             end: length,
             now: 0.0,
+            pieces: Pieces::new(length),
         }
     }
 
@@ -74,6 +78,41 @@ impl Cut {
             Mark::Now => self.now = to.clamp(0.0, self.length),
         }
         self.now = self.get(mark);
+    }
+
+    /// The pieces between the start and the end.
+    pub fn pieces(&self) -> Vec<Piece> {
+        self.pieces.between(self.start, self.end)
+    }
+
+    /// The piece with the white line in it.
+    pub fn piece_now(&self) -> Option<Piece> {
+        let mut pieces = self.pieces().into_iter().rev();
+        pieces.find(|piece| (piece.from..=piece.to).contains(&self.now))
+    }
+
+    /// The parts of the new clip, from and to in seconds.
+    pub fn kept(&self) -> Vec<(f64, f64)> {
+        pieces::kept(&self.pieces())
+    }
+
+    /// How long the new clip gets.
+    pub fn new_length(&self) -> f64 {
+        self.kept().iter().map(|(from, to)| to - from).sum()
+    }
+
+    /// Whether the white line is in a piece you keep, and not too close to its ends.
+    pub fn can_split(&self) -> bool {
+        self.piece_now().is_some_and(|piece| {
+            let shorter = (self.now - piece.from).min(piece.to - self.now);
+            !piece.gone && shorter >= SHORTEST - 1e-9
+        })
+    }
+
+    /// Whether the piece with the white line in it can be taken out. The last one has to stay.
+    pub fn can_remove(&self) -> bool {
+        let others = self.pieces().iter().filter(|piece| !piece.gone).count() > 1;
+        others && self.piece_now().is_some_and(|piece| !piece.gone)
     }
 }
 
@@ -229,9 +268,18 @@ pub fn show(ui: &mut Ui, cut: &mut Cut, view: &mut View, wave: &[Vec<f32>]) -> O
     view.follow(cut.now);
     let view = &*view;
     let handle = |mark| handle(view, cut, mark);
-    draw_wave(ui, line, view, cut, wave.get(view.step));
-    let places = [Mark::Start, Mark::End].map(handle);
-    draw_kept_part(ui, places, &grabbed);
+    let pieces = cut.pieces();
+    let now = cut.piece_now().filter(|_| pieces.len() > 1);
+    draw_wave(
+        ui,
+        line,
+        view,
+        (&pieces, now),
+        cut.length,
+        wave.get(view.step),
+    );
+    draw_pieces(ui, line, view, &pieces);
+    draw_handles(ui, [Mark::Start, Mark::End].map(handle), &grabbed);
     let now = view.to_x(line, cut.now);
     let place = Rect::from_center_size(pos2(now, line.center().y), vec2(2.0, HEIGHT + 8.0));
     ui.painter()
@@ -295,20 +343,34 @@ fn move_mark(
     grabbed
 }
 
-/// How loud the clip is. What you don't keep is darker.
-fn draw_wave(ui: &Ui, line: Rect, view: &View, cut: &Cut, wave: Option<&Vec<f32>>) {
+/// How loud the clip is. What you don't keep is darker. `now` is the piece that the tools are for.
+fn draw_wave(
+    ui: &Ui,
+    line: Rect,
+    view: &View,
+    (pieces, now): (&[Piece], Option<Piece>),
+    length: f64,
+    wave: Option<&Vec<f32>>,
+) {
     let visuals = ui.visuals();
     let (kept, gone) = (visuals.weak_text_color(), visuals.window_stroke.color);
     let painter = ui.painter().with_clip_rect(line.intersect(ui.clip_rect()));
     painter.rect_filled(line, CornerRadius::same(4), visuals.window_fill);
+    if let Some(now) = now {
+        let place = place_of(line, view, now);
+        painter.rect_filled(place, 0.0, visuals.widgets.hovered.weak_bg_fill);
+    }
     let Some(wave) = wave else {
         painter.hline(line.x_range(), line.center().y, Stroke::new(1.0, gone));
         return;
     };
-    let (left, right) = (view.to_x(line, 0.0), view.to_x(line, cut.length));
+    let (left, right) = (view.to_x(line, 0.0), view.to_x(line, length));
     let step = (right - left) / count(wave.len());
-    let first = view.to_x(line, cut.start);
-    let last = view.to_x(line, cut.end);
+    let bright: Vec<Rect> = pieces
+        .iter()
+        .filter(|piece| !piece.gone)
+        .map(|piece| place_of(line, view, *piece))
+        .collect();
     for (number, loud) in wave.iter().enumerate() {
         let x = left + (count(number) + 0.5) * step;
         if !line.x_range().expand(step).contains(x) {
@@ -316,7 +378,7 @@ fn draw_wave(ui: &Ui, line: Rect, view: &View, cut: &Cut, wave: Option<&Vec<f32>
         }
         let height = (loud * (HEIGHT - 16.0)).max(2.0);
         let bar = Rect::from_center_size(pos2(x, line.center().y), vec2(step * 0.6, height));
-        let color = if (first..=last).contains(&x) {
+        let color = if bright.iter().any(|place| place.x_range().contains(x)) {
             kept
         } else {
             gone
@@ -325,13 +387,43 @@ fn draw_wave(ui: &Ui, line: Rect, view: &View, cut: &Cut, wave: Option<&Vec<f32>
     }
 }
 
-/// The green frame around the part you keep, with a handle at both ends.
-fn draw_kept_part(ui: &Ui, [start, end]: [Rect; 2], grabbed: &[Response; 2]) {
+fn place_of(line: Rect, view: &View, piece: Piece) -> Rect {
+    let (from, to) = (view.to_x(line, piece.from), view.to_x(line, piece.to));
+    Rect::from_x_y_ranges(from..=to, line.y_range())
+}
+
+/// A green line above and below what you keep, and one where you split the clip. What you took out is
+/// almost gone.
+fn draw_pieces(ui: &Ui, line: Rect, view: &View, pieces: &[Piece]) {
+    let visuals = ui.visuals();
+    let green = visuals.selection.bg_fill;
+    let painter = ui.painter();
+    for piece in pieces {
+        let place = place_of(line, view, *piece);
+        if piece.gone {
+            painter.rect_filled(place, 0.0, visuals.panel_fill.gamma_multiply(0.8));
+            let font = TextStyle::Small.resolve(ui.style());
+            let color = visuals.weak_text_color();
+            let text = painter.layout_no_wrap("Removed".to_string(), font, color);
+            if text.size().x + 16.0 < place.width() {
+                painter.galley(place.min + vec2(8.0, 6.0), text, color);
+            }
+        } else {
+            for y in [place.top() + 1.0, place.bottom() - 1.0] {
+                painter.hline(place.x_range(), y, Stroke::new(2.0, green));
+            }
+        }
+    }
+    for piece in pieces.iter().skip(1) {
+        let x = view.to_x(line, piece.from);
+        painter.vline(x, line.y_range(), Stroke::new(4.0, green));
+    }
+}
+
+/// A green handle at both ends of the new clip.
+fn draw_handles(ui: &Ui, [start, end]: [Rect; 2], grabbed: &[Response; 2]) {
     let accent = ui.visuals().selection;
     let painter = ui.painter();
-    let border = Stroke::new(2.0, accent.bg_fill);
-    let kept = start.union(end);
-    painter.rect_stroke(kept, 6.0, border, StrokeKind::Inside);
     let (left, right) = (
         CornerRadius {
             nw: 6,
