@@ -35,9 +35,11 @@ mod new_version; // the code in new_version.rs
 mod parts; // the code in parts.rs
 mod per_game_card; // the code in per_game_card.rs
 mod picture; // the code in picture.rs
+mod pieces; // the code in pieces.rs
 mod player; // the code in player.rs
 mod playstation; // the code in playstation.rs
 mod popup_window; // the code in popup_window.rs
+mod recycle_bin; // the code in recycle_bin.rs
 mod replay; // the code in replay.rs
 mod screens; // the code in screens.rs
 mod screenshot; // the code in screenshot.rs
@@ -54,12 +56,14 @@ mod timeline; // the code in timeline.rs
 mod tray; // the code in tray.rs
 mod trim; // the code in trim.rs
 mod trim_window; // the code in trim_window.rs
+mod undo; // the code in undo.rs
 mod wave; // the code in wave.rs
 mod window; // the code in window.rs
 
 use encoder::Encoder;
 use games::Game;
 use hotkey::{Hotkey, HotkeyError};
+use icons::Icon;
 use long_recording::{LongError, LongRecording};
 use popup_window::Ding;
 use replay::{NewClip, ReplayError, StartTime};
@@ -138,6 +142,8 @@ const COPY_CLIP: i32 = 15;
 const GET_NEW_VERSION: i32 = 16;
 /// Not in the menu: there is a new version to tell about.
 const TELL_NEW_VERSION: i32 = 17;
+/// Not in the menu: turns the microphone off, and on again.
+const MICROPHONE: i32 = 18;
 /// Not in the menu: settings.json changed.
 const RELOAD: i32 = 6;
 
@@ -223,7 +229,12 @@ fn run() -> Result<(), String> {
             );
             log::problem(&error);
             tray::show_status(&Status::Stopped.text(settings.clip_seconds));
-            popup(&settings, "Hermium stopped recording", Ding::Never); // easier to notice during a game
+            popup(
+                &settings,
+                Icon::Warning,
+                "Hermium stopped recording",
+                Ding::Never,
+            ); // easier to notice during a game
             message_box::show_error(&error);
             tray::send_to_main(QUIT); // also takes the tray icon away
         }
@@ -374,6 +385,7 @@ impl App {
             LONG_RECORDING => self.start_or_end_long_recording(),
             BOOKMARK => self.add_bookmark(),
             PAUSE => self.pause_or_go_on(),
+            MICROPHONE => self.turn_microphone_off_or_on(),
             GET_NEW_VERSION => {
                 if !shell::open(Path::new(new_version::PAGE)) {
                     self.warn(&format!("Could not open {}", new_version::PAGE));
@@ -409,19 +421,19 @@ impl App {
         (seconds > 0 && key.is_held()).then_some(seconds)
     }
 
-    /// Returns the new file, and what to tell the person about it.
-    fn take_screenshot(&self) -> Result<(PathBuf, String), String> {
+    /// Returns the new file, and the icon and the text for the popup about it.
+    fn take_screenshot(&self) -> Result<(PathBuf, Icon, String), String> {
         let folder = &self.settings.output_folder;
         create_folder(folder)?; // its drive may have been plugged in after Hermium started
         let name = format!("Screenshot {}", log::now_for_file_name());
         let output = replay::unique_path(folder, &name, "png");
         screenshot::take(&self.settings, &output).map_err(|e| e.to_string())?;
-        Ok((output, "Screenshot saved".to_string()))
+        Ok((output, Icon::Screenshot, "Screenshot saved".to_string()))
     }
 
-    /// Returns the new file, and what to tell the person about it.
+    /// Returns the new file, and the icon and the text for the popup about it.
     /// `seconds` is the length of the clip, or `None` for the usual length.
-    fn save_clip(&self, seconds: Option<u32>) -> Result<(PathBuf, String), String> {
+    fn save_clip(&self, seconds: Option<u32>) -> Result<(PathBuf, Icon, String), String> {
         let recorded = lock(&self.recorded); // held until the clip is saved
         let paused = self.asked.is_paused();
         let Some(recording) = recorded.as_ref() else {
@@ -466,19 +478,24 @@ impl App {
         );
         // All in one popup, because a second one would replace the first before you see it.
         let problems: Vec<String> = sounds.iter().filter_map(Sound::problem).collect();
-        let text = if problems.is_empty() {
-            "Clip saved".to_string()
+        let (icon, text) = if problems.is_empty() {
+            (Icon::Clips, "Clip saved".to_string())
         } else {
             let problems = problems.join(", and ");
-            format!("Clip saved, but some sound is missing: {problems}")
+            let text = with_title(&format!(
+                "Clip saved, but some sound is missing: {problems}"
+            ));
+            (Icon::Warning, text)
         };
         // Easy to forget. Without this, you would think it saved what you see now.
         let text = if paused {
             format!("{text}\nHermium is paused, so it is from before that")
+        } else if sound::is_microphone_off() && !self.settings.microphone.is_empty() {
+            format!("{text}\nYour microphone is off")
         } else {
             text
         };
-        Ok((output, text))
+        Ok((output, icon, text))
     }
 
     /// The hotkey for long recordings: the first press starts one, the next one ends it.
@@ -492,7 +509,12 @@ impl App {
                 long.end();
                 recording.session_ended = true;
                 log::say("The long recording ended. Saving it...");
-                popup(&self.settings, "Saving the recording...", Ding::Never);
+                popup(
+                    &self.settings,
+                    Icon::LongRecording,
+                    "Saving the recording...",
+                    Ding::Never,
+                );
             }
             // Its last piece is still being copied. That takes a second or two.
             Some(long) if long.is_busy() => {}
@@ -503,7 +525,7 @@ impl App {
                     let key = &self.settings.record_hotkey;
                     log::say("A long recording started.");
                     let text = format!("Long recording started\nPress {key} to stop it");
-                    popup(&self.settings, &text, Ding::Never);
+                    popup(&self.settings, Icon::LongRecording, &text, Ding::Never);
                 }
                 Err(error) => self.warn(&format!("The long recording didn't start: {error}")),
             },
@@ -516,14 +538,35 @@ impl App {
         // The recording thread waits for new settings, so this wakes it up. It only fails if that
         // thread is gone, and then Hermium stops anyway.
         let _ = self.updates.send(self.settings.clone());
-        let text = if paused {
+        let (icon, text) = if paused {
             let key = &self.settings.pause_hotkey;
-            format!("Recording paused\nPress {key} to go on")
+            let text = format!("Recording paused\nPress {key} to go on");
+            (Icon::Pause, text)
         } else {
-            "Recording is on again".to_string()
+            (Icon::Clips, "Recording is on again".to_string())
         };
         log::say(&text.replace('\n', ". "));
-        popup(&self.settings, &text, Ding::Never);
+        popup(&self.settings, icon, &text, Ding::Never);
+    }
+
+    /// The hotkey for the microphone. It only changes what Hermium records.
+    fn turn_microphone_off_or_on(&self) {
+        if self.settings.microphone.is_empty() {
+            return self.warn("No microphone to turn on. Choose one in the settings, under Sound");
+        }
+        let on = sound::is_microphone_off(); // so now it goes on
+        sound::turn_microphone(on);
+        let _ = self.updates.send(self.settings.clone()); // so the tray icon says it right away
+        let (icon, text) = if on {
+            let text = "Microphone on\nYour voice is in your clips again".to_string();
+            (Icon::Microphone, text)
+        } else {
+            let key = &self.settings.microphone_hotkey;
+            let text = format!("Microphone off\nPress {key} to turn it on");
+            (Icon::MicrophoneOff, text)
+        };
+        log::say(&text.replace('\n', ". "));
+        popup(&self.settings, icon, &text, Ding::Never);
     }
 
     /// The hotkey for bookmarks.
@@ -536,7 +579,12 @@ impl App {
         };
         long.bookmark(now);
         log::say("Bookmark added.");
-        popup(&self.settings, "Bookmark added", Ding::Never);
+        popup(
+            &self.settings,
+            Icon::Bookmark,
+            "Bookmark added",
+            Ding::Never,
+        );
     }
 
     /// Says once that there is a new version. Not while you play: then it is asked again later.
@@ -547,7 +595,7 @@ impl App {
         }
         if let Some(version) = new_version::to_get() {
             let text = format!("Hermium {version} is out\nClick the tray icon to get it");
-            popup(&self.settings, &text, Ding::Never);
+            popup(&self.settings, Icon::Download, &text, Ding::Never);
             new_version::told();
         }
     }
@@ -578,7 +626,11 @@ impl App {
         let settings = self.settings.clone();
         log::say("Shrinking the last clip...");
         if settings.show_popups {
-            popup_window::show_until_next(settings.monitor, "Shrinking the last clip...");
+            popup_window::show_until_next(
+                settings.monitor,
+                Icon::Shrink,
+                "Shrinking the last clip...",
+            );
         }
         self.shrinking = Some(std::thread::spawn(move || {
             let limit = settings.upload_limit_mb;
@@ -587,27 +639,33 @@ impl App {
             } else {
                 shrink::newest_clip(&settings.output_folder, limit)
             };
-            let text = match shrunk {
+            let (icon, text) = match shrunk {
                 Ok(Shrunk::Made(file) | Shrunk::AlreadyFits(file)) if copy => {
                     let name = file_name(&file);
                     if shell::copy(&file) {
-                        format!("Ready to share: {name}\nCopied. Press Ctrl+V in Discord")
+                        let text =
+                            format!("Ready to share\n{name}\nCopied. Press Ctrl+V in Discord");
+                        (Icon::Share, text)
                     } else {
-                        format!("Could not copy {name}. Please try again\n{}", place(&file))
+                        let place = place(&file);
+                        let text = format!("Not copied, please try again\n{name}\n{place}");
+                        (Icon::Warning, text)
                     }
                 }
                 Ok(Shrunk::Made(file)) => {
-                    format!("Ready to share: {}\n{}", file_name(&file), place(&file))
+                    let text = format!("Ready to share\n{}\n{}", file_name(&file), place(&file));
+                    (Icon::Share, text)
                 }
                 Ok(Shrunk::AlreadyFits(file)) => {
                     let name = file_name(&file);
-                    format!("{name} is already under {limit} MB\n{}", place(&file))
+                    let text = format!("Already under {limit} MB\n{name}\n{}", place(&file));
+                    (Icon::Share, text)
                 }
-                Err(error) => format!("Not shrunk: {error}"),
+                Err(error) => (Icon::Warning, with_title(&format!("Not shrunk: {error}"))),
             };
-            log::say(&text);
+            log::say(&text.replacen('\n', ": ", 1)); // the title on the same line as the rest
             // With a ding, because you may be doing something else in the meantime.
-            popup(&settings, &text, Ding::Always);
+            popup(&settings, icon, &text, Ding::Always);
         }));
     }
 
@@ -625,7 +683,12 @@ impl App {
     fn open_last_clip(&self) {
         let Some(clip) = clips::newest(&self.settings.output_folder) else {
             log::say("There is no clip yet."); // also when popups are off
-            popup(&self.settings, "There is no clip yet", Ding::Never);
+            popup(
+                &self.settings,
+                Icon::Warning,
+                "There is no clip yet",
+                Ding::Never,
+            );
             return;
         };
         if shell::open(&clip) {
@@ -636,17 +699,18 @@ impl App {
     }
 
     /// Tells the person how saving went.
-    fn report(&self, result: Result<(PathBuf, String), String>) {
+    fn report(&self, result: Result<(PathBuf, Icon, String), String>) {
         match result {
-            Ok((output, text)) => {
+            Ok((output, icon, text)) => {
                 log::say(&format!("Saved {}", output.display()));
-                popup(&self.settings, &text, saved_ding(&self.settings));
+                popup(&self.settings, icon, &text, saved_ding(&self.settings));
             }
             Err(error) => {
                 log::problem(&error);
                 popup(
                     &self.settings,
-                    &format!("Not saved: {error}"),
+                    Icon::Warning,
+                    &with_title(&format!("Not saved: {error}")),
                     Ding::ErrorWhenHidden,
                 );
             }
@@ -686,6 +750,7 @@ impl App {
         hotkey::release(BOOKMARK);
         hotkey::release(PAUSE);
         hotkey::release(COPY_CLIP);
+        hotkey::release(MICROPHONE);
         let mut clip_key = claim(SAVE_CLIP, &new.hotkey);
         if let Err(error) = &clip_key
             && new.hotkey != self.settings.hotkey
@@ -701,6 +766,9 @@ impl App {
         self.settings = new;
         if self.settings.pause_hotkey.is_empty() {
             self.asked.pause.store(false, Ordering::Relaxed); // no key could do it anymore
+        }
+        if self.settings.microphone_hotkey.is_empty() || self.settings.microphone.is_empty() {
+            sound::turn_microphone(true); // the same, and a microphone you choose later is on
         }
         self.claim_screenshot_key();
         self.claim_bonus_keys();
@@ -723,7 +791,8 @@ impl App {
         }
     }
 
-    /// The keys for switching games, long recordings, bookmarks, pausing and copying are a bonus too.
+    /// The keys for switching games, long recordings, bookmarks, pausing, copying and the microphone are
+    /// a bonus too.
     fn claim_bonus_keys(&self) {
         let keys = [
             (
@@ -750,6 +819,11 @@ impl App {
                 COPY_CLIP,
                 &self.settings.copy_hotkey,
                 "copy the last clip for Discord",
+            ),
+            (
+                MICROPHONE,
+                &self.settings.microphone_hotkey,
+                "turn the microphone off and on",
             ),
         ];
         // An empty one is turned off.
@@ -787,7 +861,24 @@ impl App {
 fn warn(settings: &Settings, text: &str) {
     log::problem(&format!("warning: {text}"));
     if settings.show_popups {
-        popup_window::warn(settings.monitor, text);
+        popup_window::warn(settings.monitor, &with_title(text));
+    }
+}
+
+/// Makes the part before the first colon the title of a popup: `Not saved: the drive is full` gets
+/// `Not saved` as its title, and `The drive is full` under it.
+fn with_title(text: &str) -> String {
+    let Some((title, rest)) = text.split_once(": ") else {
+        return text.to_string();
+    };
+    // Something like settings.json keeps its small letter.
+    let is_word = |word: &str| word.chars().all(char::is_alphabetic);
+    let mut letters = rest.chars();
+    match letters.next() {
+        Some(first) if rest.split(' ').next().is_some_and(is_word) => {
+            format!("{title}\n{}{}", first.to_uppercase(), letters.as_str())
+        }
+        _ => format!("{title}\n{rest}"),
     }
 }
 
@@ -925,7 +1016,7 @@ fn end_long_recording(recording: &mut Recording, why: &str) {
     if ending.running().is_some() {
         let text = format!("{why}, so the long recording ended. Saving it...");
         log::say(&text);
-        popup(&ending.settings, &text, Ding::Never);
+        popup(&ending.settings, Icon::LongRecording, &text, Ding::Never);
     }
     ending.end_and_wait();
 }
@@ -965,7 +1056,7 @@ fn save_long_recordings() -> Result<(), String> {
                     log::say(&format!("Saved {}", output.display()));
                     let length = long_recording::in_words(length);
                     let text = format!("Recording saved: {length}");
-                    popup(&settings, &text, saved_ding(&settings));
+                    popup(&settings, Icon::LongRecording, &text, saved_ding(&settings));
                 }
                 Err(LongError::NothingRecorded) => {
                     warn(
@@ -1008,9 +1099,9 @@ fn saved_ding(settings: &Settings) -> Ding {
 }
 
 /// Shows `text` as a small popup, if popups are on in the settings.
-fn popup(settings: &Settings, text: &str, ding: Ding) {
+fn popup(settings: &Settings, icon: Icon, text: &str, ding: Ding) {
     if settings.show_popups {
-        popup_window::show(settings.monitor, text, ding);
+        popup_window::show(settings.monitor, icon, text, ding);
     }
 }
 
@@ -1049,7 +1140,7 @@ fn show_window(settings: &Settings, window: &mut Option<Child>, argument: &str) 
     {
         if !close::bring_to_front(open) {
             let text = "This window is still busy. Try again in a moment";
-            popup(settings, text, Ding::Never);
+            popup(settings, Icon::Warning, text, Ding::Never);
         }
         return;
     }
@@ -1175,8 +1266,7 @@ fn record(
         });
 
         say_if_settings_changed(&mut last_change);
-        // Wait until the next check, or until new settings come in.
-        if let Ok(new) = new_settings.recv_timeout(GAME_CHECK) {
+        if let Some(new) = wait_for_change(new_settings, &yours) {
             games = match game_list(&new) {
                 Ok(games) => games,
                 Err(error) => return error,
@@ -1188,6 +1278,13 @@ fn record(
             (settings, yours) = (new_here, new);
         }
     }
+}
+
+/// Waits until the next check, or until settings come in that are different from `yours`. Pausing sends the
+/// same ones again, to end the waiting. Then there is nothing new to use, or to warn about.
+fn wait_for_change(new_settings: &Receiver<Settings>, yours: &Settings) -> Option<Settings> {
+    let new = new_settings.recv_timeout(GAME_CHECK).ok();
+    new.filter(|new| new != yours)
 }
 
 /// Writes in the log that nothing is recorded until a game starts, if that is what you chose.
@@ -1203,7 +1300,8 @@ fn say_unknown_games(settings: &Settings, games: &[Game]) {
     for own in &settings.per_game {
         if !games.iter().any(|game| own.is_for(&game.name)) {
             let text = format!(
-                "per_game: there is no game called {} in the list, so its settings are not used",
+                "Check the games in your settings: Hermium doesn't know {}, so its own length and \
+                 quality are not used",
                 own.game
             );
             warn(settings, &text);
@@ -1223,7 +1321,11 @@ fn update_status<'a>(
     if let Ok(recorded) = recorded.try_lock() {
         let start = recorded.as_ref().and_then(|r| r.start.get(buffer));
         let long = recorded.as_ref().and_then(|r| r.long.as_ref()?.running());
-        tray::show_status(&status(start, long).text(settings.clip_seconds));
+        let mut text = status(start, long).text(settings.clip_seconds);
+        if sound::is_microphone_off() && !settings.microphone.is_empty() {
+            text.push_str("\nYour microphone is off"); // easy to forget
+        }
+        tray::show_status(&text);
     }
 }
 
@@ -1263,7 +1365,7 @@ fn say_cant_see_programs(settings: &Settings, error: &std::io::Error) {
         "warning: could not see which programs are running ({error}). Trying again."
     ));
     let text = "Can't see which programs are running. Trying again.";
-    popup(settings, text, Ding::Never);
+    popup(settings, Icon::Warning, text, Ding::Never);
 }
 
 /// Whether the recording has to start over to use the `new` settings.
@@ -1808,7 +1910,7 @@ fn start(
     }
     // After many crashes this may well stop again, so don't promise anything every 30 seconds.
     if crashes.count <= RETRIES {
-        popup(settings, &text, Ding::Never);
+        popup(settings, Icon::Clips, &text, Ding::Never);
     }
     Ok(ffmpeg)
 }
@@ -1872,7 +1974,12 @@ fn target<'a>(
     let other = front.check(in_front, playing, switch);
     if switch && other.is_none() {
         log::say("Not switched: no other game is in front.");
-        popup(settings, "No other game is in front", Ding::Never);
+        popup(
+            settings,
+            Icon::Games,
+            "No other game is in front",
+            Ding::Never,
+        );
     }
     let game = other.or_else(|| games::find_running(games, &running, playing).map(name));
     Ok(game.or(settings.desktop_mode.then_some(SCREEN)))
@@ -2206,6 +2313,29 @@ mod tests {
         let recorded = with_extra(30, 15);
         let now = with_extra(30, 120); // a longer key added after the recording started
         assert_eq!(clip_length(Some(120), &now, &recorded), 30);
+    }
+
+    #[test]
+    fn pausing_does_not_count_as_new_settings() {
+        let (sender, new_settings) = std::sync::mpsc::channel();
+        let yours = with_extra(30, 15);
+        sender.send(yours.clone()).unwrap();
+        assert_eq!(wait_for_change(&new_settings, &yours), None);
+        sender.send(with_extra(30, 60)).unwrap();
+        let new = wait_for_change(&new_settings, &yours);
+        assert_eq!(new, Some(with_extra(30, 60)));
+    }
+
+    #[test]
+    fn the_part_before_the_colon_is_the_title_of_a_popup() {
+        let full = with_title("Not saved: the drive is full: 0 bytes left");
+        assert_eq!(full, "Not saved\nThe drive is full: 0 bytes left");
+        let file = with_title("The new settings are not used: settings.json is damaged");
+        assert_eq!(
+            file,
+            "The new settings are not used\nsettings.json is damaged"
+        );
+        assert_eq!(with_title("Can't open C:\\clips"), "Can't open C:\\clips");
     }
 
     #[test]

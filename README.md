@@ -26,14 +26,14 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [x] Point at the tray icon to see what is recorded and how many seconds are ready to save
 - [x] Settings window, opened from the tray icon
 - [x] Tells you when there is a new version (off until you turn it on)
-- [x] Trim the start and end off the last clip, without losing quality
+- [x] Trim the start and end off the last clip, or take out parts of its middle, without losing quality
 - [x] Shrink the last clip to fit Discord's free limit of 20 MB, with one click in the tray menu, or shrink and copy it with a hotkey (off until you choose a key)
 - [x] Low memory: about 55 MB in total while recording at 1080p, 70 MB at 1440p and 110 MB in 4K. See [the table](#how-much-memory-it-uses)
 - [x] Choose clip length, hotkey, fps, quality and monitor
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
 - [x] Sound: clips have the sound of your PC (the game and everything else you hear)
-- [x] Microphone on its own track (off until you choose one)
-- [x] Clip list: see all your clips with a picture, and play, trim, shrink, rename or delete them
+- [x] Microphone on its own track (off until you choose one), and a hotkey to turn it off and on
+- [x] Clip list: see all your clips with a picture, and play, trim, shrink, rename or delete them (with **Undo**), and mark your favorites
 - [x] Clips in your screen's shape (no black bars on ultrawide), or a shape you choose (16:9 or 4:3)
 - [x] Choose the screen to record by its name and size in the settings window
 - [x] Screenshot hotkey that saves a PNG of the screen
@@ -52,11 +52,11 @@ The highest numbers we measured, for Hermium and everything it starts, like FFmp
 | **While recording** | **54 MB** | **68 MB** | **109 MB** |
 | Saving a clip while recording | 63 MB | 78 MB | 119 MB |
 | After a recording | 2 MB | 2 MB | 2 MB |
-| Trim playing a clip, not recording | 77 MB | 102 MB | 156 MB |
-| Trim playing a clip while recording | 128 MB | 167 MB | 263 MB |
+| Trim playing a clip, not recording | 69 MB | 79 MB | 113 MB |
+| Trim playing a clip while recording | 121 MB | 144 MB | 220 MB |
 
-Our own limit is 150 MB. The one known exception is Trim playing a big clip: a 4K one, or a 1440p one while Hermium
-records. It gives the memory back when you close it.
+Our own limit is 150 MB. The one known exception is Trim playing a 4K clip while Hermium records. Clips from beta 6 and
+older need more memory to play, up to 263 MB. Trim gives it back when you close it.
 
 Measured on 31 December 2026 with Windows 11 and an RTX 5060 Ti: 60 fps, H.264, 20, 30 and 60 Mbps, without a
 microphone. The screen was 1080p, so the picture was scaled up to 1440p and 4K. We haven't tried a real 4K screen yet.
@@ -174,6 +174,7 @@ can't be saved. Changing only the microphone volume doesn't do that.
 | `bookmark_hotkey` | `""`             | Shortcut that marks a moment while a long recording runs. In the video, every bookmark is a chapter, so players that show chapters, like VLC, can jump to it. `""` turns it off |
 | `pause_hotkey`  | `""`               | Shortcut that pauses the recording, and goes on with it when you press it again. What was recorded before can still be saved. A long recording ends when you pause. After Hermium starts again, it always records. `""` turns it off |
 | `copy_hotkey`   | `""`               | Shortcut that copies the last clip, so you can paste it in Discord with Ctrl+V. If it is bigger than `upload_limit_mb`, Hermium shrinks it first, which takes a few seconds. `""` turns it off |
+| `microphone_hotkey` | `""`            | Shortcut that turns the microphone off, and on again when you press it again. While it is off, Hermium closes it, so your clips are silent there. It only changes your clips: in Discord and in the game, your friends still hear you. After Hermium starts again, the microphone is on. It needs a `microphone`. `""` turns it off |
 | `extra_hotkeys` | `[]`               | More clip hotkeys, each with its own length, for example `[{ "hotkey": "Alt+F6", "seconds": 15 }]`. Hermium keeps enough recording for the longest one. That takes disk space, not RAM: an hour (`3600`) at Standard quality is about 6 GB, or 7 GB with a microphone. Avoid keys other apps already use, like Alt+F9 and Alt+F10 (NVIDIA's overlay). Also in the settings window |
 | `game_detection` | `true`            | Record only while a listed game is running; `false` records all the time. If two of them are open, Hermium switches to the one that has been in front for 20 seconds |
 | `desktop_mode`  | `false`            | `true` records your screen while no listed game is running, and the game once one starts. The recording starts again at every change, so save a clip of a game before you close it |
@@ -200,7 +201,7 @@ can't be saved. Changing only the microphone volume doesn't do that.
 | `start_with_windows` | `false`       | `true` starts Hermium when you sign in to Windows    |
 | `tell_new_version` | `false`         | `true` looks on GitHub once a day for a new version. If there is one, you see a popup once, and the tray menu gets a line that opens the page to download it. Hermium never downloads or installs it by itself. It sends nothing about you or your clips, but like every website, GitHub sees your IP address. With `false`, Hermium never goes online by itself |
 | `upload_limit_mb` | `20`             | **Shrink last clip for Discord** in the tray menu makes a file of at most this size (1 to 1000). [Discord allows](https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ) 20 MB for free, 50 MB with Nitro Basic and up to 1 GB with Nitro |
-| `storage_limit_gb` | `0`           | When you save a clip and all clips together are over this many gigabytes, the oldest ones are **deleted for good**, not moved to the Recycle Bin (up to 10000; `0` means no limit). Clips you renamed don't count and always stay, and so do screenshots and videos from other programs. Hermium keeps a list of its clips for this, in the hidden file `hermium-clips.txt` in your clips folder |
+| `storage_limit_gb` | `0`           | When you save a clip and all clips together are over this many gigabytes, the oldest ones are **deleted for good**, not moved to the Recycle Bin (up to 10000; `0` means no limit). Your favorites and clips you renamed don't count and always stay, and so do screenshots and videos from other programs. Hermium keeps a list of its clips for this, in the hidden file `hermium-clips.txt` in your clips folder |
 
 ## If something goes wrong
 

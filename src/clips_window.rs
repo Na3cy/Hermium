@@ -1,16 +1,18 @@
-//! The window with all your clips: play, trim, shrink, rename or delete them.
+//! The window with all your clips: play, trim, shrink, rename or delete them, or make them favorites.
 //!
 //! It runs as its own program (`hermium.exe --clips`), see `window.rs`.
 
 use crate::clip_grid::{Grid, Row, picture_height};
+use crate::clip_list::{self, Known};
 use crate::clips::{self, Clip, Filter};
 use crate::day::Moment;
+use crate::icons::Icon;
 use crate::settings::Settings;
 use crate::shrink::{self, Progress, Shrunk};
 use crate::trim::{self, Picture};
 use crate::trim_window::TrimWindow;
 use crate::window::{self, Work};
-use crate::{clip_list, file_name, parts, shell, style};
+use crate::{file_name, parts, recycle_bin, shell, style};
 use eframe::egui::containers::menu::MenuButton;
 use eframe::egui::{
     Align, Align2, Button, CentralPanel, Color32, ComboBox, Context, CornerRadius, FontId, Frame,
@@ -19,6 +21,7 @@ use eframe::egui::{
     WidgetInfo, pos2, vec2,
 };
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -30,7 +33,11 @@ const EDGE: i8 = 24;
 const CARD_EDGE: f32 = 12.0;
 /// The roundness of a card.
 const CARD_CORNER: u8 = 8;
-/// What is behind the length and the play button, so they are easy to read on every picture.
+/// With less room than this, there is no title at the top.
+const NARROW: f32 = 480.0;
+/// The size of the round button with the star.
+const STAR: Vec2 = Vec2::splat(28.0);
+/// What is behind the length, the star and the play button, so they are easy to read on every picture.
 const SHADE: Color32 = Color32::from_black_alpha(190);
 /// Which moment of a clip the picture shows, in seconds.
 const PICTURE_AT: f64 = 1.0;
@@ -51,12 +58,12 @@ pub fn run() -> Result<(), String> {
         drawn.borrow_mut().show(ui);
     })?;
     // Closed while shrinking or trimming? Finish that first, or half a video would stay behind.
-    let clips = clips.borrow();
+    let mut clips = clips.borrow_mut();
+    if let Some(trimming) = &mut clips.trimming {
+        trimming.finish(); // first, because it also stops the sound
+    }
     if let Some(shrinking) = &clips.shrinking {
         shrinking.work.wait();
-    }
-    if let Some(trimming) = &clips.trimming {
-        trimming.finish_saving();
     }
     Ok(())
 }
@@ -70,6 +77,9 @@ struct ClipsWindow {
     filter: Filter,
     /// How many bytes of them count for the storage limit. `None` without a limit.
     counted: Option<u64>,
+    favorites: HashSet<PathBuf>,
+    /// Whether to show only those.
+    only_favorites: bool,
     /// When we last looked for clips.
     looked: Option<Instant>,
     /// The pictures and lengths of the clips you can see.
@@ -86,6 +96,8 @@ struct ClipsWindow {
     renaming: Option<Renaming>,
     /// What to tell the person, at the bottom.
     message: String,
+    /// The clip you deleted last.
+    deleted: Option<Deleted>,
 }
 
 /// What FFmpeg found out about a clip. A broken video has no picture or no length.
@@ -105,6 +117,15 @@ struct Shrinking {
     work: Work<Shrunk>,
 }
 
+/// A clip in the Recycle Bin.
+struct Deleted {
+    clip: PathBuf,
+    /// What the list of clips said about it.
+    known: Known,
+    /// What the window said about it. As long as it says that, there is a button to undo it.
+    message: String,
+}
+
 /// The clip that is getting another name.
 struct Renaming {
     clip: PathBuf,
@@ -121,6 +142,8 @@ impl ClipsWindow {
             clips: Vec::new(),
             filter: Filter::default(),
             counted: None,
+            favorites: HashSet::new(),
+            only_favorites: false,
             looked: None,
             previews: Vec::new(),
             loading: None,
@@ -130,6 +153,7 @@ impl ClipsWindow {
             trimming: None,
             renaming: None,
             message: String::new(),
+            deleted: None,
         }
     }
 
@@ -158,6 +182,10 @@ impl ClipsWindow {
             self.clips = clips::list(&self.settings.output_folder);
             self.filter.forget_empty_game(&self.clips);
             self.counted = count(&self.settings, &self.clips);
+            // If the list can't be read for a moment, keep what we know.
+            if let Ok(favorites) = clip_list::favorites(&self.settings.output_folder, &self.clips) {
+                self.favorites = favorites;
+            }
             self.looked = Some(Instant::now());
         }
         let edge = Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(EDGE, 12));
@@ -176,7 +204,7 @@ impl ClipsWindow {
                     self.show_progress(ui);
                 }
                 if !self.message.is_empty() {
-                    ui.label(&self.message);
+                    self.show_message(ui);
                 }
             });
         }
@@ -204,13 +232,17 @@ impl ClipsWindow {
 
     /// Draws the cards, and says which clips you can see.
     fn show_list(&mut self, ui: &mut Ui) -> Vec<Clip> {
-        let matching = self.clips.iter().filter(|clip| self.filter.shows(clip));
+        let matching = self.clips.iter().filter(|clip| {
+            self.filter.shows(clip) && (!self.only_favorites || self.favorites.contains(&clip.path))
+        });
         let shown: Vec<Clip> = matching.cloned().collect();
         if self.clips.is_empty() {
             let key = &self.settings.hotkey;
             ui.label(format!(
                 "No clips yet. Press {key} during a game to save one."
             ));
+        } else if self.only_favorites && self.favorites.is_empty() {
+            ui.label("No favorites yet. Click the star on a clip to make it one.");
         } else if shown.is_empty() {
             ui.label("No clips match your search.");
         }
@@ -275,8 +307,9 @@ impl ClipsWindow {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 let limit = self.settings.storage_limit_gb;
                 let text = format!("{} of your {limit} GB limit", size(counted));
-                ui.label(RichText::new(text).small())
-                    .on_hover_text("Clips you renamed don't count. They always stay.");
+                ui.label(RichText::new(text).small()).on_hover_text(
+                    "Favorites and clips you renamed don't count. They always stay.",
+                );
                 let full = part_of(counted, u64::from(limit) * crate::BYTES_PER_GB);
                 ui.visuals_mut().extreme_bg_color = colors.background; // the empty part
                 let bar = ProgressBar::new(full)
@@ -285,6 +318,38 @@ impl ClipsWindow {
                 ui.add(bar.desired_width(ui.available_width().min(420.0)));
             });
         });
+    }
+
+    /// Draws what there is to tell. After deleting a clip, there is a button to undo that.
+    fn show_message(&mut self, ui: &mut Ui) {
+        let deleted = self.deleted.as_ref();
+        let Some(deleted) = deleted.filter(|deleted| deleted.message == self.message) else {
+            ui.label(&self.message);
+            return;
+        };
+        // From right to left, so a long name gets what the button leaves.
+        let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
+        let from_the_right = Layout::right_to_left(Align::Center);
+        let undo = ui.allocate_ui_with_layout(row, from_the_right, |ui| {
+            let undo = ui.button("Undo").clicked();
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(Label::new(&self.message).truncate());
+            });
+            undo
+        });
+        if !undo.inner {
+            return;
+        }
+        let name = file_name(&deleted.clip);
+        self.message = match recycle_bin::restore(&deleted.clip) {
+            Ok(()) => {
+                clip_list::put_back(&deleted.clip, deleted.known);
+                format!("{name} is back.")
+            }
+            Err(error) => format!("{name} is not back: {error}."),
+        };
+        self.deleted = None;
+        self.looked = None;
     }
 
     /// Draws how far shrinking is, with a button to cancel it. Nothing if no clip is being shrunk.
@@ -320,7 +385,10 @@ impl ClipsWindow {
     /// Draws the title, the search box and the list of games at the top.
     fn show_top(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("My clips").heading().strong());
+            // In a narrow window, the search box needs this room.
+            if ui.available_width() >= NARROW {
+                ui.label(RichText::new("My clips").heading().strong());
+            }
             // From right to left, so the search box gets what is left.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let game = &mut self.filter.game;
@@ -335,6 +403,10 @@ impl ClipsWindow {
                         }
                     });
                 name_for_screen_readers(&games.response, "Game");
+                let favorites = Button::selectable(self.only_favorites, "Favorites");
+                if ui.add(favorites.frame_when_inactive(true)).clicked() {
+                    self.only_favorites = !self.only_favorites;
+                }
                 let width = ui.available_width().min(240.0);
                 let search = parts::field(&mut self.filter.search, width);
                 let search = search.hint_text("Search name or game");
@@ -354,6 +426,7 @@ impl ClipsWindow {
         if self.show_picture(&mut card, picture, clip).clicked() && !shell::open(&clip.path) {
             self.message = format!("Could not play {}.", file_name(&clip.path));
         }
+        self.show_star(&mut card, picture, clip);
         let about = Rect::from_min_max(pos2(place.left(), picture.bottom()), place.max);
         let mut about = card.new_child(UiBuilder::new().max_rect(about.shrink(CARD_EDGE)));
         let ui = &mut about;
@@ -396,6 +469,43 @@ impl ClipsWindow {
                 ui.horizontal(|ui| self.show_buttons(ui, clip));
             }
         });
+    }
+
+    /// Draws the star in the corner of the picture. Clicking it makes the clip a favorite, or not anymore.
+    fn show_star(&mut self, ui: &mut Ui, picture: Rect, clip: &Clip) {
+        let colors = style::colors(self.settings.look);
+        let place = Align2::RIGHT_TOP.anchor_size(picture.right_top() + vec2(-8.0, 8.0), STAR);
+        let button = ui.interact(place, ui.scope_id().with("favorite"), Sense::click());
+        let favorite = self.favorites.contains(&clip.path);
+        let name = format!("Favorite {}", clips::name(&clip.path));
+        button.widget_info(|| WidgetInfo::selected(Role::Button, true, favorite, &name));
+        let round = place.width() / 2.0;
+        ui.painter().circle_filled(place.center(), round, SHADE);
+        let chosen = button.hovered() || button.has_focus();
+        if chosen {
+            let line = Stroke::new(2.0, colors.accent);
+            ui.painter()
+                .circle_stroke(place.center(), round - 1.0, line);
+        }
+        let (icon, hint) = if favorite {
+            (
+                Icon::FullStar,
+                "Favorite. The storage limit never deletes it",
+            )
+        } else {
+            (Icon::Star, "Make it a favorite")
+        };
+        let square = Rect::from_center_size(place.center(), Vec2::splat(16.0));
+        icon.draw(ui.painter(), square, Color32::WHITE);
+        if button.on_hover_text(hint).clicked() {
+            let (folder, names) = (&self.settings.output_folder, self.settings.names());
+            let set = clip_list::set_favorite(folder, &clip.path, !favorite, &names);
+            self.message = match set {
+                Ok(()) => String::new(),
+                Err(error) => format!("Could not change your favorites: {error}."),
+            };
+            self.looked = None;
+        }
     }
 
     /// Draws the picture of a clip with its length. Clicking it plays the clip.
@@ -511,8 +621,13 @@ impl ClipsWindow {
             .clicked()
         {
             self.message = if shell::recycle(clip) {
-                clip_list::forget(clip); // so it stays if you take it out again
-                format!("{} is in the Recycle Bin.", file_name(clip))
+                let message = format!("{} is in the Recycle Bin.", file_name(clip));
+                self.deleted = Some(Deleted {
+                    clip: clip.to_path_buf(),
+                    known: clip_list::forget(clip), // so it stays if you take it out yourself
+                    message: message.clone(),
+                });
+                message
             } else {
                 format!("{} was not deleted. Is it still open?", file_name(clip))
             };

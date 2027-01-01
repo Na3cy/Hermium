@@ -18,6 +18,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   tested this with a real Xbox or PS4 controller yet. If you have one, please tell us whether it works.
 - Copy your last clip for Discord with a hotkey, the new `copy_hotkey` setting. If the clip is too big, Hermium
   shrinks it first. Then press Ctrl+V in a chat.
+- Deleted the wrong clip in **My clips...**? Click **Undo** at the bottom, and it comes back from the Recycle Bin.
+- Favorites in **My clips...**: click the star on a clip. **Favorites** at the top shows only those, and the storage limit
+  never deletes them.
+- Turn your microphone off and on with a hotkey, the new `microphone_hotkey` setting. While it is off, Hermium closes
+  the microphone and your clips have no voice. In Discord and in the game, your friends still hear you.
 - Hermium can tell you when there is a new version: once with a popup, and with a line in the tray menu that opens the
   download page. Turn on **Tell me about new versions** in the settings, under App. It then looks on GitHub once a day.
 
@@ -37,9 +42,22 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - **Trim** plays your clip, with sound. A timeline shows how loud the clip is, so you find the right moment sooner. Drag
   its green handles, type the times, or click **Start here** and **End here** to cut at the picture you see. It also says
   about how big the new clip gets.
+- **Trim** can take back changes and make them again, also with Ctrl+Z and Ctrl+Y. Zoom in with the buttons or the **+**
+  and **-** keys, so a short moment is easy to hit. The **0** key shows the whole clip again.
+- **Save picture** in **Trim** saves the picture you see next to the clip, as a PNG file as big as the video.
+- **Trim** can take a part out of the middle of a clip. Click **Split** at its start and at its end, and then **Remove
+  part**. The new clip still has the full quality. It can only go on at certain pictures, about every 2 seconds, so the
+  end of the part moves to the nearest one. **Put part back** brings the part back.
 - Every quality in the settings says how much space a 30-second clip and an hour take.
 - New clips from an NVIDIA card need less memory to play, most of all in 4K.
+- The popups are smaller and have an icon of their own for each kind: a clip, a screenshot, a bookmark, a long
+  recording, a pause, shrinking, ready to share, a new version, and a warning when something went wrong.
 - Saving a clip needs less memory. In 4K, Hermium went up to 185 MB for a moment, and now it stays under 120 MB.
+
+### Fixed
+
+- If your settings have a game that Hermium doesn't know, for example because of a typo, pausing doesn't show that
+  warning again anymore. It was there instead of the popup that says Hermium is paused.
 
 ## [0.1.0-beta.6] - 2026-12-31
 

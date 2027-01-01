@@ -266,8 +266,10 @@ pub fn rename(clip: &Path, new: &str) -> Result<(), RenameError> {
     }
     std::fs::rename(clip, &path)?;
     // You chose this name, so the storage limit keeps it, even if a clip from before had it.
-    clip_list::forget(clip);
+    let favorite = clip_list::forget(clip).favorite;
     clip_list::forget(&path);
+    let ours = false;
+    clip_list::put_back(&path, clip_list::Known { ours, favorite });
     Ok(())
 }
 
