@@ -161,9 +161,11 @@ impl PlayStation {
         changes
     }
 
-    /// The buttons that are down, for each controller.
+    /// The buttons that are down, for each controller where there are any. A controller gets a new
+    /// handle when it connects again, so there can be more and more devices that are gone.
     pub fn down(&self) -> impl Iterator<Item = u16> {
-        self.devices.iter().filter_map(|d| Some(d.down?.0))
+        let down = self.devices.iter().filter_map(|d| Some(d.down?.0));
+        down.filter(|down| *down != 0)
     }
 
     /// Reads one message.
@@ -378,5 +380,16 @@ mod tests {
         let mut listener = PlayStation::listen().unwrap();
         assert_eq!(listener.look(), []);
         assert_eq!(listener.down().count(), 0);
+
+        // A controller that connected again a few times.
+        let time = Instant::now();
+        listener.devices = [0, 0, 0, 0, XINPUT_GAMEPAD_A]
+            .map(|down| Device {
+                handle: null_mut(),
+                model: Some(Model::Ps5),
+                down: Some((down, time)),
+            })
+            .into();
+        assert_eq!(listener.down().collect::<Vec<_>>(), [XINPUT_GAMEPAD_A]);
     }
 }

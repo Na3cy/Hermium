@@ -253,6 +253,9 @@ fn look_at_buttons(thread: u32) {
                     last = Some((id, Instant::now()));
                 }
             }
+        } else {
+            // Or a PlayStation controller would go on sending, and nobody reads it.
+            controllers = Controllers::default();
         }
         for id in ids {
             let id = usize::try_from(id).unwrap_or(0);
