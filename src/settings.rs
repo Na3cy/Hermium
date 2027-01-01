@@ -52,6 +52,9 @@ pub struct Settings {
     /// The shortcut that copies the last clip, so you can paste it in Discord. A clip that is too big
     /// is shrunk first. Leave it empty ("") to turn it off.
     pub copy_hotkey: String,
+    /// The shortcut that turns the microphone off, and on again when you press it again. Leave it empty
+    /// ("") to turn it off.
+    pub microphone_hotkey: String,
     /// More clip hotkeys, each with its own length, for example a short one for quick moments.
     pub extra_hotkeys: Vec<ExtraHotkey>,
     /// Record only while a game from the list is running. Turn it off to record all the time.
@@ -331,6 +334,7 @@ impl Default for Settings {
             bookmark_hotkey: String::new(),
             pause_hotkey: String::new(),
             copy_hotkey: String::new(),
+            microphone_hotkey: String::new(),
             extra_hotkeys: Vec::new(),
             game_detection: true,
             desktop_mode: false,
@@ -533,6 +537,7 @@ impl Settings {
             &self.bookmark_hotkey,
             &self.pause_hotkey,
             &self.copy_hotkey,
+            &self.microphone_hotkey,
         ] {
             if !key.is_empty() {
                 keys.push(Hotkey::parse(key)?);
@@ -676,6 +681,8 @@ mod tests {
         let same = Settings::from_json(r#"{ "pause_hotkey": "F9", "bookmark_hotkey": "f9" }"#);
         assert!(matches!(same, Err(SettingsError::SameHotkey)));
         let same = Settings::from_json(r#"{ "copy_hotkey": "F9", "pause_hotkey": "f9" }"#);
+        assert!(matches!(same, Err(SettingsError::SameHotkey)));
+        let same = Settings::from_json(r#"{ "microphone_hotkey": "F9", "copy_hotkey": "f9" }"#);
         assert!(matches!(same, Err(SettingsError::SameHotkey)));
         let same = Settings::from_json(r#"{ "bookmark_hotkey": "F9", "record_hotkey": "f9" }"#);
         assert!(matches!(same, Err(SettingsError::SameHotkey)));

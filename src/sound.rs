@@ -6,7 +6,8 @@
 //! - If you don't want Discord in your clips, Windows gives us a copy of everything except Discord.
 //!   If you only want the game, Windows gives us a copy of just the game's sound. And Discord can be
 //!   recorded next to it, as a sound of its own.
-//! - The microphone works the same way, next to it. It is only opened if you chose one.
+//! - The microphone works the same way, next to it. It is only opened if you chose one, and it is closed
+//!   while you turned it off with the hotkey.
 //! - Each sound goes into its own file that works like a loop of tape: the newest seconds are
 //!   recorded over the oldest, so it never grows, and almost nothing is kept in RAM.
 //! - Windows says exactly when every bit of sound was played. Each bit is put in the place in
@@ -162,6 +163,19 @@ pub const DEFAULT_MICROPHONE: &str = "default";
 /// choose that one separately, so it can be a different one.
 pub const CALLS_MICROPHONE: &str = "calls";
 
+/// Whether you turned the microphone off with the hotkey.
+static MICROPHONE_OFF: AtomicBool = AtomicBool::new(false);
+
+/// Turns the microphone on or off. While it is off, it is closed, and clips have silence there.
+pub fn turn_microphone(on: bool) {
+    MICROPHONE_OFF.store(!on, Ordering::Relaxed);
+}
+
+/// Whether the microphone is turned off. That doesn't say if you chose one.
+pub fn is_microphone_off() -> bool {
+    MICROPHONE_OFF.load(Ordering::Relaxed)
+}
+
 /// Which sound of the PC to record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Heard {
@@ -184,6 +198,11 @@ pub enum Source {
 }
 
 impl Source {
+    /// Whether you don't want it recorded right now.
+    fn is_off(&self) -> bool {
+        matches!(self, Source::Microphone(_)) && is_microphone_off()
+    }
+
     /// The file it is recorded into.
     fn file_name(&self) -> &'static str {
         match self {
@@ -514,6 +533,12 @@ fn record(source: &Source, shared: &Shared, tape: &mut Tape<File>) {
     // after everything that uses it is gone.
     let ready = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
     while !shared.stop.load(Ordering::Relaxed) {
+        if source.is_off() {
+            shared.set_problem(None); // nothing is missing, this is what you want
+            std::thread::sleep(PICK_UP);
+            let _ = shared.fill(tape); // without it, the end of the clip is silent anyway
+            continue;
+        }
         let result = Device::open(source).and_then(|device| {
             shared.set_problem(None);
             let Some(mut device) = device else {
@@ -698,13 +723,16 @@ impl Device {
         }
     }
 
-    /// Records until told to stop, until Windows switches to another device, or until Discord or
-    /// the game starts again and has another process number.
+    /// Records until told to stop, until you turn the microphone off, until Windows switches to another
+    /// device, or until Discord or the game starts again and has another process number.
     fn record(&mut self, shared: &Shared, tape: &mut Tape<File>) -> Result<(), SoundError> {
         let opened = Instant::now();
         let mut last_check = opened;
         while !shared.stop.load(Ordering::Relaxed) {
             self.wait();
+            if self.source.is_off() {
+                break; // `record` above closes it
+            }
             self.pick_up(shared.start, tape)?;
             shared.fill(tape)?;
             if last_check.elapsed() >= DEVICE_CHECK {
@@ -968,6 +996,30 @@ mod tests {
         tape.copy(from, until, &mut output).unwrap();
         let left = |sample: &[u8]| i16::from_le_bytes([sample[0], sample[1]]);
         output.chunks(4).map(left).collect()
+    }
+
+    #[test]
+    fn a_microphone_that_is_off_is_silent_and_not_a_problem() {
+        let folder = std::env::temp_dir().join("hermium-test-microphone-off");
+        std::fs::create_dir_all(&folder).unwrap();
+        turn_microphone(false);
+        assert!(!Source::Pc(Heard::Everything).is_off());
+        // There is no such microphone, so opening it would be a problem.
+        let source = Source::Microphone("not a microphone".to_string());
+        let mut microphone = Sound::start(&folder, source, 1).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(microphone.problem(), None);
+        assert!(microphone.shared.written.load(Ordering::Acquire) > 0);
+
+        turn_microphone(true);
+        let started = Instant::now();
+        while microphone.problem().is_none() && started.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(PICK_UP);
+        }
+        assert!(microphone.problem().is_some()); // so now it tried to open it
+        microphone.stop();
+        drop(microphone);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

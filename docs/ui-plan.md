@@ -2,7 +2,8 @@
 
 **Status:** a draft for N, A and Y to agree on. The colors are chosen (see [Colors](#colors)), and the
 three windows and the popups have all four looks to choose from (`src/style.rs`). The settings window has the new cards, rows
-and switches (`src/parts.rs`), and a list of its pages on the left with our own icons (`src/icons.rs`). The rest isn't built yet.
+and switches (`src/parts.rs`), and a list of its pages on the left with our own icons (`src/icons.rs`).
+The popups have their new look and icons. The rest isn't built yet.
 
 This plan says how Hermium's windows should look, feel and fit together, so every window we
 build from now on looks like the same app. It is based on what Medal's app does well, on
@@ -134,19 +135,20 @@ section of its own, between Clips and Video: **Hotkeys**.
 - **Save as a new clip** as the main button. The original always stays.
 - **Start here** and **End here** cut at the picture you see now. You can also type the times.
 
-More tools come later, in one row between the player and the timeline:
+The tools are in one row between the player and the timeline:
 
 | Tool | What it does |
 | --- | --- |
 | Undo and redo | Take back a change to the cut or the sounds, or make it again. Also Ctrl+Z and Ctrl+Y |
-| Zoom in, zoom out, whole clip | Stretch the timeline, so a short moment is easy to hit |
-| Save picture | Saves the picture you see now next to the clip |
-| Split | Cuts the clip in two at the white line |
-| Remove part | Takes out the part with the white line in it, for example a boring middle. It can be put back until you save |
+| Zoom in, zoom out, whole clip | Stretch the timeline, so a short moment is easy to hit. Also **+**, **-** and **0** |
+| Save picture | Saves the picture you see now next to the clip, as big as the video |
+| Split | Cuts the clip in two at the white line. Also the **S** key |
+| Remove part | Takes out the part with the white line in it, for example a boring middle. It can be put back until you save. Also the Delete key |
 
 - A tool that can't be used right now is grayed out, and hovering says why.
-- Trimming copies the video today, so it is quick and loses no quality. Before we build **Remove
-  part**, we test if that also works for a clip made of several parts.
+- Trimming copies the video, so it is quick and loses no quality. After a removed part, a copied
+  video can only go on at a full picture, and we record one every 2 seconds. So the end of the part
+  moves to the nearest one, and Trim says so.
 - Text, music and effects stay out, as the [roadmap](../ROADMAP.md) says.
 
 ### Popups
@@ -328,7 +330,7 @@ Small pull requests, one at a time, each checked with `check-ram.ps1`:
    and keeping the scroll position.
 5. **Popups:** the new look, the icons, "Ready to clip" and the setting for the corner, without motion.
 6. **Trim:** the player, the sound wave on the timeline, **Start here** and **End here**. The other
-   tools come later, in pull requests of their own: undo, redo and zoom, then **Save picture**, then
+   tools come in pull requests of their own: undo, redo and zoom, then **Save picture**, then
    **Split** and **Remove part**.
 7. After version 1: the main window with Clips and Settings, then the phase 10 library.
 8. Any time after that, one by one: effects from [Maybe later](#maybe-later), each measured.
