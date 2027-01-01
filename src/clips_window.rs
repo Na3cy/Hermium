@@ -16,7 +16,7 @@ use crate::{file_name, parts, recycle_bin, shell, style};
 use eframe::egui::containers::menu::MenuButton;
 use eframe::egui::{
     Align, Align2, Button, CentralPanel, Color32, ComboBox, Context, CornerRadius, FontId, Frame,
-    Image, Key, Label, Layout, Margin, Panel, ProgressBar, Rect, Response, RichText, Role,
+    Image, Key, Label, Layout, Margin, Memory, Panel, ProgressBar, Rect, Response, RichText, Role,
     ScrollArea, Sense, Shape, Stroke, StrokeKind, TextStyle, TextureHandle, Ui, UiBuilder, Vec2,
     WidgetInfo, pos2, vec2,
 };
@@ -31,6 +31,12 @@ use std::time::{Duration, Instant, SystemTime};
 const EDGE: i8 = 24;
 /// The space between the edge of a card and its text and buttons.
 const CARD_EDGE: f32 = 12.0;
+/// The space around the icon and the text of a button on a card. You only see it with the mouse on it.
+const BUTTON_EDGE: f32 = 6.0;
+/// The height of a button on a card.
+const BUTTON: f32 = 28.0;
+/// The height of the name of a day, without the space under it.
+const DAY_TEXT: f32 = 28.0;
 /// The roundness of a card.
 const CARD_CORNER: u8 = 8;
 /// With less room than this, there is no title at the top.
@@ -418,15 +424,22 @@ impl ClipsWindow {
     /// Draws one clip: its picture, its name and its buttons.
     fn show_card(&mut self, ui: &mut Ui, place: Rect, clip: &Clip, moment: Option<&Moment>) {
         let colors = style::colors(self.settings.look);
-        ui.painter().rect_filled(place, CARD_CORNER, colors.card);
+        let chosen = is_chosen(ui, place);
+        let color = if chosen {
+            colors.card.lerp_to_gamma(colors.raised, 0.6)
+        } else {
+            colors.card
+        };
+        ui.painter().rect_filled(place, CARD_CORNER, color);
         let inside = UiBuilder::new().id_salt(&clip.path).max_rect(place);
         let mut card = ui.new_child(inside);
         let picture = vec2(place.width(), picture_height(place.width()));
         let picture = Rect::from_min_size(place.min, picture);
-        if self.show_picture(&mut card, picture, clip).clicked() && !shell::open(&clip.path) {
+        let play = self.show_picture(&mut card, picture, clip, chosen);
+        if play.clicked() && !shell::open(&clip.path) {
             self.message = format!("Could not play {}.", file_name(&clip.path));
         }
-        self.show_star(&mut card, picture, clip);
+        self.show_star(&mut card, picture, clip, chosen);
         let about = Rect::from_min_max(pos2(place.left(), picture.bottom()), place.max);
         let mut about = card.new_child(UiBuilder::new().max_rect(about.shrink(CARD_EDGE)));
         let ui = &mut about;
@@ -441,7 +454,8 @@ impl ClipsWindow {
             self.show_renaming(ui);
             return;
         }
-        ui.add(Label::new(style::thick(&clips::name(&clip.path))).truncate());
+        let name = style::thick(&clips::name(&clip.path)).size(15.0);
+        ui.add(Label::new(name).truncate());
         let size = size(clip.size);
         let quiet = |text: String| RichText::new(text).small().weak();
         let line = vec2(
@@ -466,37 +480,42 @@ impl ClipsWindow {
             if self.shrinking_clip() == Some(&*clip.path) {
                 self.show_progress(ui);
             } else {
-                ui.horizontal(|ui| self.show_buttons(ui, clip));
+                // A bit wider than the texts, so the icons are right under them.
+                let row = ui.max_rect().expand2(vec2(BUTTON_EDGE, 0.0));
+                let row = row.with_min_y(row.bottom() - BUTTON);
+                let line = Layout::left_to_right(Align::Center);
+                let mut ui = ui.new_child(UiBuilder::new().max_rect(row).layout(line));
+                self.show_buttons(&mut ui, clip);
             }
         });
     }
 
     /// Draws the star in the corner of the picture. Clicking it makes the clip a favorite, or not anymore.
-    fn show_star(&mut self, ui: &mut Ui, picture: Rect, clip: &Clip) {
+    /// An empty star is only there on the `chosen` card.
+    fn show_star(&mut self, ui: &mut Ui, picture: Rect, clip: &Clip, chosen: bool) {
         let colors = style::colors(self.settings.look);
         let place = Align2::RIGHT_TOP.anchor_size(picture.right_top() + vec2(-8.0, 8.0), STAR);
         let button = ui.interact(place, ui.scope_id().with("favorite"), Sense::click());
         let favorite = self.favorites.contains(&clip.path);
         let name = format!("Favorite {}", clips::name(&clip.path));
         button.widget_info(|| WidgetInfo::selected(Role::Button, true, favorite, &name));
-        let round = place.width() / 2.0;
-        ui.painter().circle_filled(place.center(), round, SHADE);
-        let chosen = button.hovered() || button.has_focus();
-        if chosen {
-            let line = Stroke::new(2.0, colors.accent);
-            ui.painter()
-                .circle_stroke(place.center(), round - 1.0, line);
-        }
-        let (icon, hint) = if favorite {
-            (
-                Icon::FullStar,
-                "Favorite. The storage limit never deletes it",
-            )
+        let (icon, color, hint) = if favorite {
+            let hint = "Favorite. The storage limit never deletes it";
+            (Icon::FullStar, colors.success, hint)
         } else {
-            (Icon::Star, "Make it a favorite")
+            (Icon::Star, Color32::WHITE, "Make it a favorite")
         };
-        let square = Rect::from_center_size(place.center(), Vec2::splat(16.0));
-        icon.draw(ui.painter(), square, Color32::WHITE);
+        if favorite || chosen {
+            let round = place.width() / 2.0;
+            ui.painter().circle_filled(place.center(), round, SHADE);
+            if button.hovered() || button.has_focus() {
+                let line = Stroke::new(2.0, colors.accent);
+                ui.painter()
+                    .circle_stroke(place.center(), round - 1.0, line);
+            }
+            let square = Rect::from_center_size(place.center(), Vec2::splat(16.0));
+            icon.draw(ui.painter(), square, color);
+        }
         if button.on_hover_text(hint).clicked() {
             let (folder, names) = (&self.settings.output_folder, self.settings.names());
             let set = clip_list::set_favorite(folder, &clip.path, !favorite, &names);
@@ -508,8 +527,9 @@ impl ClipsWindow {
         }
     }
 
-    /// Draws the picture of a clip with its length. Clicking it plays the clip.
-    fn show_picture(&self, ui: &mut Ui, place: Rect, clip: &Clip) -> Response {
+    /// Draws the picture of a clip with its length. Clicking it plays the clip. The round play button is
+    /// only there on the `chosen` card.
+    fn show_picture(&self, ui: &mut Ui, place: Rect, clip: &Clip, chosen: bool) -> Response {
         let colors = style::colors(self.settings.look);
         let play = ui.interact(place, ui.scope_id().with("play"), Sense::click());
         let name = format!("Play {}", clips::name(&clip.path));
@@ -528,17 +548,18 @@ impl ClipsWindow {
                 .paint_at(ui, place);
         }
         let painter = ui.painter();
-        let chosen = play.hovered() || play.has_focus();
-        let (circle, triangle) = if chosen {
-            (colors.accent, colors.text_on_accent)
-        } else {
-            (SHADE, Color32::WHITE)
-        };
-        let center = place.center();
-        painter.circle_filled(center, 20.0, circle);
-        let corners = [vec2(-5.0, -8.0), vec2(9.0, 0.0), vec2(-5.0, 8.0)];
-        let corners = corners.map(|corner| center + corner).to_vec();
-        painter.add(Shape::convex_polygon(corners, triangle, Stroke::NONE));
+        if chosen {
+            let (circle, triangle) = if play.hovered() || play.has_focus() {
+                (colors.accent, colors.text_on_accent)
+            } else {
+                (SHADE, Color32::WHITE)
+            };
+            let center = place.center();
+            painter.circle_filled(center, 20.0, circle);
+            let corners = [vec2(-5.0, -8.0), vec2(9.0, 0.0), vec2(-5.0, 8.0)];
+            let corners = corners.map(|corner| center + corner).to_vec();
+            painter.add(Shape::convex_polygon(corners, triangle, Stroke::NONE));
+        }
         if let Some(length) = preview.and_then(|preview| preview.length) {
             let font = FontId::proportional(12.0);
             let text = painter.layout_no_wrap(minutes(length), font, Color32::WHITE);
@@ -561,10 +582,18 @@ impl ClipsWindow {
             path: clip, size, ..
         }: &Clip,
     ) {
+        let spacing = ui.spacing_mut();
+        spacing.item_spacing.x = 2.0;
+        spacing.interact_size.y = BUTTON;
+        spacing.button_padding.x = BUTTON_EDGE;
         // Trimming and shrinking both need memory, so only one at a time.
         let free = self.shrinking.is_none() && self.shrink_next.is_none();
         let busy = "Wait until shrinking is done";
-        let trim = ui.add_enabled(free, Button::new("Trim"));
+        let hint = "Cut off the start or the end, or take out a part";
+        let trim = ui.add_enabled_ui(free, |ui| {
+            parts::calm_button(ui, Icon::Scissors, "Trim", hint)
+        });
+        let trim = trim.inner;
         if trim.on_disabled_hover_text(busy).clicked() {
             self.message.clear();
             match TrimWindow::open(clip.clone()) {
@@ -573,9 +602,8 @@ impl ClipsWindow {
             }
         }
         if shrink::fits(*size, self.settings.upload_limit_mb) {
-            let copy = ui.button("Copy for Discord");
             let hint = "It's small enough. Copy it, then press Ctrl+V in a chat.";
-            if copy.on_hover_text(hint).clicked() {
+            if parts::calm_button(ui, Icon::Share, "Copy for Discord", hint).clicked() {
                 self.message = if shell::copy(clip) {
                     format!("Copied {}. Press Ctrl+V in Discord.", file_name(clip))
                 } else {
@@ -583,7 +611,11 @@ impl ClipsWindow {
                 };
             }
         } else {
-            let shrink = ui.add_enabled(free, Button::new("Shrink for Discord"));
+            let hint = "Makes a smaller copy that you can send in a chat";
+            let shrink = ui.add_enabled_ui(free, |ui| {
+                parts::calm_button(ui, Icon::Shrink, "Shrink for Discord", hint)
+            });
+            let shrink = shrink.inner;
             if shrink.on_disabled_hover_text(busy).clicked() {
                 self.message.clear();
                 self.shrink_next = Some(clip.clone());
@@ -727,8 +759,17 @@ impl ClipsWindow {
     }
 }
 
+/// Whether the mouse is on this card, or the keyboard is at something on it.
+fn is_chosen(ui: &Ui, card: Rect) -> bool {
+    let focused = ui.memory(Memory::focused);
+    let focused = focused.and_then(|id| ui.ctx().read_response(id));
+    let keyboard = focused.is_some_and(|button| card.contains(button.rect.center()));
+    keyboard || ui.rect_contains_pointer(card)
+}
+
 /// Draws the name of a day and how many clips it has.
 fn show_day(ui: &mut Ui, place: Rect, name: &str, clips: usize) {
+    let place = place.with_max_y(place.top() + DAY_TEXT);
     let line = Layout::left_to_right(Align::Center);
     let inside = UiBuilder::new().max_rect(place).layout(line);
     let mut ui = ui.new_child(inside);
