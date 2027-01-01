@@ -1,4 +1,4 @@
-//! Playing sound on your headset or speaker, for the player of the Trim window.
+//! Playing sound on your headset or speaker, for the player of the Trim window and the microphone test.
 
 // Talking to Windows directly needs `unsafe` Rust: the compiler cannot check
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
@@ -23,6 +23,13 @@ const SAMPLE_BYTES: u16 = CHANNELS * 2;
 /// How much sound Windows keeps ready, in units of 100 nanoseconds. This is 0.2 seconds, so a
 /// short moment without new sound can't be heard.
 const READY: i64 = 2_000_000;
+/// The same while you hear yourself live. It never gets this full, see `MOST_WAITING`.
+const READY_LIVE: i64 = 2_000_000;
+/// How much of your voice may wait to be played, in samples. This is 0.05 seconds. With more, you
+/// would hear yourself too late.
+const MOST_WAITING: u32 = RATE / 20;
+/// How much silence to play first, in samples, so there is no gap if the next bit comes a moment later.
+const CUSHION: u32 = RATE / 100;
 /// How often to give Windows more.
 const REFILL: Duration = Duration::from_millis(20);
 
@@ -40,10 +47,59 @@ pub fn play(sound: impl Read, switch: &Switch) -> Result<(), Error> {
     // SAFETY: prepares this thread for talking to Windows' sound system. It is undone below,
     // after everything that uses it is gone.
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
-    let played = Speaker::open().and_then(|speaker| speaker.play(sound, switch));
+    let played = Speaker::open(READY).and_then(|speaker| speaker.play(sound, switch));
     // SAFETY: undoes the successful call above, on the same thread.
     unsafe { CoUninitialize() };
     played
+}
+
+/// Plays sound that is made right now, with as little delay as possible.
+pub struct Live {
+    speaker: Speaker,
+    /// Goes after the speaker, because fields are cleaned up in this order.
+    _ready: Ready,
+}
+
+/// This thread is prepared for talking to Windows' sound system for as long as this exists.
+struct Ready;
+
+impl Drop for Ready {
+    fn drop(&mut self) {
+        // SAFETY: undoes the successful call in `Live::open`, on the same thread: what Windows gives
+        // us for the speaker can't go to another thread, so a `Live` can't either.
+        unsafe { CoUninitialize() };
+    }
+}
+
+impl Live {
+    pub fn open() -> Result<Live, Error> {
+        // SAFETY: prepares this thread for talking to Windows' sound system. `Ready` undoes it.
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
+        let ready = Ready;
+        let speaker = Speaker::open(READY_LIVE)?;
+        // SAFETY: `client` is valid and has not started yet.
+        unsafe { speaker.client.Start() }?;
+        Ok(Live {
+            speaker,
+            _ready: ready,
+        })
+    }
+
+    /// Plays this right after what is still waiting. If too much is waiting already, this bit is left
+    /// out, so you never hear yourself late.
+    pub fn add(&self, sound: &[u8]) -> Result<(), Error> {
+        let waiting = self.speaker.waiting()?;
+        if waiting > MOST_WAITING {
+            return Ok(());
+        }
+        if waiting == 0 {
+            let silence = vec![0; CUSHION as usize * usize::from(SAMPLE_BYTES)];
+            self.speaker.give(&silence)?;
+        }
+        let room = (self.speaker.size - self.speaker.waiting()?.min(self.speaker.size)) as usize;
+        let fits = sound.len().min(room * usize::from(SAMPLE_BYTES));
+        self.speaker.give(&sound[..fits])
+    }
 }
 
 /// The headset or speaker that Windows uses now.
@@ -55,7 +111,8 @@ struct Speaker {
 }
 
 impl Speaker {
-    fn open() -> Result<Speaker, Error> {
+    /// Windows keeps `ready` of the sound for us, in units of 100 nanoseconds.
+    fn open(ready: i64) -> Result<Speaker, Error> {
         let format = WAVEFORMATEX {
             wFormatTag: u16::try_from(WAVE_FORMAT_PCM).unwrap_or(1),
             nChannels: CHANNELS,
@@ -67,14 +124,14 @@ impl Speaker {
         };
         // Let Windows convert it from `format`.
         let flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-        // SAFETY: this thread was prepared in `play`, and `format` lives until the calls return.
+        // SAFETY: this thread was prepared in `play` or `Live::open`, and `format` lives until the calls return.
         unsafe {
             let list: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let device = list.GetDefaultAudioEndpoint(eRender, eConsole)?;
             let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
             let shared = AUDCLNT_SHAREMODE_SHARED;
-            client.Initialize(shared, flags, READY, 0, &raw const format, None)?;
+            client.Initialize(shared, flags, ready, 0, &raw const format, None)?;
             Ok(Speaker {
                 output: client.GetService()?,
                 size: client.GetBufferSize()?,
@@ -109,22 +166,28 @@ impl Speaker {
         unsafe { self.client.GetCurrentPadding() }
     }
 
-    /// Gives Windows as much sound as it has room for. `false` if there is no more.
-    fn fill(&self, sound: &mut impl Read) -> Result<bool, Error> {
-        let room = self.size - self.waiting()?.min(self.size);
-        let mut bytes = vec![0; room as usize * usize::from(SAMPLE_BYTES)];
-        let read = read_all(sound, &mut bytes);
-        let count = u32::try_from(read / usize::from(SAMPLE_BYTES)).unwrap_or(0);
+    /// Gives Windows this sound. There has to be room for it.
+    fn give(&self, sound: &[u8]) -> Result<(), Error> {
+        let count = u32::try_from(sound.len() / usize::from(SAMPLE_BYTES)).unwrap_or(0);
         if count > 0 {
             // SAFETY: Windows gives us room for `count` samples, which is exactly what we copy.
             // It belongs to us until we give it back.
             unsafe {
                 let place = self.output.GetBuffer(count)?;
                 let length = count as usize * usize::from(SAMPLE_BYTES);
-                std::ptr::copy_nonoverlapping(bytes.as_ptr(), place, length);
+                std::ptr::copy_nonoverlapping(sound.as_ptr(), place, length);
                 self.output.ReleaseBuffer(count, 0)?;
             }
         }
+        Ok(())
+    }
+
+    /// Gives Windows as much sound as it has room for. `false` if there is no more.
+    fn fill(&self, sound: &mut impl Read) -> Result<bool, Error> {
+        let room = self.size - self.waiting()?.min(self.size);
+        let mut bytes = vec![0; room as usize * usize::from(SAMPLE_BYTES)];
+        let read = read_all(sound, &mut bytes);
+        self.give(&bytes[..read])?;
         Ok(read == bytes.len())
     }
 }
