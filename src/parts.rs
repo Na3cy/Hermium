@@ -169,8 +169,25 @@ pub fn left_to_right<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
 /// A small button with only an icon. `name` says what it does, when the mouse is on it and to a
 /// screen reader.
 pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
-    let size = Vec2::splat(ui.spacing().interact_size.y);
-    let (place, button) = ui.allocate_exact_size(size, Sense::click());
+    button_with_icon(ui, icon, "", name).on_hover_text(name)
+}
+
+/// The same with a text next to the icon. `about` says more, when the mouse is on it.
+pub fn text_and_icon_button(ui: &mut Ui, icon: Icon, text: &str, about: &str) -> Response {
+    button_with_icon(ui, icon, text, text).on_hover_text(about)
+}
+
+fn button_with_icon(ui: &mut Ui, icon: Icon, text: &str, name: &str) -> Response {
+    let height = ui.spacing().interact_size.y;
+    let font = TextStyle::Button.resolve(ui.style());
+    let text = (ui.painter()).layout_no_wrap(text.to_string(), font, Color32::PLACEHOLDER);
+    // The icon is in the middle of a square. The text comes right after that square.
+    let width = if text.is_empty() {
+        height
+    } else {
+        height + text.size().x + 10.0
+    };
+    let (place, button) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let enabled = ui.is_enabled();
     button.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
     let visuals = ui.visuals();
@@ -187,9 +204,12 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
     } else {
         visuals.weak_text_color()
     };
-    let square = Rect::from_center_size(place.center(), Vec2::splat(16.0));
+    let middle = place.left_center() + vec2(height / 2.0, 0.0);
+    let square = Rect::from_center_size(middle, Vec2::splat(16.0));
     icon.draw(ui.painter(), square, color);
-    button.on_hover_text(name)
+    let words = place.left_center() + vec2(height, -text.size().y / 2.0);
+    ui.painter().galley(words, text, color);
+    button
 }
 
 /// Like `row`, for something wide: it goes under the texts.
