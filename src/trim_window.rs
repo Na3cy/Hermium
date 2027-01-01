@@ -104,6 +104,9 @@ pub struct TrimWindow {
     /// What to tell the person, next to the Save button, and whether it is a problem.
     message: String,
     problem: bool,
+    /// The same for the picture you saved, or why that didn't work. It has its own line, so you can
+    /// still read it while a clip is saved.
+    about_picture: Option<Result<String, String>>,
 }
 
 impl TrimWindow {
@@ -145,6 +148,7 @@ impl TrimWindow {
             saving_picture: None,
             message: String::new(),
             problem: false,
+            about_picture: None,
         }
     }
 
@@ -403,7 +407,7 @@ impl TrimWindow {
         self.stop();
         if self.cut.can_split() {
             self.cut.pieces.split(self.cut.now);
-            self.message.clear();
+            self.clear_messages();
         }
     }
 
@@ -416,7 +420,7 @@ impl TrimWindow {
         if !self.cut.can_remove() || self.removing.is_some() {
             return;
         }
-        self.message.clear();
+        self.clear_messages();
         let middle = piece.from + piece.length() / 2.0;
         let (start, end) = (self.cut.start, self.cut.end);
         let Some((first, last, now)) = self.cut.pieces.may_go_on(middle, start, end) else {
@@ -434,7 +438,7 @@ impl TrimWindow {
         if let Some(piece) = self.cut.piece_now() {
             let middle = piece.from + piece.length() / 2.0;
             self.cut.pieces.put_back(middle);
-            self.message.clear();
+            self.clear_messages();
         }
     }
 
@@ -633,11 +637,23 @@ impl TrimWindow {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 let length = format!("New clip: {}", timeline::time(kept));
                 ui.label(style::thick(&length));
+                let bad = ui.visuals().error_fg_color;
+                let picture = self.about_picture.as_ref().map(|about| match about {
+                    Ok(saved) => RichText::new(saved),
+                    Err(problem) => RichText::new(problem).color(bad),
+                });
+                let only_picture = self.message.is_empty() && picture.is_some();
+                if let Some(text) = picture {
+                    ui.label(text.small());
+                }
+                if only_picture {
+                    return;
+                }
                 let text = if self.message.is_empty() {
                     let size = about_size(self.size, kept / self.cut.length.max(0.1));
                     RichText::new(format!("About {size}. The original stays as it is.")).weak()
                 } else if self.problem {
-                    RichText::new(&self.message).color(ui.visuals().error_fg_color)
+                    RichText::new(&self.message).color(bad)
                 } else {
                     RichText::new(&self.message)
                 };
@@ -659,7 +675,7 @@ impl TrimWindow {
     fn save_picture(&mut self, window: &Context) {
         self.stop();
         let (clip, at) = (self.clip.clone(), self.cut.now);
-        self.message.clear();
+        self.about_picture = None;
         self.saving_picture = Some(Work::start(window, move || trim::save_picture(&clip, at)));
     }
 
@@ -726,6 +742,11 @@ impl TrimWindow {
         }
     }
 
+    fn clear_messages(&mut self) {
+        self.message.clear();
+        self.about_picture = None;
+    }
+
     fn say_problem(&mut self, message: String) {
         self.message = message;
         self.problem = true;
@@ -777,13 +798,10 @@ impl TrimWindow {
         }
         if let Some(result) = self.saving_picture.as_ref().and_then(Work::finished) {
             self.saving_picture = None;
-            match result {
-                Ok(file) => {
-                    self.message = format!("Saved as {}, next to the clip.", file_name(&file));
-                    self.problem = false;
-                }
-                Err(error) => self.say_problem(format!("Picture not saved: {error}.")),
-            }
+            self.about_picture = Some(match result {
+                Ok(file) => Ok(format!("Saved as {}, next to the clip.", file_name(&file))),
+                Err(error) => Err(format!("Picture not saved: {error}.")),
+            });
         }
     }
 
@@ -860,6 +878,25 @@ mod tests {
         assert!(trim.picture.is_some());
         assert_eq!(trim.picture_at, Some(0.0)); // so 4.0 is still missing
         assert_eq!(trim.cut.now, 4.0);
+    }
+
+    #[test]
+    fn saving_a_picture_and_a_clip_together_says_both() {
+        let window = Context::default();
+        let mut trim = window_of(30.0);
+        let file = |name: &'static str| move || Ok::<_, String>(PathBuf::from(name));
+        trim.saving = Some(Work::start(&window, file("a-trimmed.mp4")));
+        trim.saving_picture = Some(Work::start(&window, file("a-picture.png")));
+        while trim.saving.is_some() || trim.saving_picture.is_some() {
+            std::thread::yield_now();
+            trim.use_results(&window);
+        }
+        assert_eq!(
+            trim.message,
+            "Saved as a-trimmed.mp4, next to the original."
+        );
+        let picture = "Saved as a-picture.png, next to the clip.".to_string();
+        assert_eq!(trim.about_picture, Some(Ok(picture)));
     }
 
     #[test]
