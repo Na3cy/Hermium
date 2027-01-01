@@ -90,6 +90,8 @@ pub struct TrimWindow {
     wrong: bool,
     /// Brings the name of the new file, while it is being made.
     saving: Option<Work<PathBuf>>,
+    /// Brings the name of the picture, while it is being saved.
+    saving_picture: Option<Work<PathBuf>>,
     /// What to tell the person, next to the Save button, and whether it is a problem.
     message: String,
     problem: bool,
@@ -129,20 +131,22 @@ impl TrimWindow {
             typing: None,
             wrong: false,
             saving: None,
+            saving_picture: None,
             message: String::new(),
             problem: false,
         }
     }
 
-    /// Whether a new clip is being made right now.
+    /// Whether a new clip or a picture is being made right now.
     pub fn is_saving(&self) -> bool {
-        self.saving.is_some()
+        self.saving.is_some() || self.saving_picture.is_some()
     }
 
-    /// Stops playing, and waits until the new clip is done. Otherwise it would never get its real name.
+    /// Stops playing, and waits until the new files are done. Otherwise they would never get their real
+    /// names.
     pub fn finish(&mut self) {
         self.player = None;
-        if let Some(saving) = &self.saving {
+        for saving in [&self.saving, &self.saving_picture].into_iter().flatten() {
             saving.wait();
         }
     }
@@ -325,7 +329,7 @@ impl TrimWindow {
         }
     }
 
-    /// The row with the tools: undo and redo on the left, zooming on the right.
+    /// The row with the tools: undo, redo and the picture on the left, zooming on the right.
     fn show_tools(&mut self, ui: &mut Ui) {
         let look = Frame::new().fill(ui.visuals().window_fill);
         look.corner_radius(8).inner_margin(4).show(ui, |ui| {
@@ -340,6 +344,17 @@ impl TrimWindow {
                 let nothing = "Nothing to redo";
                 if tool(ui, Icon::Redo, "Redo (Ctrl+Y)", redo, nothing) {
                     self.make_again();
+                }
+                let (line, _) = ui.allocate_exact_size(vec2(8.0, 20.0), Sense::hover());
+                let border = ui.visuals().window_stroke;
+                ui.painter().vline(line.center().x, line.y_range(), border);
+                let ready = self.picture.is_some() && self.saving_picture.is_none();
+                let about = "Saves what you see now, in full size, next to the clip";
+                let photo = ui.add_enabled_ui(ready, |ui| {
+                    parts::text_and_icon_button(ui, Icon::Camera, "Save picture", about)
+                });
+                if photo.inner.clicked() {
+                    self.save_picture(ui.ctx());
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     self.show_zoom(ui);
@@ -492,13 +507,14 @@ impl TrimWindow {
     fn save_row(&mut self, ui: &mut Ui) {
         let kept = self.cut.end - self.cut.start;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let text = if self.is_saving() {
+            let saving = self.saving.is_some();
+            let text = if saving {
                 "Saving..."
             } else {
                 "Save as new clip"
             };
             let save = style::main_button(ui, text).min_size(vec2(150.0, 36.0));
-            if ui.add_enabled(!self.is_saving(), save).clicked() {
+            if ui.add_enabled(!saving, save).clicked() {
                 self.save(ui.ctx());
             }
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
@@ -525,6 +541,14 @@ impl TrimWindow {
         self.message.clear();
         let cut = move || trim::cut(&clip, start, end, &sounds);
         self.saving = Some(Work::start(window, cut));
+    }
+
+    /// Saves the picture you see. While the clip plays, it stops there, so you see which one it is.
+    fn save_picture(&mut self, window: &Context) {
+        self.stop();
+        let (clip, at) = (self.clip.clone(), self.cut.now);
+        self.message.clear();
+        self.saving_picture = Some(Work::start(window, move || trim::save_picture(&clip, at)));
     }
 
     /// Plays the part you keep, from the moment you see. From its start, if you see another part.
@@ -614,13 +638,25 @@ impl TrimWindow {
                 Err(error) => self.say_problem(format!("Not saved: {error}.")),
             }
         }
+        if let Some(result) = self.saving_picture.as_ref().and_then(Work::finished) {
+            self.saving_picture = None;
+            match result {
+                Ok(file) => {
+                    self.message = format!("Saved as {}, next to the clip.", file_name(&file));
+                    self.problem = false;
+                }
+                Err(error) => self.say_problem(format!("Picture not saved: {error}.")),
+            }
+        }
     }
 
     /// Starts making the picture of the moment you are at, if it is another one. While you drag,
     /// this skips the moments in between and always goes for the newest one.
     fn load_next(&mut self, window: &Context) {
         let at = self.cut.now;
-        if self.loading.is_none() && self.player.is_none() && self.picture_at != Some(at) {
+        // One FFmpeg after the other, because each one needs memory.
+        let busy = self.loading.is_some() || self.saving_picture.is_some();
+        if !busy && self.player.is_none() && self.picture_at != Some(at) {
             let clip = self.clip.clone();
             let work = Work::start(window, move || trim::big_picture(&clip, at));
             self.loading = Some((at, work));

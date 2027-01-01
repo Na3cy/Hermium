@@ -25,6 +25,7 @@ pub enum Icon {
     Redo,
     ZoomIn,
     ZoomOut,
+    Camera,
     Star,
     /// The same, but filled: this is a favorite.
     FullStar,
@@ -160,6 +161,17 @@ impl Icon {
                 pen.line(&[(13.0, 4.0), (16.5, 7.5), (13.0, 11.0)]);
                 let back = arc((8.0, 16.0), (8.0, 7.5), 4.25);
                 pen.line(&[vec![(11.5, 16.0)], back, vec![(16.5, 7.5)]].concat());
+            }
+            Icon::Camera => {
+                let camera = [
+                    vec![(6.3, 6.5), (7.6, 4.5), (12.4, 4.5), (13.7, 6.5)],
+                    arc((16.0, 6.5), (17.5, 8.0), 1.5),
+                    arc((17.5, 14.5), (16.0, 16.0), 1.5),
+                    arc((4.0, 16.0), (2.5, 14.5), 1.5),
+                    arc((2.5, 8.0), (4.0, 6.5), 1.5),
+                ];
+                pen.closed(&camera.concat());
+                pen.circle((10.0, 11.0), 2.7);
             }
             Icon::ZoomIn | Icon::ZoomOut => {
                 pen.circle((9.0, 9.0), 5.8);
