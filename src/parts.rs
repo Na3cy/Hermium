@@ -172,9 +172,16 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
     button_with_icon(ui, icon, "", name).on_hover_text(name)
 }
 
-/// The same with a text next to the icon. `about` says more, when the mouse is on it.
-pub fn text_and_icon_button(ui: &mut Ui, icon: Icon, text: &str, about: &str) -> Response {
-    button_with_icon(ui, icon, text, text).on_hover_text(about)
+/// The same with a text next to the icon, if there is `room` for it. `about` says more, when the mouse
+/// is on it.
+pub fn text_and_icon_button(
+    ui: &mut Ui,
+    icon: Icon,
+    text: &str,
+    room: bool,
+    about: &str,
+) -> Response {
+    button_with_icon(ui, icon, if room { text } else { "" }, text).on_hover_text(about)
 }
 
 fn button_with_icon(ui: &mut Ui, icon: Icon, text: &str, name: &str) -> Response {

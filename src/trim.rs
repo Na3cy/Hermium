@@ -1,12 +1,14 @@
-//! Cutting the start and the end off a clip.
+//! Cutting the start and the end off a clip, and parts out of its middle.
 //!
 //! The part you keep is copied as it is, so cutting takes a fraction of a second and looks
 //! exactly as good as the original. A video can only be copied from certain pictures on (we
 //! record one every 2 seconds). If you start in between, the new file also has the pictures
-//! from just before your start, with a note that tells players to skip them.
+//! from just before your start, with a note that tells players to skip them. That note only works
+//! at the start. So after a part that you take out, the clip goes on at one of those certain pictures.
 
 use crate::replay::ALL_SOUNDS;
-use crate::{clip_list, ffmpeg, shrink};
+use crate::shrink::{self, ShrinkError};
+use crate::{clip_list, ffmpeg};
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -35,6 +37,10 @@ pub enum TrimError {
     Failed(ExitStatus),
     #[error("could not give the new file its name: {0}")]
     Name(#[source] std::io::Error),
+    #[error("could not write the list of parts: {0}")]
+    List(#[source] std::io::Error),
+    #[error("{0}")]
+    Clip(#[from] ShrinkError),
 }
 
 /// A small picture from a clip: three bytes (red, green, blue) for every dot.
@@ -139,22 +145,123 @@ pub fn is_huge(about: &str) -> bool {
     size.is_some_and(|(width, height)| width * height > 2560 * 1440)
 }
 
-/// Copies the part from `start` until `end` (in seconds) into a new file next to the clip, and
-/// returns its name. Leaves out the `sounds` you don't keep. The clip itself doesn't change.
+/// The moments where a clip can go on after a part that you take out, from `from` until `to` in seconds.
+/// Only a picture that doesn't need the ones before it will do. We record one every 2 seconds.
+pub fn full_pictures(clip: &Path, from: f64, to: f64) -> Result<Vec<f64>, TrimError> {
+    let from = from.max(0.0);
+    let output = ffmpeg::command()
+        .args(["-nostdin", "-v", "fatal", "-discard", "nokey", "-copyts"])
+        .args(["-ss", &format!("{from:.3}"), "-to", &format!("{to:.3}")])
+        .arg("-i")
+        .arg(clip)
+        .args(["-map", "0:v:0", "-c", "copy", "-f", "framecrc", "-"])
+        .output()
+        .map_err(TrimError::Start)?;
+    let mut moments = read_full_pictures(&String::from_utf8_lossy(&output.stdout));
+    moments.retain(|at| (from..=to).contains(at));
+    Ok(moments)
+}
+
+/// Reads FFmpeg's list of pictures. `#tb 0: 1/15360` says in which steps it counts, and then there is a
+/// line for each picture: `0, 10752, 10752, 256, 8044, 0x692b7f91`. The third number is its moment.
+/// At the end, a picture that needs others has `F=0x0`, or another even number.
+fn read_full_pictures(list: &str) -> Vec<f64> {
+    let step = list.lines().find_map(|line| line.strip_prefix("#tb 0: "));
+    let step = step.and_then(|step| {
+        let (above, below) = step.trim().split_once('/')?;
+        Some(above.parse::<f64>().ok()? / below.parse::<f64>().ok()?)
+    });
+    let Some(step) = step else {
+        return Vec::new();
+    };
+    let pictures = list.lines().filter(|line| !line.starts_with('#'));
+    let moments = pictures.filter_map(|line| {
+        let flags = line.split_once("F=0x").map(|(_, flags)| flags);
+        let flags = flags.and_then(|flags| flags.split(',').next());
+        let full =
+            flags.is_none_or(|flags| u32::from_str_radix(flags, 16).is_ok_and(|f| f % 2 == 1));
+        let moment = line.split(',').nth(2)?.trim().parse::<f64>().ok()?;
+        full.then_some(moment * step)
+    });
+    moments.collect()
+}
+
+/// Copies the `parts` of the clip (from and to, in seconds) into a new file next to it, one after the
+/// other, and returns its name. Leaves out the `sounds` you don't keep. The clip itself doesn't change.
 ///
 /// A long clip takes a few seconds. Until it is done, the new file has another name, so nothing
 /// else takes half a video for your newest clip.
-pub fn cut(clip: &Path, start: f64, end: f64, sounds: &[Sound]) -> Result<PathBuf, TrimError> {
+pub fn cut(clip: &Path, parts: &[(f64, f64)], sounds: &[Sound]) -> Result<PathBuf, TrimError> {
     let output = trimmed_name(clip);
     let unfinished = shrink::unfinished_name(&output);
-    let made = run(cut_args(clip, start, end, sounds, &unfinished))
-        .and_then(|()| std::fs::rename(&unfinished, &output).map_err(TrimError::Name));
+    let made = match parts {
+        [(start, end)] => run(cut_args(clip, *start, *end, sounds, &unfinished)),
+        _ => glue(clip, parts, sounds, &unfinished),
+    };
+    let made = made.and_then(|()| std::fs::rename(&unfinished, &output).map_err(TrimError::Name));
     if made.is_err() {
         let _ = std::fs::remove_file(&unfinished); // don't leave half a clip behind
     }
     made?;
     clip_list::add_copy(clip, &output);
     Ok(output)
+}
+
+/// Copies several parts of a clip into one new file.
+fn glue(
+    clip: &Path,
+    parts: &[(f64, f64)],
+    sounds: &[Sound],
+    output: &Path,
+) -> Result<(), TrimError> {
+    let clip = std::path::absolute(clip).map_err(TrimError::List)?;
+    let about = shrink::describe(&clip)?;
+    let list = output.with_extension("parts.txt");
+    let bookmarks = output.with_extension("bookmarks.txt");
+    let made = std::fs::write(&list, part_list(&clip, parts))
+        .and_then(|()| std::fs::write(&bookmarks, moved_bookmarks(&about, parts)))
+        .map_err(TrimError::List)
+        .and_then(|()| run(glue_args(&clip, &list, &bookmarks, parts, sounds, output)));
+    let _ = std::fs::remove_file(list);
+    let _ = std::fs::remove_file(bookmarks);
+    made
+}
+
+/// The parts of the clip, in the form FFmpeg reads.
+fn part_list(clip: &Path, parts: &[(f64, f64)]) -> String {
+    // In this list, a ' in a name ends the name. So it has to be outside of the '...'.
+    let clip = clip.display().to_string().replace('\'', r"'\''");
+    let parts = parts.iter().enumerate().map(|(number, (from, to))| {
+        // A tiny bit later, or FFmpeg could take the full picture before the right one.
+        let from = if number == 0 { *from } else { from + 0.0005 };
+        format!("file 'file:{clip}'\ninpoint {from:.6}\noutpoint {to:.6}\n")
+    });
+    let head = "ffconcat version 1.0\n".to_string();
+    std::iter::once(head).chain(parts).collect()
+}
+
+/// The bookmarks of a long recording (see `long_recording.rs`), where they are in the new clip. They
+/// are chapters: each one goes on until the next.
+fn moved_bookmarks(about: &str, parts: &[(f64, f64)]) -> String {
+    let moved = |at: f64| -> f64 {
+        let before = parts.iter().map(|(from, to)| at.clamp(*from, *to) - from);
+        before.sum()
+    };
+    // Like `Chapter #0:1: start 5.000000, end 14.000000`, and two lines later `title : Bookmark 1`.
+    let chapters = about.split("Chapter #").skip(1).filter_map(|chapter| {
+        let (_, times) = chapter.lines().next()?.split_once(": start ")?;
+        let (start, end) = times.split_once(", end ")?;
+        let (start, end): (f64, f64) = (start.parse().ok()?, end.trim().parse().ok()?);
+        let (start, end) = (moved(start) * 1000.0, moved(end) * 1000.0);
+        let title = chapter.lines().filter_map(|line| line.split_once(':'));
+        let title = title.skip(1).find(|(what, _)| what.trim() == "title");
+        let title = title.map_or("", |(_, title)| title.trim());
+        (end - start >= 1.0).then(|| {
+            format!("[CHAPTER]\nTIMEBASE=1/1000\nSTART={start:.0}\nEND={end:.0}\ntitle={title}\n")
+        })
+    });
+    let head = ";FFMETADATA1\n".to_string();
+    std::iter::once(head).chain(chapters).collect()
 }
 
 /// Saves the picture that the clip shows `at` this many seconds next to the clip, as big as the
@@ -250,6 +357,41 @@ fn cut_args(clip: &Path, start: f64, end: f64, sounds: &[Sound], output: &Path) 
         .collect()
 }
 
+/// The instructions for FFmpeg. Kept separate so tests can check them.
+fn glue_args(
+    clip: &Path,
+    list: &Path,
+    bookmarks: &Path,
+    parts: &[(f64, f64)],
+    sounds: &[Sound],
+    output: &Path,
+) -> Vec<String> {
+    let length: f64 = parts.iter().map(|(from, to)| to - from).sum();
+    let length = format!("{length:.3}");
+    let [clip, list, bookmarks, output] =
+        [clip, list, bookmarks, output].map(|path| path.display().to_string());
+    // -copyts: or the pictures from just before the start would be in the clip too.
+    // All parts are from the same clip, so there is nothing to convert between them.
+    let from = ["-nostdin", "-n", "-v", "fatal", "-copyts", "-f", "concat"];
+    let from = [
+        &from[..],
+        &["-safe", "0", "-auto_convert", "0", "-i", &list],
+    ]
+    .concat();
+    // The name of the game comes from the clip itself, because the list doesn't have it.
+    let about = ["-i", &clip, "-f", "ffmetadata", "-i", &bookmarks];
+    let about_new = ["-map_metadata", "1", "-map_chapters", "2"];
+    let tracks = kept_tracks(sounds);
+    let tracks: Vec<&str> = tracks.iter().flat_map(|track| ["-map", track]).collect();
+    let copy = ["-c", "copy", "-movflags", "+faststart"];
+    let to = ["-t", &length, "-f", "mp4", &output];
+    [&from[..], &about, &tracks, &about_new, &copy, &to]
+        .concat()
+        .into_iter()
+        .map(String::from)
+        .collect()
+}
+
 /// The tracks for the new clip, the way FFmpeg calls them.
 fn kept_tracks(sounds: &[Sound]) -> Vec<String> {
     if sounds.iter().all(|sound| sound.keep) {
@@ -310,6 +452,72 @@ mod tests {
         assert!(args.contains("-map 0:v -map 0:a? -c copy"));
         assert!(args.contains(" -n "));
         assert!(args.ends_with("-t 18.500 -f mp4 b.mp4"));
+    }
+
+    #[test]
+    fn several_parts_are_copied_one_after_the_other() {
+        let parts = [(1.5, 20.0), (32.016_667, 40.0)];
+        let list = part_list(Path::new("It's.mp4"), &parts);
+        let expected = r"ffconcat version 1.0
+file 'file:It'\''s.mp4'
+inpoint 1.500000
+outpoint 20.000000
+file 'file:It'\''s.mp4'
+inpoint 32.017167
+outpoint 40.000000
+";
+        assert_eq!(list, expected);
+        let [clip, list, marks, output] = ["a.mp4", "l", "b", "c.mp4"].map(Path::new);
+        let args = glue_args(clip, list, marks, &parts, &[], output).join(" ");
+        assert!(args.contains("-copyts -f concat -safe 0 -auto_convert 0 -i l -i a.mp4"));
+        assert!(args.contains("-map 0:v -map 0:a? -map_metadata 1 -map_chapters 2 -c copy"));
+        assert!(args.contains(" -n "));
+        assert!(args.ends_with("-t 26.483 -f mp4 c.mp4"));
+    }
+
+    #[test]
+    fn bookmarks_move_with_their_part() {
+        let about = "  Chapters:
+    Chapter #0:0: start 0.000000, end 5.000000
+      Metadata:
+        title           : Start
+    Chapter #0:1: start 5.000000, end 14.000000
+      Metadata:
+        title           : Bookmark 1
+    Chapter #0:2: start 14.000000, end 16.000000
+      Metadata:
+        title           : Bookmark 2
+    Chapter #0:3: start 16.000000, end 30.000000
+      Metadata:
+        title           : Bookmark 3
+  Stream #0:0[0x1](und): Video: h264 (High)";
+        let moved = moved_bookmarks(about, &[(2.0, 10.0), (18.0, 25.0)]);
+        let chapter = |start, end, title| {
+            format!("[CHAPTER]\nTIMEBASE=1/1000\nSTART={start}\nEND={end}\ntitle={title}\n")
+        };
+        let expected = [
+            ";FFMETADATA1\n".to_string(),
+            chapter(0, 3000, "Start"),
+            chapter(3000, 8000, "Bookmark 1"), // the second one is taken out
+            chapter(8000, 15000, "Bookmark 3"),
+        ];
+        assert_eq!(moved, expected.concat());
+        assert_eq!(moved_bookmarks("no chapters", &[]), ";FFMETADATA1\n");
+    }
+
+    #[test]
+    fn finds_the_pictures_where_a_clip_can_go_on() {
+        let list = "#software: Lavf61.7.100
+#tb 0: 1/15360
+#media_type 0: video
+0,     -19968,     -19968,      256,     8101, 0x234be05e, F=0x5
+0,     -19712,     -19712,      256,      701, 0x234be05e, F=0x4
+0,      10752,      10752,      256,     8044, 0x692b7f91
+0,      11008,      11008,      256,      804, 0x692b7f91, F=0x0
+0,      41472,      41472,      256,     8965, 0x4edb42e3, S=1,        1, 0x00e000e0
+";
+        assert_eq!(read_full_pictures(list), [-1.3, 0.7, 2.7]);
+        assert_eq!(read_full_pictures(""), [] as [f64; 0]);
     }
 
     /// What FFmpeg says about a clip with the PC sound and the microphone, without the parts that

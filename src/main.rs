@@ -34,6 +34,7 @@ mod new_version; // the code in new_version.rs
 mod parts; // the code in parts.rs
 mod per_game_card; // the code in per_game_card.rs
 mod picture; // the code in picture.rs
+mod pieces; // the code in pieces.rs
 mod player; // the code in player.rs
 mod popup_window; // the code in popup_window.rs
 mod recycle_bin; // the code in recycle_bin.rs

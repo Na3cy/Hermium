@@ -58,14 +58,17 @@ The highest numbers on 31 December 2026, for Hermium and everything it starts:
 - **Trim** played a new clip in the same size as the recording. Clips from beta 6 and older need more: 77, 102 and
   156 MB without a recording, and 128, 167 and 263 MB with one. With an older 4K clip and a 1080p recording it was
   206 MB, and with H.265 and 4K for both 291 MB.
+- **Save picture** in Trim, clicked while the clip plays during a recording: 159 MB for 1440p and 280 MB for 4K, for
+  about a second. That was on the PC with the RTX 5070 [below](#how-we-measured).
 - **Shrinking** a clip while recording at 1080p: 99 MB for a 1080p clip, and 110 MB for a 4K clip.
 
 ### The known exception
 
 Trim may go over the 150 MB limit while it plays a 4K clip during a recording. With a clip from beta 6 or older, that
-is also true for 1440p, and a little for 4K without a recording. It has to unpack the pictures to show them, and in 4K
-each one is four times as big as in 1080p. Not many people trim while they record, and Hermium gives the memory back
-when you close Trim. If you change Trim, measure it again and update the table.
+is also true for 1440p, and a little for 4K without a recording. **Save picture** can take it over the limit for about
+a second, from 1440p on, because it unpacks the whole picture in its full size. Trim has to unpack the pictures to
+show them, and in 4K each one is four times as big as in 1080p. Not many people trim while they record, and Hermium
+gives the memory back when you close Trim. If you change Trim, measure it again and update the table.
 
 ## How we measured
 

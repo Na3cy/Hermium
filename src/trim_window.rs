@@ -1,9 +1,10 @@
-//! The window for cutting the start and the end off a clip.
+//! The window for cutting the start and the end off a clip, and parts out of its middle.
 //!
 //! The tray menu opens it for your last clip, as its own program (`hermium.exe --trim`, see
 //! `window.rs`). The window with all your clips shows it for any clip.
 
 use crate::icons::Icon;
+use crate::pieces::Pieces;
 use crate::player::Player;
 use crate::settings::Settings;
 use crate::shrink::{self, ShrinkError};
@@ -31,8 +32,12 @@ const NARROW: f32 = 640.0;
 const LOWEST: f32 = 160.0;
 /// What is under the picture: the tools, the timeline and the space around them.
 const UNDER: f32 = 206.0;
+/// With less room than this, the tools have no text.
+const NO_TEXT: f32 = 600.0;
 /// How high the tools are.
 const TOOLS: f32 = 34.0;
+/// After a part that you take out, the clip goes on at most this many seconds sooner or later.
+const NEAR: f64 = 10.0;
 /// How big the round play button is.
 const PLAY: f32 = 48.0;
 
@@ -51,11 +56,12 @@ pub fn run() -> Result<(), String> {
     Ok(())
 }
 
-/// What **Undo** takes back: the part to keep, and which of the sounds.
+/// What **Undo** takes back: the parts to keep, and which of the sounds.
 #[derive(Debug, Clone, PartialEq)]
 struct Edit {
     start: f64,
     end: f64,
+    pieces: Pieces,
     sounds: Vec<bool>,
 }
 
@@ -82,6 +88,9 @@ pub struct TrimWindow {
     /// How loud the clip is, for the timeline. Empty until we know.
     wave: Vec<Vec<f32>>,
     listening: Option<Work<Vec<Vec<f32>>>>,
+    /// The piece that is being taken out: the pieces before, a moment in it, and where the clip can go
+    /// on after it.
+    removing: Option<(Pieces, f64, Work<Vec<f64>>)>,
     /// Plays the clip, while it is playing.
     player: Option<Player>,
     /// The time that is being typed right now.
@@ -95,6 +104,9 @@ pub struct TrimWindow {
     /// What to tell the person, next to the Save button, and whether it is a problem.
     message: String,
     problem: bool,
+    /// The same for the picture you saved, or why that didn't work. It has its own line, so you can
+    /// still read it while a clip is saved.
+    about_picture: Option<Result<String, String>>,
 }
 
 impl TrimWindow {
@@ -112,6 +124,7 @@ impl TrimWindow {
         let undo = Undo::new(Edit {
             start: 0.0,
             end: length,
+            pieces: Pieces::new(length),
             sounds: sounds.iter().map(|sound| sound.keep).collect(),
         });
         TrimWindow {
@@ -127,6 +140,7 @@ impl TrimWindow {
             loading: None,
             wave: Vec::new(),
             listening: None,
+            removing: None,
             player: None,
             typing: None,
             wrong: false,
@@ -134,6 +148,7 @@ impl TrimWindow {
             saving_picture: None,
             message: String::new(),
             problem: false,
+            about_picture: None,
         }
     }
 
@@ -331,12 +346,13 @@ impl TrimWindow {
         }
     }
 
-    /// The row with the tools: undo, redo and the picture on the left, zooming on the right.
+    /// The row with the tools: zooming on the right, and the others on the left.
     fn show_tools(&mut self, ui: &mut Ui) {
         let look = Frame::new().fill(ui.visuals().window_fill);
         look.corner_radius(8).inner_margin(4).show(ui, |ui| {
             ui.spacing_mut().interact_size.y = TOOLS;
             ui.spacing_mut().item_spacing.x = 2.0;
+            let room = ui.available_width() > NO_TEXT;
             ui.horizontal(|ui| {
                 let (undo, redo) = (self.undo.can_undo(), self.undo.can_redo());
                 let nothing = "Nothing to undo";
@@ -350,12 +366,11 @@ impl TrimWindow {
                 let (line, _) = ui.allocate_exact_size(vec2(8.0, 20.0), Sense::hover());
                 let border = ui.visuals().window_stroke;
                 ui.painter().vline(line.center().x, line.y_range(), border);
+                self.show_piece_tools(ui, room);
                 let ready = self.picture.is_some() && self.saving_picture.is_none();
                 let about = "Saves what you see now, in full size, next to the clip";
-                let photo = ui.add_enabled_ui(ready, |ui| {
-                    parts::text_and_icon_button(ui, Icon::Camera, "Save picture", about)
-                });
-                if photo.inner.clicked() {
+                let photo = (Icon::Camera, "Save picture", room);
+                if text_tool(ui, photo, about, ready, "Wait for the picture") {
                     self.save_picture(ui.ctx());
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -363,6 +378,96 @@ impl TrimWindow {
                 });
             });
         });
+    }
+
+    /// **Split** and **Remove part**. That one becomes **Put part back** in a part you took out.
+    fn show_piece_tools(&mut self, ui: &mut Ui, room: bool) {
+        let split = (Icon::Scissors, "Split", room);
+        let about = "Cuts the clip in two at the white line (S)";
+        let why_not = "Move the white line to where you want to split";
+        if text_tool(ui, split, about, self.cut.can_split(), why_not) {
+            self.split();
+        }
+        if self.cut.piece_now().is_some_and(|piece| piece.gone) {
+            let back = (Icon::PutBack, "Put part back", room);
+            let about = "Puts this part back in the new clip (Delete)";
+            if text_tool(ui, back, about, true, "") {
+                self.put_back();
+            }
+            return;
+        }
+        let remove = (Icon::Bin, "Remove part", room);
+        let about = "Takes out the part with the white line in it (Delete)";
+        let can = self.cut.can_remove() && self.removing.is_none();
+        let why_not = "Split the clip first, then you can remove a part";
+        if text_tool(ui, remove, about, can, why_not) {
+            self.remove_part(ui.ctx());
+        }
+    }
+
+    fn split(&mut self) {
+        self.stop();
+        if self.cut.can_split() {
+            self.cut.pieces.split(self.cut.now);
+            self.clear_messages();
+        }
+    }
+
+    /// Takes out the part with the white line in it. First FFmpeg looks where the clip can go on.
+    fn remove_part(&mut self, window: &Context) {
+        self.stop();
+        let Some(piece) = self.cut.piece_now() else {
+            return;
+        };
+        if !self.cut.can_remove() || self.removing.is_some() {
+            return;
+        }
+        self.clear_messages();
+        let middle = piece.from + piece.length() / 2.0;
+        let (start, end) = (self.cut.start, self.cut.end);
+        let Some((first, last, now)) = self.cut.pieces.may_go_on(middle, start, end) else {
+            self.cut.pieces.remove(middle, None);
+            return;
+        };
+        let clip = self.clip.clone();
+        let (first, last) = (first.max(now - NEAR), last.min(now + NEAR));
+        let work = Work::start(window, move || trim::full_pictures(&clip, first, last));
+        self.removing = Some((self.cut.pieces.clone(), middle, work));
+    }
+
+    fn put_back(&mut self) {
+        self.stop();
+        if let Some(piece) = self.cut.piece_now() {
+            let middle = piece.from + piece.length() / 2.0;
+            self.cut.pieces.put_back(middle);
+            self.clear_messages();
+        }
+    }
+
+    /// Takes the piece out, now that we know the `moments` where the clip can go on after it.
+    fn use_moments(&mut self, middle: f64, moments: &[f64]) {
+        let (start, end) = (self.cut.start, self.cut.end);
+        let Some((_, _, now)) = self.cut.pieces.may_go_on(middle, start, end) else {
+            return;
+        };
+        let away = |at: &f64| (at - now).abs();
+        let Some(&best) = (moments.iter()).min_by(|a, b| away(a).total_cmp(&away(b))) else {
+            self.say_problem(
+                "This part is too short to take out. Make it at least 3 seconds long.".to_string(),
+            );
+            return;
+        };
+        self.cut.pieces.remove(middle, Some(best));
+        if self.cut.now >= best {
+            self.cut.now = timeline::round(best - 0.1); // stay in this part, to put it back
+        }
+        if away(&best) >= 0.05 {
+            self.problem = false;
+            self.message = format!(
+                "The part ends at {} now. A clip can only go on at certain pictures.",
+                timeline::time(best)
+            );
+        }
     }
 
     /// From right to left, but the Tab key goes through them the same way.
@@ -398,6 +503,15 @@ impl TrimWindow {
         } else if pressed(ctrl, Key::Z) {
             self.take_back();
         }
+        if pressed(Modifiers::NONE, Key::S) {
+            self.split();
+        } else if pressed(Modifiers::NONE, Key::Delete) {
+            if self.cut.piece_now().is_some_and(|piece| piece.gone) {
+                self.put_back();
+            } else {
+                self.remove_part(ui.ctx());
+            }
+        }
         // Not with Ctrl: that makes everything in the window bigger or smaller.
         let none = Modifiers::NONE;
         if pressed(none, Key::Plus) || pressed(none, Key::Equals) {
@@ -413,6 +527,7 @@ impl TrimWindow {
         Edit {
             start: self.cut.start,
             end: self.cut.end,
+            pieces: self.cut.pieces.clone(),
             sounds: self.sounds.iter().map(|sound| sound.keep).collect(),
         }
     }
@@ -439,6 +554,7 @@ impl TrimWindow {
         self.stop();
         self.wrong = false;
         (self.cut.start, self.cut.end) = (edit.start, edit.end);
+        self.cut.pieces = edit.pieces;
         for (sound, keep) in self.sounds.iter_mut().zip(edit.sounds) {
             sound.keep = keep;
         }
@@ -507,7 +623,7 @@ impl TrimWindow {
 
     /// The new length and size, and the button to save.
     fn save_row(&mut self, ui: &mut Ui) {
-        let kept = self.cut.end - self.cut.start;
+        let kept = self.cut.new_length();
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let saving = self.saving.is_some();
             let text = if saving {
@@ -516,18 +632,30 @@ impl TrimWindow {
                 "Save as new clip"
             };
             let save = style::main_button(ui, text).min_size(vec2(150.0, 36.0));
-            if ui.add_enabled(!saving, save).clicked() {
+            if ui.add_enabled(!saving && kept > 0.0, save).clicked() {
                 self.save(ui.ctx());
             }
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 let length = format!("New clip: {}", timeline::time(kept));
                 ui.label(style::thick(&length));
+                let bad = ui.visuals().error_fg_color;
+                let picture = self.about_picture.as_ref().map(|about| match about {
+                    Ok(saved) => RichText::new(saved),
+                    Err(problem) => RichText::new(problem).color(bad),
+                });
+                let only_picture = self.message.is_empty() && picture.is_some();
+                if let Some(text) = picture {
+                    ui.label(text.small());
+                }
+                if only_picture {
+                    return;
+                }
                 let text = if self.message.is_empty() {
                     let size = about_size(self.size, kept / self.cut.length.max(0.1));
                     RichText::new(format!("About {size}. The original stays as it is.")).weak()
                 } else if self.problem {
-                    RichText::new(&self.message).color(ui.visuals().error_fg_color)
+                    RichText::new(&self.message).color(bad)
                 } else {
                     RichText::new(&self.message)
                 };
@@ -538,10 +666,10 @@ impl TrimWindow {
 
     fn save(&mut self, window: &Context) {
         self.stop();
-        let (clip, start, end) = (self.clip.clone(), self.cut.start, self.cut.end);
+        let (clip, parts) = (self.clip.clone(), self.cut.kept());
         let sounds = self.sounds.clone();
         self.message.clear();
-        let cut = move || trim::cut(&clip, start, end, &sounds);
+        let cut = move || trim::cut(&clip, &parts, &sounds);
         self.saving = Some(Work::start(window, cut));
     }
 
@@ -549,25 +677,33 @@ impl TrimWindow {
     fn save_picture(&mut self, window: &Context) {
         self.stop();
         let (clip, at) = (self.clip.clone(), self.cut.now);
-        self.message.clear();
+        self.about_picture = None;
         self.saving_picture = Some(Work::start(window, move || trim::save_picture(&clip, at)));
     }
 
-    /// Plays the part you keep, from the moment you see. From its start, if you see another part.
+    /// Plays the parts you keep, from the moment you see. If you don't keep that one, it plays from the
+    /// next part, or from the start.
     fn play_or_pause(&mut self, window: &Context) {
         if self.player.is_some() {
             self.stop();
             return;
         }
+        let (now, parts) = (self.cut.now, self.cut.kept());
+        let later = parts.iter().find(|(_, end)| now < end - 0.1);
+        let later = later.filter(|_| now >= self.cut.start);
+        if let Some(&(start, end)) = later.or(parts.first()) {
+            let inside = (start..end).contains(&now);
+            self.play(window, if inside { now } else { start }, end);
+        }
+    }
+
+    fn play(&mut self, window: &Context, from: f64, until: f64) {
         let Some(picture) = &self.picture else {
             return; // still opening, or a clip that can't be shown
         };
-        let Cut { start, end, .. } = self.cut;
-        if self.cut.now < start || self.cut.now > end - 0.1 {
-            self.cut.set(Mark::Now, start);
-        }
+        self.cut.now = from;
         let height = picture.resolution()[1];
-        let part = (self.cut.now, end);
+        let part = (from, until);
         match Player::start(&self.clip, part, &self.sounds, height, self.huge) {
             Ok(player) => self.player = Some(player),
             Err(error) => self.say_problem(format!("Can't play this clip: {error}.")),
@@ -596,10 +732,21 @@ impl TrimWindow {
         self.cut.now = player.now();
         self.picture_at = Some(self.cut.now);
         if player.is_over() {
+            let over = self.cut.now;
             self.stop();
+            // After a part you took out, it goes on with the next one.
+            let next = self.cut.kept().into_iter().find(|(from, _)| *from > over);
+            if let Some((from, until)) = next {
+                self.play(window, from, until);
+            }
         } else {
             window.request_repaint_after(Duration::from_millis(16));
         }
+    }
+
+    fn clear_messages(&mut self) {
+        self.message.clear();
+        self.about_picture = None;
     }
 
     fn say_problem(&mut self, message: String) {
@@ -630,6 +777,17 @@ impl TrimWindow {
             self.wave = result.unwrap_or_default(); // without it, the timeline is just flat
             self.listening = None;
         }
+        if let Some((pieces, middle, work)) = &self.removing
+            && let Some(result) = work.finished()
+        {
+            let (same, middle) = (*pieces == self.cut.pieces, *middle);
+            self.removing = None;
+            match result {
+                Ok(moments) if same => self.use_moments(middle, &moments),
+                Ok(_) => {} // you changed something in the meantime
+                Err(error) => self.say_problem(format!("Not removed: {error}.")),
+            }
+        }
         if let Some(result) = self.saving.as_ref().and_then(Work::finished) {
             self.saving = None;
             match result {
@@ -642,13 +800,10 @@ impl TrimWindow {
         }
         if let Some(result) = self.saving_picture.as_ref().and_then(Work::finished) {
             self.saving_picture = None;
-            match result {
-                Ok(file) => {
-                    self.message = format!("Saved as {}, next to the clip.", file_name(&file));
-                    self.problem = false;
-                }
-                Err(error) => self.say_problem(format!("Picture not saved: {error}.")),
-            }
+            self.about_picture = Some(match result {
+                Ok(file) => Ok(format!("Saved as {}, next to the clip.", file_name(&file))),
+                Err(error) => Err(format!("Picture not saved: {error}.")),
+            });
         }
     }
 
@@ -669,6 +824,20 @@ impl TrimWindow {
 /// A button with an icon. `true` if it was clicked. If it can't be used, hovering says why.
 fn tool(ui: &mut Ui, icon: Icon, name: &str, enabled: bool, why_not: &str) -> bool {
     let button = ui.add_enabled_ui(enabled, |ui| parts::icon_button(ui, icon, name));
+    button.inner.on_disabled_hover_text(why_not).clicked()
+}
+
+/// The same with an icon, a text and whether there is room for that text.
+fn text_tool(
+    ui: &mut Ui,
+    (icon, text, room): (Icon, &str, bool),
+    about: &str,
+    enabled: bool,
+    why_not: &str,
+) -> bool {
+    let button = ui.add_enabled_ui(enabled, |ui| {
+        parts::text_and_icon_button(ui, icon, text, room, about)
+    });
     button.inner.on_disabled_hover_text(why_not).clicked()
 }
 
@@ -714,6 +883,25 @@ mod tests {
     }
 
     #[test]
+    fn saving_a_picture_and_a_clip_together_says_both() {
+        let window = Context::default();
+        let mut trim = window_of(30.0);
+        let file = |name: &'static str| move || Ok::<_, String>(PathBuf::from(name));
+        trim.saving = Some(Work::start(&window, file("a-trimmed.mp4")));
+        trim.saving_picture = Some(Work::start(&window, file("a-picture.png")));
+        while trim.saving.is_some() || trim.saving_picture.is_some() {
+            std::thread::yield_now();
+            trim.use_results(&window);
+        }
+        assert_eq!(
+            trim.message,
+            "Saved as a-trimmed.mp4, next to the original."
+        );
+        let picture = "Saved as a-picture.png, next to the clip.".to_string();
+        assert_eq!(trim.about_picture, Some(Ok(picture)));
+    }
+
+    #[test]
     fn a_typed_time_moves_the_cut() {
         let mut trim = window_of(30.04);
         trim.use_typed(Mark::Start, "0:05,5");
@@ -748,6 +936,43 @@ mod tests {
         trim.make_again();
         trim.make_again();
         assert_eq!((trim.cut.start, trim.sounds[0].keep), (5.0, false));
+    }
+
+    #[test]
+    fn a_removed_part_ends_where_the_clip_can_go_on() {
+        let mut trim = window_of(30.0);
+        for at in [10.0, 20.0] {
+            trim.cut.set(Mark::Now, at);
+            trim.split();
+        }
+        trim.split(); // twice at the same place does nothing
+        assert_eq!(trim.cut.pieces().len(), 3);
+        trim.cut.set(Mark::Now, 19.9);
+        trim.use_moments(15.0, &[18.0, 19.5, 22.0]);
+        assert_eq!(trim.cut.kept(), [(0.0, 10.0), (19.5, 30.0)]);
+        assert_eq!((trim.cut.now, trim.cut.new_length()), (19.4, 20.5));
+        assert!(trim.message.contains("0:19.5") && !trim.problem);
+
+        trim.put_back();
+        assert_eq!(trim.cut.kept(), [(0.0, 30.0)]);
+        trim.use_moments(15.0, &[]);
+        assert!(trim.problem);
+        assert_eq!(trim.cut.kept(), [(0.0, 30.0)]);
+        trim.take_back();
+        assert_eq!(trim.cut.pieces().len(), 1);
+    }
+
+    #[test]
+    fn the_last_part_cannot_be_removed() {
+        let mut trim = window_of(30.0);
+        assert!(!trim.cut.can_remove());
+        trim.cut.set(Mark::Now, 10.0);
+        trim.split();
+        assert!(trim.cut.can_remove());
+        trim.remove_part(&Context::default()); // nothing comes after it, so it is quick
+        assert_eq!(trim.cut.kept(), [(0.0, 10.0)]);
+        trim.cut.set(Mark::Now, 5.0);
+        assert!(!trim.cut.can_remove() && trim.cut.can_split());
     }
 
     #[test]
