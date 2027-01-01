@@ -47,6 +47,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   recording, a pause, shrinking, ready to share, a new version, and a warning when something went wrong.
 - Saving a clip needs less memory. In 4K, Hermium went up to 185 MB for a moment, and now it stays under 120 MB.
 
+### Fixed
+
+- If your settings have a game that Hermium doesn't know, for example because of a typo, pausing doesn't show that
+  warning again anymore. It was there instead of the popup that says Hermium is paused.
+
 ## [0.1.0-beta.6] - 2026-12-31
 
 The sixth test version. Hermium can record a whole match or every game from start to end, and you can pause it and set
