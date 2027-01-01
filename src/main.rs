@@ -139,6 +139,8 @@ const COPY_CLIP: i32 = 15;
 const GET_NEW_VERSION: i32 = 16;
 /// Not in the menu: there is a new version to tell about.
 const TELL_NEW_VERSION: i32 = 17;
+/// Not in the menu: turns the microphone off, and on again.
+const MICROPHONE: i32 = 18;
 /// Not in the menu: settings.json changed.
 const RELOAD: i32 = 6;
 
@@ -380,6 +382,7 @@ impl App {
             LONG_RECORDING => self.start_or_end_long_recording(),
             BOOKMARK => self.add_bookmark(),
             PAUSE => self.pause_or_go_on(),
+            MICROPHONE => self.turn_microphone_off_or_on(),
             GET_NEW_VERSION => {
                 if !shell::open(Path::new(new_version::PAGE)) {
                     self.warn(&format!("Could not open {}", new_version::PAGE));
@@ -484,6 +487,8 @@ impl App {
         // Easy to forget. Without this, you would think it saved what you see now.
         let text = if paused {
             format!("{text}\nHermium is paused, so it is from before that")
+        } else if sound::is_microphone_off() && !self.settings.microphone.is_empty() {
+            format!("{text}\nYour microphone is off")
         } else {
             text
         };
@@ -536,6 +541,26 @@ impl App {
             (Icon::Pause, text)
         } else {
             (Icon::Clips, "Recording is on again".to_string())
+        };
+        log::say(&text.replace('\n', ". "));
+        popup(&self.settings, icon, &text, Ding::Never);
+    }
+
+    /// The hotkey for the microphone. It only changes what Hermium records.
+    fn turn_microphone_off_or_on(&self) {
+        if self.settings.microphone.is_empty() {
+            return self.warn("No microphone to turn on. Choose one in the settings, under Sound");
+        }
+        let on = sound::is_microphone_off(); // so now it goes on
+        sound::turn_microphone(on);
+        let _ = self.updates.send(self.settings.clone()); // so the tray icon says it right away
+        let (icon, text) = if on {
+            let text = "Microphone on\nYour voice is in your clips again".to_string();
+            (Icon::Microphone, text)
+        } else {
+            let key = &self.settings.microphone_hotkey;
+            let text = format!("Microphone off\nPress {key} to turn it on");
+            (Icon::MicrophoneOff, text)
         };
         log::say(&text.replace('\n', ". "));
         popup(&self.settings, icon, &text, Ding::Never);
@@ -722,6 +747,7 @@ impl App {
         hotkey::release(BOOKMARK);
         hotkey::release(PAUSE);
         hotkey::release(COPY_CLIP);
+        hotkey::release(MICROPHONE);
         let mut clip_key = claim(SAVE_CLIP, &new.hotkey);
         if let Err(error) = &clip_key
             && new.hotkey != self.settings.hotkey
@@ -737,6 +763,9 @@ impl App {
         self.settings = new;
         if self.settings.pause_hotkey.is_empty() {
             self.asked.pause.store(false, Ordering::Relaxed); // no key could do it anymore
+        }
+        if self.settings.microphone_hotkey.is_empty() || self.settings.microphone.is_empty() {
+            sound::turn_microphone(true); // the same, and a microphone you choose later is on
         }
         self.claim_screenshot_key();
         self.claim_bonus_keys();
@@ -759,7 +788,8 @@ impl App {
         }
     }
 
-    /// The keys for switching games, long recordings, bookmarks, pausing and copying are a bonus too.
+    /// The keys for switching games, long recordings, bookmarks, pausing, copying and the microphone are
+    /// a bonus too.
     fn claim_bonus_keys(&self) {
         let keys = [
             (
@@ -786,6 +816,11 @@ impl App {
                 COPY_CLIP,
                 &self.settings.copy_hotkey,
                 "copy the last clip for Discord",
+            ),
+            (
+                MICROPHONE,
+                &self.settings.microphone_hotkey,
+                "turn the microphone off and on",
             ),
         ];
         // An empty one is turned off.
@@ -1283,7 +1318,11 @@ fn update_status<'a>(
     if let Ok(recorded) = recorded.try_lock() {
         let start = recorded.as_ref().and_then(|r| r.start.get(buffer));
         let long = recorded.as_ref().and_then(|r| r.long.as_ref()?.running());
-        tray::show_status(&status(start, long).text(settings.clip_seconds));
+        let mut text = status(start, long).text(settings.clip_seconds);
+        if sound::is_microphone_off() && !settings.microphone.is_empty() {
+            text.push_str("\nYour microphone is off"); // easy to forget
+        }
+        tray::show_status(&text);
     }
 }
 

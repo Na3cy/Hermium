@@ -19,6 +19,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Deleted the wrong clip in **My clips...**? Click **Undo** at the bottom, and it comes back from the Recycle Bin.
 - Favorites in **My clips...**: click the star on a clip. **Favorites** at the top shows only those, and the storage limit
   never deletes them.
+- Turn your microphone off and on with a hotkey, the new `microphone_hotkey` setting. While it is off, Hermium closes
+  the microphone and your clips have no voice. In Discord and in the game, your friends still hear you.
 - Hermium can tell you when there is a new version: once with a popup, and with a line in the tray menu that opens the
   download page. Turn on **Tell me about new versions** in the settings, under App. It then looks on GitHub once a day.
 

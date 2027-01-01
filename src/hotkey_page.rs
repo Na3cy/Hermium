@@ -15,12 +15,16 @@ const GAP: f32 = 8.0;
 /// Why a hotkey for games is gray.
 const NO_GAMES: &str = "Turn on \"Record only while a game is open\" to use this";
 
+/// Why the hotkey for the microphone is gray.
+const NO_MICROPHONE: &str = "Choose a microphone first, under Sound.";
+
 const SAVE: &str = "Save a clip";
 const ANOTHER: &str = "Save another length";
 const COPY: &str = "Copy the last clip for Discord";
 const SCREENSHOT: &str = "Take a screenshot";
 const SWITCH: &str = "Record the game in front";
 const PAUSE: &str = "Pause Hermium";
+const MICROPHONE: &str = "Turn your microphone off and on";
 const LONG: &str = "Start or stop a long recording";
 const BOOKMARK: &str = "Set a bookmark";
 
@@ -79,14 +83,22 @@ pub fn show(ui: &mut Ui, settings: &mut Settings) {
         .show(ui, &mut settings.switch_hotkey);
         let text = "Press it again to go on. A long recording ends when you pause.";
         KeyRow::optional(PAUSE, about(extras + 4, text)).show(ui, &mut settings.pause_hotkey);
+        let off = settings.microphone.is_empty().then_some(NO_MICROPHONE);
+        let text = "Only for your clips. In Discord and in the game, your friends still hear you.";
+        let text = off.unwrap_or(text);
+        KeyRow {
+            off_because: off,
+            ..KeyRow::optional(MICROPHONE, about(extras + 5, text))
+        }
+        .show(ui, &mut settings.microphone_hotkey);
     });
 
     parts::header(ui, "Long recordings");
     parts::card(ui, |ui| {
         let text = "For a whole match. You can still save clips in between.";
-        KeyRow::optional(LONG, about(extras + 5, text)).show(ui, &mut settings.record_hotkey);
+        KeyRow::optional(LONG, about(extras + 6, text)).show(ui, &mut settings.record_hotkey);
         let text = "Marks a moment in a long recording, so you can jump to it later.";
-        KeyRow::optional(BOOKMARK, about(extras + 6, text)).show(ui, &mut settings.bookmark_hotkey);
+        KeyRow::optional(BOOKMARK, about(extras + 7, text)).show(ui, &mut settings.bookmark_hotkey);
     });
 }
 
@@ -124,6 +136,7 @@ fn keys(settings: &Settings) -> Vec<Key> {
         optional(SCREENSHOT, &settings.screenshot_hotkey),
         optional(SWITCH, &settings.switch_hotkey),
         optional(PAUSE, &settings.pause_hotkey),
+        optional(MICROPHONE, &settings.microphone_hotkey),
         optional(LONG, &settings.record_hotkey),
         optional(BOOKMARK, &settings.bookmark_hotkey),
     ]);
