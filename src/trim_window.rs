@@ -153,7 +153,9 @@ impl TrimWindow {
 
     /// Draws the window. Runs again every time something changes.
     pub fn show(&mut self, ui: &mut Ui) {
-        if self.picture_at.is_none() && self.listening.is_none() && !self.sounds.is_empty() {
+        // Only once, also if it is done before the first picture.
+        let is_new = self.picture_at.is_none() && self.wave.is_empty();
+        if is_new && self.listening.is_none() && !self.sounds.is_empty() {
             let (clip, length) = (self.clip.clone(), self.cut.length);
             let steps = self.view.steps();
             self.listening = Some(Work::start(ui.ctx(), move || wave(&clip, length, steps)));

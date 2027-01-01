@@ -1228,8 +1228,7 @@ fn record(
         });
 
         say_if_settings_changed(&mut last_change);
-        // Wait until the next check, or until new settings come in.
-        if let Ok(new) = new_settings.recv_timeout(GAME_CHECK) {
+        if let Some(new) = wait_for_change(new_settings, &yours) {
             games = match game_list(&new) {
                 Ok(games) => games,
                 Err(error) => return error,
@@ -1241,6 +1240,13 @@ fn record(
             (settings, yours) = (new_here, new);
         }
     }
+}
+
+/// Waits until the next check, or until settings come in that are different from `yours`. Pausing sends the
+/// same ones again, to end the waiting. Then there is nothing new to use, or to warn about.
+fn wait_for_change(new_settings: &Receiver<Settings>, yours: &Settings) -> Option<Settings> {
+    let new = new_settings.recv_timeout(GAME_CHECK).ok();
+    new.filter(|new| new != yours)
 }
 
 /// Writes in the log that nothing is recorded until a game starts, if that is what you chose.
@@ -1256,7 +1262,8 @@ fn say_unknown_games(settings: &Settings, games: &[Game]) {
     for own in &settings.per_game {
         if !games.iter().any(|game| own.is_for(&game.name)) {
             let text = format!(
-                "per_game: there is no game called {} in the list, so its settings are not used",
+                "Check the games in your settings: Hermium doesn't know {}, so its own length and \
+                 quality are not used",
                 own.game
             );
             warn(settings, &text);
@@ -2264,6 +2271,17 @@ mod tests {
         let recorded = with_extra(30, 15);
         let now = with_extra(30, 120); // a longer key added after the recording started
         assert_eq!(clip_length(Some(120), &now, &recorded), 30);
+    }
+
+    #[test]
+    fn pausing_does_not_count_as_new_settings() {
+        let (sender, new_settings) = std::sync::mpsc::channel();
+        let yours = with_extra(30, 15);
+        sender.send(yours.clone()).unwrap();
+        assert_eq!(wait_for_change(&new_settings, &yours), None);
+        sender.send(with_extra(30, 60)).unwrap();
+        let new = wait_for_change(&new_settings, &yours);
+        assert_eq!(new, Some(with_extra(30, 60)));
     }
 
     #[test]
