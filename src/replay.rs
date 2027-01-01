@@ -570,7 +570,7 @@ pub fn give_name(unfinished: &Path, output: &Path) -> std::io::Result<()> {
 pub const ALL_SOUNDS: &str = "Everything";
 
 /// Keeps sound that became too loud from crackling. It does nothing to the rest.
-const LIMITER: &str = "alimiter=level=0:latency=1";
+pub const LIMITER: &str = "alimiter=level=0:latency=1";
 
 /// The instructions for FFmpeg that put every sound on its own track. `sounds` has the name and
 /// the volume in percent of every sound, in the order of the inputs after the video.

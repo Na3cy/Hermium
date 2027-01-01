@@ -21,6 +21,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   never deletes them.
 - Hermium can tell you when there is a new version: once with a popup, and with a line in the tray menu that opens the
   download page. Turn on **Tell me about new versions** in the settings, under App. It then looks on GitHub once a day.
+- Test your microphone in the settings, under **Sound**: click **Test** and talk for 5 seconds. A bar shows what Hermium
+  hears, and then you hear yourself, as loud as in your clips. Nothing is saved.
 
 ### Changed
 

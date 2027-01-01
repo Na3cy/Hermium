@@ -100,7 +100,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 
 ### Phase 8: More sound options (medium)
 
-- [ ] Mic test
+- [x] Mic test
 - [x] Mono-to-stereo fix for mono microphones
 - [ ] Push-to-talk for the microphone
 - [ ] Separate track for one chosen app (for example a voice chat app)

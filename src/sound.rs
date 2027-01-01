@@ -21,7 +21,7 @@
 use crate::{games, log};
 use std::borrow::Cow;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -64,6 +64,8 @@ const SAMPLE_BYTES: u16 = CHANNELS * 2;
 /// than asked, and after a still moment even more. While Hermium waits for the last pictures of a
 /// clip (see `CATCH_UP_TIME`), the sound goes on too, and it must not replace the start of the clip.
 pub const SPARE_SECONDS: u32 = 90;
+/// How long a microphone may take until the first sound comes.
+const FIRST_SOUND: Duration = Duration::from_secs(4);
 /// How often to pick up new sound from Windows, which keeps up to a second for us.
 const PICK_UP: Duration = Duration::from_millis(50);
 /// How long Windows may take to open the sound of some programs. It takes a few milliseconds.
@@ -518,6 +520,26 @@ fn record(source: &Source, shared: &Shared, tape: &mut Tape<File>) {
     }
 }
 
+/// Listens to `microphone` for this long, or until `stop`. It is only in memory. `new_sound` gets
+/// every bit right away, and at the end you get all of it, both in the form of [`RATE`].
+pub fn listen(
+    microphone: &str,
+    length: Duration,
+    stop: &AtomicBool,
+    new_sound: impl FnMut(&[u8]),
+) -> Result<Vec<u8>, SoundError> {
+    let source = Source::Microphone(microphone.to_string());
+    // SAFETY: prepares this thread for talking to Windows' sound system. It is undone below,
+    // after everything that uses it is gone.
+    let ready = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let sound = Device::open(&source).and_then(|device| device.listen(length, stop, new_sound));
+    if ready {
+        // SAFETY: undoes the successful call above, on the same thread.
+        unsafe { CoUninitialize() };
+    }
+    sound.map_err(|error| error.explain(&source))
+}
+
 impl Shared {
     fn set_problem(&self, problem: Option<String>) {
         let mut current = self.problem.lock().unwrap_or_else(PoisonError::into_inner);
@@ -672,6 +694,19 @@ impl Device {
         }
     }
 
+    /// Waits for the very first sound. Some headsets need a few seconds to turn their microphone on.
+    fn wait_for_sound(&self, stop: &AtomicBool) -> Result<(), SoundError> {
+        let opened = Instant::now();
+        // SAFETY: only asks for a number.
+        while unsafe { self.sound.GetNextPacketSize() }? == 0
+            && opened.elapsed() < FIRST_SOUND
+            && !stop.load(Ordering::Relaxed)
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Ok(())
+    }
+
     /// Records until told to stop, until Windows switches to another device, or until Discord or
     /// the game starts again and has another process number.
     fn record(&mut self, shared: &Shared, tape: &mut Tape<File>) -> Result<(), SoundError> {
@@ -696,6 +731,29 @@ impl Device {
         Ok(())
     }
 
+    fn listen(
+        mut self,
+        length: Duration,
+        stop: &AtomicBool,
+        mut new_sound: impl FnMut(&[u8]),
+    ) -> Result<Vec<u8>, SoundError> {
+        let length = samples(i64::try_from(length.as_millis()).unwrap_or(0));
+        // With a second more than we need, the tape doesn't start over.
+        let mut tape = Tape::new(Cursor::new(Vec::new()), length + samples(1000));
+        self.wait_for_sound(stop)?;
+        let start = Moment::now();
+        while tape.written < length && !stop.load(Ordering::Relaxed) {
+            self.wait();
+            let before = byte_count(tape.written);
+            self.pick_up(start, &mut tape)?;
+            tape.add_silence((Moment::now().samples_since(start) - LATEST).min(length))?;
+            new_sound(tape.file.get_ref().get(before..).unwrap_or_default());
+        }
+        let mut sound = tape.file.into_inner();
+        sound.truncate(byte_count(length));
+        Ok(sound)
+    }
+
     /// Whether another program has to be left out or recorded alone now. If the game closed, there is
     /// no other one: its recording stops soon, and until then it is just silent.
     fn picks_another(&self) -> std::io::Result<bool> {
@@ -705,7 +763,11 @@ impl Device {
     }
 
     /// Puts all the sound Windows has for us on the tape.
-    fn pick_up(&mut self, start: Moment, tape: &mut Tape<File>) -> Result<(), SoundError> {
+    fn pick_up<F: Write + Seek>(
+        &mut self,
+        start: Moment,
+        tape: &mut Tape<F>,
+    ) -> Result<(), SoundError> {
         loop {
             let (mut data, mut count, mut flags, mut played_at) = (std::ptr::null_mut(), 0, 0, 0);
             // SAFETY: all four are valid places for Windows to write to.
