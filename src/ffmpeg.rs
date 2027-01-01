@@ -31,6 +31,12 @@ pub fn was_not_allowed(status: ExitStatus) -> bool {
     status.code() == Some(NOT_ALLOWED)
 }
 
+/// For everything that makes new sound from a clip. Where Trim took a part out, a few milliseconds of
+/// sound are left over. The clip says when each bit of sound belongs, but FFmpeg ignores that and
+/// plays all of it, so the sound gets later with every part. This puts it back in its place when
+/// it is more than 0.01 seconds off. Other clips sound exactly the same as without it.
+pub const SOUND_IN_TIME: &str = "aresample=async=1:min_hard_comp=0.01";
+
 /// FFmpeg without a window and without keyboard input. What it says goes to the log. The caller
 /// adds what it should do.
 pub fn command() -> Command {
