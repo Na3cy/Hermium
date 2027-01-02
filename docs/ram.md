@@ -62,6 +62,19 @@ The highest numbers on 31 December 2026, for Hermium and everything it starts:
   about a second. That was on the PC with the RTX 5070 [below](#how-we-measured).
 - **Shrinking** a clip while recording at 1080p: 99 MB for a 1080p clip, and 110 MB for a 4K clip.
 
+### Two hours in a row
+
+On 2 January 2027, Hermium recorded a desktop with a moving picture on it for two hours, at 1080p and 60 fps with the
+PC's sound. It saved a clip every 10 minutes, and made a long recording of 20 minutes on the way.
+
+| | In RAM |
+| --- | ---: |
+| First quarter of an hour | 55 MB |
+| Last quarter of an hour | 56 MB |
+
+It went up by about 1 MB in the first hour, and then it stayed the same. We looked every 20 seconds, so the short moments
+of saving a clip aren't in these numbers. All the videos were complete, and the log had no warnings.
+
 ### The known exception
 
 Trim may go over the 150 MB limit while it plays a 4K clip during a recording. With a clip from beta 6 or older, that
@@ -69,6 +82,16 @@ is also true for 1440p, and a little for 4K without a recording. **Save picture*
 a second, from 1440p on, because it unpacks the whole picture in its full size. Trim has to unpack the pictures to
 show them, and in 4K each one is four times as big as in 1080p. Not many people trim while they record, and Hermium
 gives the memory back when you close Trim. If you change Trim, measure it again and update the table.
+
+### The first time a window opens
+
+The first time you open a window of Hermium after an update, it needs up to 89 MB for about 0.2 seconds. Every time
+after that it is about 36 MB, and around 4 MB once the window is there. While Hermium records at 1080p, that first time
+is about 142 MB in total, so it stays under the limit. In 4K it can be about 197 MB, for that one moment.
+
+It is the graphics driver that gets ready to draw for a program it hasn't seen before. We tried other OpenGL versions,
+no vsync and the driver's own settings, and none of them changed it. Measured on 2 January 2027 on the PC with the
+RTX 5060 Ti, with driver 621.47. The 4K number is that peak added to what a 4K recording uses.
 
 ## How we measured
 

@@ -92,7 +92,7 @@ Not tested yet:
 - A PC without an NVIDIA card at all. We only tested PCs where the card was turned off or hidden from Hermium
 - A real ultrawide or 16:10 screen. We only tried such a size by changing the resolution in Windows
 - The other games in [games.json](games.json)
-- Playing a real game for an hour or more (an hour with a stand-in for a game worked), and saving clips longer than
+- Playing a real game for an hour or more (two hours on the desktop worked), and saving clips longer than
   ten minutes. A clip of ten minutes from the desktop worked. Saving it took 14 seconds
 - A game at more than 120 frames per second. Recording at 144 and 240 worked on the desktop
 - Unplugging the microphone while recording, and Bluetooth headsets
