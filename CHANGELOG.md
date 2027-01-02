@@ -60,6 +60,7 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 
 - If your settings have a game that Hermium doesn't know, for example because of a typo, pausing doesn't show that
   warning again anymore. It was there instead of the popup that says Hermium is paused.
+- The pictures in **My clips...** are sharp if Windows shows everything bigger, like at 150% on many laptops.
 
 ## [0.1.0-beta.6] - 2026-12-31
 

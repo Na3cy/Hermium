@@ -13,7 +13,8 @@ use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 
-/// How wide the small pictures of the clip are. Their height follows from the clip's shape.
+/// How wide the small pictures of the clip are, if Windows shows everything at 100%. Their height
+/// follows from the clip's shape.
 const PICTURE_WIDTH: usize = 320;
 /// How wide the big picture of the Trim window is. That is sharp enough for the size it is shown at,
 /// and every bigger step costs memory while it plays.
@@ -67,9 +68,21 @@ impl Picture {
     }
 }
 
-/// The small picture that the clip shows `at` this many seconds.
-pub fn picture(clip: &Path, at: f64) -> Result<Picture, TrimError> {
-    picture_of_width(clip, at, PICTURE_WIDTH)
+/// The small picture that the clip shows `at` this many seconds. `scaling` is 1.5 if Windows shows
+/// everything at 150%. Then the picture needs more dots, or it looks blurry.
+pub fn picture(clip: &Path, at: f64, scaling: f32) -> Result<Picture, TrimError> {
+    picture_of_width(clip, at, small_width(scaling))
+}
+
+/// Only as big as it has to be, because every dot costs memory. Above 200% you can't see it anymore.
+fn small_width(scaling: f32) -> usize {
+    if scaling <= 1.0 {
+        PICTURE_WIDTH
+    } else if scaling <= 1.5 {
+        PICTURE_WIDTH / 2 * 3
+    } else {
+        PICTURE_WIDTH * 2
+    }
 }
 
 /// The same, but big.
@@ -598,5 +611,11 @@ At least one output file must be specified";
         std::fs::rename(&small, unfinished).unwrap();
         assert_eq!(trimmed_name(&clip), second);
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn small_pictures_are_sharp_when_windows_makes_everything_bigger() {
+        let widths = [1.0, 1.25, 1.5, 1.75, 2.0, 3.0].map(small_width);
+        assert_eq!(widths, [320, 480, 480, 640, 640, 640]);
     }
 }
