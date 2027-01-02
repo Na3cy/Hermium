@@ -17,6 +17,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Copy your last clip for Discord with a hotkey, the new `copy_hotkey` setting. If the clip is too big, Hermium
   shrinks it first. Then press Ctrl+V in a chat.
 - Deleted the wrong clip in **My clips...**? Click **Undo** at the bottom, and it comes back from the Recycle Bin.
+- Reporting a bug is easier: **Copy for a report** in the settings, under App, copies your versions of Windows, Hermium
+  and FFmpeg, your graphics card and your screens. Hermium sends nothing by itself.
 - Favorites in **My clips...**: click the star on a clip. **Favorites** at the top shows only those, and the storage limit
   never deletes them.
 - **My clips...** looks calmer. The play button and the empty star are only there when the mouse or the keyboard is on a
@@ -25,8 +27,6 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   the microphone and your clips have no voice. In Discord and in the game, your friends still hear you.
 - Choose how loud the ding is, in the settings under App. You hear it when you change it. The `ding_volume` setting goes
   from 0 to 200%, and it is also for the sound when something goes wrong.
-- Reporting a bug is easier: **Copy for a report** in the settings, under App, copies your versions of Windows, Hermium
-  and FFmpeg, your graphics card and your screens. Hermium sends nothing by itself.
 - Hermium can tell you when there is a new version: once with a popup, and with a line in the tray menu that opens the
   download page. Turn on **Tell me about new versions** in the settings, under App. It then looks on GitHub once a day.
 - Test your microphone in the settings, under **Sound**: click **Test**, and you hear yourself live while you talk, as
