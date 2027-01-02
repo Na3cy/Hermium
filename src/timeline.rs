@@ -1,10 +1,12 @@
 //! The timeline of the Trim window: how loud the clip is, the part you keep, and where you are.
 
+use crate::icons::Icon;
 use crate::pieces::{self, Piece, Pieces};
 use crate::style;
+use crate::trim::Bookmark;
 use eframe::egui::{
-    Align2, Color32, CornerRadius, CursorIcon, EventFilter, InputState, Key, Pos2, Rect, Response,
-    Sense, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, EventFilter, InputState, Key, PointerButton, Pos2,
+    Rect, Response, Role, Sense, Stroke, StrokeKind, TextStyle, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 /// The shortest clip you can make, in seconds.
@@ -15,6 +17,8 @@ const HEIGHT: f32 = 76.0;
 const HANDLE: f32 = 12.0;
 /// The room for the times under the timeline.
 const TIMES: f32 = 36.0;
+/// How big a bookmark is. It is at the top of the timeline.
+const BOOKMARK: f32 = 20.0;
 /// The thin bar between the timeline and the times. It shows which part you see when zoomed in.
 const BAR: f32 = 6.0;
 /// The most you can zoom in: until you see this many seconds, but not more often than this.
@@ -230,8 +234,21 @@ pub enum Did {
     Space,
 }
 
+/// The moment of the next bookmark after `now`. After the last one, it starts again with the first.
+pub fn next_bookmark(bookmarks: &[Bookmark], now: f64) -> Option<f64> {
+    let mut moments = bookmarks.iter().map(|bookmark| round(bookmark.at));
+    let first = moments.clone().next();
+    moments.find(|at| *at > now + STEP / 2.0).or(first)
+}
+
 /// Draws the timeline. `wave` comes from `wave.rs`: how loud the clip is, for each step of `view`.
-pub fn show(ui: &mut Ui, cut: &mut Cut, view: &mut View, wave: &[Vec<f32>]) -> Option<Did> {
+pub fn show(
+    ui: &mut Ui,
+    cut: &mut Cut,
+    view: &mut View,
+    wave: &[Vec<f32>],
+    bookmarks: &[Bookmark],
+) -> Option<Did> {
     let before = cut.clone();
     let size = vec2(ui.available_width(), HEIGHT + TIMES);
     let (all, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -248,6 +265,7 @@ pub fn show(ui: &mut Ui, cut: &mut Cut, view: &mut View, wave: &[Vec<f32>]) -> O
 
     // The handles come later, so they are on top of the rest.
     let now = move_mark(ui, line, view, cut, Mark::Now, line);
+    let marked = click_bookmarks(ui, line, view, cut, bookmarks);
     let handle = |view: &View, cut: &Cut, mark| {
         let x = view.to_x(line, cut.get(mark));
         let place = Rect::from_min_size(pos2(x, line.top()), vec2(HANDLE, HEIGHT));
@@ -279,6 +297,7 @@ pub fn show(ui: &mut Ui, cut: &mut Cut, view: &mut View, wave: &[Vec<f32>]) -> O
         wave.get(view.step),
     );
     draw_pieces(ui, line, view, &pieces);
+    draw_bookmarks(ui, line, &marked);
     draw_handles(ui, [Mark::Start, Mark::End].map(handle), &grabbed);
     let now = view.to_x(line, cut.now);
     let place = Rect::from_center_size(pos2(now, line.center().y), vec2(2.0, HEIGHT + 8.0));
@@ -341,6 +360,54 @@ fn move_mark(
     let value = cut.get(mark);
     grabbed.widget_info(|| WidgetInfo::slider(true, value, name));
     grabbed
+}
+
+/// Goes to a bookmark when you click it. Returns the ones you can see.
+fn click_bookmarks(
+    ui: &Ui,
+    line: Rect,
+    view: &View,
+    cut: &mut Cut,
+    bookmarks: &[Bookmark],
+) -> Vec<Response> {
+    let mut seen = Vec::new();
+    for (number, bookmark) in bookmarks.iter().enumerate() {
+        let x = view.to_x(line, bookmark.at);
+        if !line.x_range().contains(x) {
+            continue;
+        }
+        let place = pos2(x, line.top() + 2.0 + BOOKMARK / 2.0);
+        let place = Rect::from_center_size(place, Vec2::splat(BOOKMARK));
+        let id = ui.scope_id().with(("bookmark", number));
+        let mark = ui.interact(place, id, Sense::click());
+        let name = format!("{}, {}", bookmark.name, time(bookmark.at));
+        mark.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+        if mark.clicked() {
+            cut.set(Mark::Now, round(bookmark.at));
+        }
+        if mark.clicked_by(PointerButton::Primary) {
+            mark.surrender_focus(); // so the space bar plays from here
+        }
+        seen.push(mark.on_hover_text(format!("{name} (B for the next one)")));
+    }
+    seen
+}
+
+fn draw_bookmarks(ui: &Ui, line: Rect, marked: &[Response]) {
+    let visuals = ui.visuals();
+    let painter = ui.painter();
+    for mark in marked {
+        let x = mark.rect.center().x;
+        let chosen = mark.hovered() || mark.has_focus();
+        let color = if chosen {
+            visuals.selection.bg_fill
+        } else {
+            visuals.text_color()
+        };
+        painter.vline(x, line.y_range(), Stroke::new(1.0, color));
+        painter.rect_filled(mark.rect, 4.0, visuals.panel_fill);
+        Icon::Bookmark.draw(painter, mark.rect.shrink(3.0), color);
+    }
 }
 
 /// How loud the clip is. What you don't keep is darker. `now` is the piece that the tools are for.
@@ -599,6 +666,59 @@ mod tests {
         tiny.set(Mark::Start, 0.1);
         tiny.set(Mark::End, 0.1);
         assert_eq!((tiny.start, tiny.end), (0.0, 0.2));
+    }
+
+    #[test]
+    fn the_next_bookmark_is_the_first_one_after_the_last() {
+        let bookmarks = [5.04, 9.0].map(|at| Bookmark {
+            at,
+            name: String::new(),
+        });
+        assert_eq!(next_bookmark(&bookmarks, 0.0), Some(5.0));
+        assert_eq!(next_bookmark(&bookmarks, 5.0), Some(9.0)); // not the same one again
+        assert_eq!(next_bookmark(&bookmarks, 9.0), Some(5.0));
+        assert_eq!(next_bookmark(&[], 3.0), None);
+    }
+
+    #[test]
+    fn a_click_on_a_bookmark_goes_there() {
+        use eframe::egui::{Context, Event, Modifiers, RawInput};
+        let window = Context::default();
+        let (mut cut, mut view) = (Cut::new(30.0), View::new(30.0));
+        let bookmarks = [Bookmark {
+            at: 15.04,
+            name: "Bookmark 1".to_string(),
+        }];
+        let mut did = Vec::new();
+        let mut line = Rect::ZERO;
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        for step in 0..4 {
+            // A bit next to the middle of the bookmark, where the timeline itself has another moment.
+            let pos = pos2(line.center().x + 7.0, line.top() + 10.0);
+            let events = match step {
+                1 => vec![Event::PointerMoved(pos)],
+                2 => vec![button(pos, true)],
+                3 => vec![button(pos, false)],
+                _ => Vec::new(),
+            };
+            let input = RawInput {
+                events,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(700.0, 300.0))),
+                ..RawInput::default()
+            };
+            let drawn = window.run_ui(input, |ui| {
+                line = ui.available_rect_before_wrap();
+                did.extend(show(ui, &mut cut, &mut view, &[], &bookmarks));
+            });
+            drawn.drop_without_applying_deltas();
+        }
+        // Pressing moves the white line to the mouse, and letting go to the bookmark.
+        assert_eq!((cut.now, did), (15.0, vec![Did::Moved; 2]));
     }
 
     #[test]

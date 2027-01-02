@@ -240,22 +240,62 @@ fn part_list(clip: &Path, parts: &[(f64, f64)]) -> String {
     std::iter::once(head).chain(parts).collect()
 }
 
-/// The bookmarks of a long recording (see `long_recording.rs`), where they are in the new clip. They
-/// are chapters: each one goes on until the next.
+/// A moment that you marked during a long recording.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bookmark {
+    /// Where it is in the clip, in seconds.
+    pub at: f64,
+    pub name: String,
+}
+
+/// The bookmarks in a clip, from what FFmpeg says about it. The first chapter isn't one of them: that is
+/// what comes before the first bookmark.
+pub fn bookmarks(about: &str) -> Vec<Bookmark> {
+    let marked = chapters(about).filter(|chapter| chapter.start > 0.0);
+    marked
+        .map(|chapter| Bookmark {
+            at: chapter.start,
+            name: if chapter.title.is_empty() {
+                "Bookmark".to_string()
+            } else {
+                chapter.title.to_string()
+            },
+        })
+        .collect()
+}
+
+/// A part of a video with a name. `long_recording.rs` makes one for every bookmark.
+struct Chapter<'a> {
+    start: f64,
+    end: f64,
+    title: &'a str,
+}
+
+/// The chapters of a video, from what FFmpeg says about it.
+fn chapters(about: &str) -> impl Iterator<Item = Chapter<'_>> {
+    // Like `Chapter #0:1: start 5.000000, end 14.000000`, and two lines later `title : Bookmark 1`.
+    about.split("Chapter #").skip(1).filter_map(|chapter| {
+        let (_, times) = chapter.lines().next()?.split_once(": start ")?;
+        let (start, end) = times.split_once(", end ")?;
+        let title = chapter.lines().filter_map(|line| line.split_once(':'));
+        let title = title.skip(1).find(|(what, _)| what.trim() == "title");
+        Some(Chapter {
+            start: start.parse().ok()?,
+            end: end.trim().parse().ok()?,
+            title: title.map_or("", |(_, title)| title.trim()),
+        })
+    })
+}
+
+/// The bookmarks of a long recording, where they are in the new clip. They are chapters: each one goes
+/// on until the next.
 fn moved_bookmarks(about: &str, parts: &[(f64, f64)]) -> String {
     let moved = |at: f64| -> f64 {
         let before = parts.iter().map(|(from, to)| at.clamp(*from, *to) - from);
         before.sum()
     };
-    // Like `Chapter #0:1: start 5.000000, end 14.000000`, and two lines later `title : Bookmark 1`.
-    let chapters = about.split("Chapter #").skip(1).filter_map(|chapter| {
-        let (_, times) = chapter.lines().next()?.split_once(": start ")?;
-        let (start, end) = times.split_once(", end ")?;
-        let (start, end): (f64, f64) = (start.parse().ok()?, end.trim().parse().ok()?);
+    let chapters = chapters(about).filter_map(|Chapter { start, end, title }| {
         let (start, end) = (moved(start) * 1000.0, moved(end) * 1000.0);
-        let title = chapter.lines().filter_map(|line| line.split_once(':'));
-        let title = title.skip(1).find(|(what, _)| what.trim() == "title");
-        let title = title.map_or("", |(_, title)| title.trim());
         (end - start >= 1.0).then(|| {
             format!("[CHAPTER]\nTIMEBASE=1/1000\nSTART={start:.0}\nEND={end:.0}\ntitle={title}\n")
         })
@@ -475,9 +515,8 @@ outpoint 40.000000
         assert!(args.ends_with("-t 26.483 -f mp4 c.mp4"));
     }
 
-    #[test]
-    fn bookmarks_move_with_their_part() {
-        let about = "  Chapters:
+    /// What FFmpeg says about the bookmarks of a long recording.
+    const CHAPTERS: &str = "  Chapters:
     Chapter #0:0: start 0.000000, end 5.000000
       Metadata:
         title           : Start
@@ -491,7 +530,26 @@ outpoint 40.000000
       Metadata:
         title           : Bookmark 3
   Stream #0:0[0x1](und): Video: h264 (High)";
-        let moved = moved_bookmarks(about, &[(2.0, 10.0), (18.0, 25.0)]);
+
+    #[test]
+    fn finds_the_bookmarks_of_a_clip() {
+        let found = bookmarks(CHAPTERS);
+        let found: Vec<(f64, &str)> = found.iter().map(|b| (b.at, &*b.name)).collect();
+        let expected = [
+            (5.0, "Bookmark 1"),
+            (14.0, "Bookmark 2"),
+            (16.0, "Bookmark 3"),
+        ];
+        assert_eq!(found, expected);
+        let no_name = "Chapter #0:0: start 3.500000, end 5.000000\n  Stream #0:0: Video: h264";
+        assert_eq!(bookmarks(no_name)[0].name, "Bookmark");
+        assert_eq!(bookmarks("Chapter #0:0: start soon, end later"), []);
+        assert_eq!(bookmarks(ABOUT), []);
+    }
+
+    #[test]
+    fn bookmarks_move_with_their_part() {
+        let moved = moved_bookmarks(CHAPTERS, &[(2.0, 10.0), (18.0, 25.0)]);
         let chapter = |start, end, title| {
             format!("[CHAPTER]\nTIMEBASE=1/1000\nSTART={start}\nEND={end}\ntitle={title}\n")
         };

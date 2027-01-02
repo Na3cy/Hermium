@@ -146,6 +146,9 @@ The tools are in one row between the player and the timeline:
 | Split | Cuts the clip in two at the white line. Also the **S** key |
 | Remove part | Takes out the part with the white line in it, for example a boring middle. It can be put back until you save. Also the Delete key |
 
+Bookmarks of a long recording are small flags at the top of the timeline. A click on one goes there, and the **B** key
+goes to the next one.
+
 - A tool that can't be used right now is grayed out, and hovering says why.
 - Trimming copies the video, so it is quick and loses no quality. After a removed part, a copied
   video can only go on at a full picture, and we record one every 2 seconds. So the end of the part

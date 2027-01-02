@@ -9,7 +9,7 @@ use crate::player::Player;
 use crate::settings::Settings;
 use crate::shrink::{self, ShrinkError};
 use crate::timeline::{self, Cut, Did, Mark, View};
-use crate::trim::{self, Picture, Sound};
+use crate::trim::{self, Bookmark, Picture, Sound};
 use crate::undo::Undo;
 use crate::wave::wave;
 use crate::window::{self, Work};
@@ -76,6 +76,8 @@ pub struct TrimWindow {
     cut: Cut,
     /// The sounds in the clip, and which of them to keep.
     sounds: Vec<Sound>,
+    /// The moments you marked during a long recording.
+    bookmarks: Vec<Bookmark>,
     picture: Option<TextureHandle>,
     /// The moment that `picture` belongs to.
     picture_at: Option<f64>,
@@ -117,6 +119,7 @@ impl TrimWindow {
         let length = length.map_err(|e| e.to_string())?.as_secs_f64();
         let mut window = TrimWindow::new(clip, length, trim::sounds(&about));
         window.huge = trim::is_huge(&about);
+        window.bookmarks = trim::bookmarks(&about);
         Ok(window)
     }
 
@@ -135,6 +138,7 @@ impl TrimWindow {
             huge: false,
             cut: Cut::new(length),
             sounds,
+            bookmarks: Vec::new(),
             picture: None,
             picture_at: None,
             loading: None,
@@ -504,6 +508,12 @@ impl TrimWindow {
         } else if pressed(ctrl, Key::Z) {
             self.take_back();
         }
+        if pressed(Modifiers::NONE, Key::B)
+            && let Some(at) = timeline::next_bookmark(&self.bookmarks, self.cut.now)
+        {
+            self.stop();
+            self.cut.set(Mark::Now, at);
+        }
         if pressed(Modifiers::NONE, Key::S) {
             self.split();
         } else if pressed(Modifiers::NONE, Key::Delete) {
@@ -568,7 +578,8 @@ impl TrimWindow {
             if self.play_button(ui) {
                 self.play_or_pause(ui.ctx());
             }
-            match timeline::show(ui, &mut self.cut, &mut self.view, &self.wave) {
+            let (cut, view) = (&mut self.cut, &mut self.view);
+            match timeline::show(ui, cut, view, &self.wave, &self.bookmarks) {
                 Some(Did::Moved) => {
                     self.stop();
                     self.wrong = false;

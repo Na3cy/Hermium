@@ -133,7 +133,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 
 ### Phase 11: Editor extras (medium to hard)
 
-- [ ] Timeline with bookmark markers
+- [x] Timeline with bookmark markers
 - [x] Undo, redo and zoom in the trim window
 - [x] Save the picture you see as a screenshot
 - [x] Split a clip and remove a part
