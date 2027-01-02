@@ -41,6 +41,8 @@ const DAY_TEXT: f32 = 28.0;
 const CARD_CORNER: u8 = 8;
 /// With less room than this, there is no title at the top.
 const NARROW: f32 = 480.0;
+/// With less room than this, **Favorites** and **Screenshots** are under the search box.
+const TWO_ROWS: f32 = 640.0;
 /// The size of the round button with the star.
 const STAR: Vec2 = Vec2::splat(28.0);
 /// What is behind the length, the star and the play button, so they are easy to read on every picture.
@@ -51,6 +53,14 @@ const PICTURE_AT: f64 = 1.0;
 const LOOK_AGAIN: Duration = Duration::from_secs(2);
 /// How often to draw the progress bar again. Only while a clip is being shrunk.
 const MOVE_BAR: Duration = Duration::from_millis(200);
+
+/// What the list shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Show {
+    Clips,
+    Favorites,
+    Screenshots,
+}
 
 /// The choice that shows the clips of every game.
 const ALL_GAMES: &str = "All games";
@@ -79,13 +89,14 @@ struct ClipsWindow {
     settings: Settings,
     /// The newest first.
     clips: Vec<Clip>,
+    /// The same for the screenshots. Empty while you don't look at them.
+    screenshots: Vec<Clip>,
     /// Which of them to show.
     filter: Filter,
     /// How many bytes of them count for the storage limit. `None` without a limit.
     counted: Option<u64>,
     favorites: HashSet<PathBuf>,
-    /// Whether to show only those.
-    only_favorites: bool,
+    show: Show,
     /// When we last looked for clips.
     looked: Option<Instant>,
     /// The pictures and lengths of the clips you can see.
@@ -146,10 +157,11 @@ impl ClipsWindow {
         ClipsWindow {
             settings,
             clips: Vec::new(),
+            screenshots: Vec::new(),
             filter: Filter::default(),
             counted: None,
             favorites: HashSet::new(),
-            only_favorites: false,
+            show: Show::Clips,
             looked: None,
             previews: Vec::new(),
             loading: None,
@@ -186,7 +198,16 @@ impl ClipsWindow {
                 self.settings = settings;
             }
             self.clips = clips::list(&self.settings.output_folder);
-            self.filter.forget_empty_game(&self.clips);
+            self.screenshots = if self.show == Show::Screenshots {
+                clips::screenshots(&self.settings.output_folder)
+            } else {
+                Vec::new()
+            };
+            let shown = match self.show {
+                Show::Screenshots => &self.screenshots,
+                Show::Clips | Show::Favorites => &self.clips,
+            };
+            self.filter.forget_empty_game(shown);
             self.counted = count(&self.settings, &self.clips);
             // If the list can't be read for a moment, keep what we know.
             if let Ok(favorites) = clip_list::favorites(&self.settings.output_folder, &self.clips) {
@@ -238,19 +259,13 @@ impl ClipsWindow {
 
     /// Draws the cards, and says which clips you can see.
     fn show_list(&mut self, ui: &mut Ui) -> Vec<Clip> {
-        let matching = self.clips.iter().filter(|clip| {
-            self.filter.shows(clip) && (!self.only_favorites || self.favorites.contains(&clip.path))
+        let matching = self.all().iter().filter(|clip| {
+            let fits = self.show != Show::Favorites || self.favorites.contains(&clip.path);
+            fits && self.filter.shows(clip)
         });
         let shown: Vec<Clip> = matching.cloned().collect();
-        if self.clips.is_empty() {
-            let key = &self.settings.hotkey;
-            ui.label(format!(
-                "No clips yet. Press {key} during a game to save one."
-            ));
-        } else if self.only_favorites && self.favorites.is_empty() {
-            ui.label("No favorites yet. Click the star on a clip to make it one.");
-        } else if shown.is_empty() {
-            ui.label("No clips match your search.");
+        if shown.is_empty() {
+            ui.label(self.nothing_to_show());
         }
         let moments: Vec<_> = shown.iter().map(|clip| Moment::new(clip.saved)).collect();
         let days: Vec<u64> = moments.iter().map(|m| m.map_or(0, |m| m.day)).collect();
@@ -269,7 +284,8 @@ impl ClipsWindow {
                             (Some(moment), Some(today)) => moment.day_name(today),
                             _ => "Some time ago".to_string(),
                         };
-                        show_day(ui, place.translate(start), &name, clips.len());
+                        let count = self.count_of(clips.len());
+                        show_day(ui, place.translate(start), &name, &count);
                     }
                     Row::Cards { top, clips } => {
                         for (number, place) in clips.clone().zip(grid.places(*top)) {
@@ -282,6 +298,44 @@ impl ClipsWindow {
             }
         });
         visible
+    }
+
+    /// The clips, or the screenshots while you look at those.
+    fn all(&self) -> &[Clip] {
+        match self.show {
+            Show::Screenshots => &self.screenshots,
+            Show::Clips | Show::Favorites => &self.clips,
+        }
+    }
+
+    /// Like `3 clips`, or `3 screenshots` while you look at those.
+    fn count_of(&self, count: usize) -> String {
+        let what = match self.show {
+            Show::Screenshots => "screenshot",
+            Show::Clips | Show::Favorites => "clip",
+        };
+        number_of(count, what)
+    }
+
+    /// Why the list is empty.
+    fn nothing_to_show(&self) -> String {
+        let (hotkey, screenshot) = (&self.settings.hotkey, &self.settings.screenshot_hotkey);
+        match self.show {
+            Show::Screenshots if self.screenshots.is_empty() && screenshot.is_empty() => {
+                "No screenshots yet. Choose a hotkey for them in the settings.".to_string()
+            }
+            Show::Screenshots if self.screenshots.is_empty() => {
+                format!("No screenshots yet. Press {screenshot} to take one.")
+            }
+            Show::Screenshots => "No screenshots match your search.".to_string(),
+            _ if self.clips.is_empty() => {
+                format!("No clips yet. Press {hotkey} during a game to save one.")
+            }
+            Show::Favorites if self.favorites.is_empty() => {
+                "No favorites yet. Click the star on a clip to make it one.".to_string()
+            }
+            Show::Clips | Show::Favorites => "No clips match your search.".to_string(),
+        }
     }
 
     /// The clip that is being shrunk, or that is next.
@@ -304,8 +358,8 @@ impl ClipsWindow {
             ui.add_space(16.0);
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                 let Some(counted) = self.counted else {
-                    let all = self.clips.iter().map(|clip| clip.size).sum();
-                    let count = number_of_clips(self.clips.len());
+                    let all = self.all().iter().map(|clip| clip.size).sum();
+                    let count = self.count_of(self.all().len());
                     ui.add_space(6.0); // in the middle of the button's height
                     ui.label(format!("{count}, {}", size(all)));
                     return;
@@ -390,6 +444,7 @@ impl ClipsWindow {
 
     /// Draws the title, the search box and the list of games at the top.
     fn show_top(&mut self, ui: &mut Ui) {
+        let two_rows = ui.available_width() < TWO_ROWS;
         ui.horizontal(|ui| {
             // In a narrow window, the search box needs this room.
             if ui.available_width() >= NARROW {
@@ -397,6 +452,7 @@ impl ClipsWindow {
             }
             // From right to left, so the search box gets what is left.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let names = clips::games(self.all());
                 let game = &mut self.filter.game;
                 let games = ComboBox::from_id_salt("game")
                     .width(160.0)
@@ -404,14 +460,14 @@ impl ClipsWindow {
                     .truncate()
                     .show_ui(ui, |ui| {
                         ui.selectable_value(game, None, ALL_GAMES);
-                        for name in clips::games(&self.clips) {
+                        for name in names {
                             ui.selectable_value(game, Some(name.clone()), name);
                         }
                     });
                 name_for_screen_readers(&games.response, "Game");
-                let favorites = Button::selectable(self.only_favorites, "Favorites");
-                if ui.add(favorites.frame_when_inactive(true)).clicked() {
-                    self.only_favorites = !self.only_favorites;
+                if !two_rows {
+                    self.show_choice(ui, Show::Screenshots, "Screenshots");
+                    self.show_choice(ui, Show::Favorites, "Favorites");
                 }
                 let width = ui.available_width().min(240.0);
                 let search = parts::field(&mut self.filter.search, width);
@@ -419,6 +475,24 @@ impl ClipsWindow {
                 name_for_screen_readers(&ui.add(search), "Search");
             });
         });
+        if two_rows {
+            ui.horizontal(|ui| {
+                self.show_choice(ui, Show::Favorites, "Favorites");
+                self.show_choice(ui, Show::Screenshots, "Screenshots");
+            });
+        }
+    }
+
+    /// Draws a button that shows only those. Clicking it again shows all clips.
+    fn show_choice(&mut self, ui: &mut Ui, what: Show, name: &str) {
+        let button = Button::selectable(self.show == what, name);
+        if ui.add(button.frame_when_inactive(true)).clicked() {
+            self.show = if self.show == what { Show::Clips } else { what };
+            if self.show == Show::Screenshots {
+                self.screenshots = clips::screenshots(&self.settings.output_folder);
+            }
+            self.looked = None;
+        }
     }
 
     /// Draws one clip: its picture, its name and its buttons.
@@ -437,9 +511,12 @@ impl ClipsWindow {
         let picture = Rect::from_min_size(place.min, picture);
         let play = self.show_picture(&mut card, picture, clip, chosen);
         if play.clicked() && !shell::open(&clip.path) {
-            self.message = format!("Could not play {}.", file_name(&clip.path));
+            self.message = format!("Could not open {}.", file_name(&clip.path));
         }
-        self.show_star(&mut card, picture, clip, chosen);
+        let is_picture = clips::is_picture(&clip.path);
+        if !is_picture {
+            self.show_star(&mut card, picture, clip, chosen);
+        }
         let about = Rect::from_min_max(pos2(place.left(), picture.bottom()), place.max);
         let mut about = card.new_child(UiBuilder::new().max_rect(about.shrink(CARD_EDGE)));
         let ui = &mut about;
@@ -485,7 +562,12 @@ impl ClipsWindow {
                 let row = row.with_min_y(row.bottom() - BUTTON);
                 let line = Layout::left_to_right(Align::Center);
                 let mut ui = ui.new_child(UiBuilder::new().max_rect(row).layout(line));
-                self.show_buttons(&mut ui, clip);
+                if is_picture {
+                    self.show_copy(&mut ui, &clip.path, "Copy");
+                    self.show_dots(&mut ui, &clip.path);
+                } else {
+                    self.show_buttons(&mut ui, clip);
+                }
             }
         });
     }
@@ -532,7 +614,9 @@ impl ClipsWindow {
     fn show_picture(&self, ui: &mut Ui, place: Rect, clip: &Clip, chosen: bool) -> Response {
         let colors = style::colors(self.settings.look);
         let play = ui.interact(place, ui.scope_id().with("play"), Sense::click());
-        let name = format!("Play {}", clips::name(&clip.path));
+        let is_picture = clips::is_picture(&clip.path);
+        let verb = if is_picture { "Open" } else { "Play" };
+        let name = format!("{verb} {}", clips::name(&clip.path));
         play.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
         let corner = CornerRadius {
             nw: CARD_CORNER,
@@ -548,7 +632,7 @@ impl ClipsWindow {
                 .paint_at(ui, place);
         }
         let painter = ui.painter();
-        if chosen {
+        if chosen && !is_picture {
             let (circle, triangle) = if play.hovered() || play.has_focus() {
                 (colors.accent, colors.text_on_accent)
             } else {
@@ -560,7 +644,9 @@ impl ClipsWindow {
             let corners = corners.map(|corner| center + corner).to_vec();
             painter.add(Shape::convex_polygon(corners, triangle, Stroke::NONE));
         }
-        if let Some(length) = preview.and_then(|preview| preview.length) {
+        // FFmpeg says that a screenshot is a very short video.
+        let length = preview.and_then(|preview| preview.length);
+        if let Some(length) = length.filter(|_| !is_picture) {
             let font = FontId::proportional(12.0);
             let text = painter.layout_no_wrap(minutes(length), font, Color32::WHITE);
             let size = text.size() + vec2(12.0, 6.0);
@@ -602,14 +688,7 @@ impl ClipsWindow {
             }
         }
         if shrink::fits(*size, self.settings.upload_limit_mb) {
-            let hint = "It's small enough. Copy it, then press Ctrl+V in a chat.";
-            if parts::calm_button(ui, Icon::Share, "Copy for Discord", hint).clicked() {
-                self.message = if shell::copy(clip) {
-                    format!("Copied {}. Press Ctrl+V in Discord.", file_name(clip))
-                } else {
-                    format!("Could not copy {}. Please try again.", file_name(clip))
-                };
-            }
+            self.show_copy(ui, clip, "Copy for Discord");
         } else {
             let hint = "Makes a smaller copy that you can send in a chat";
             let shrink = ui.add_enabled_ui(free, |ui| {
@@ -621,6 +700,23 @@ impl ClipsWindow {
                 self.shrink_next = Some(clip.clone());
             }
         }
+        self.show_dots(ui, clip);
+    }
+
+    /// Draws the button that copies the file.
+    fn show_copy(&mut self, ui: &mut Ui, file: &Path, text: &str) {
+        let hint = "Copies the file. Then press Ctrl+V in a chat.";
+        if parts::calm_button(ui, Icon::Share, text, hint).clicked() {
+            self.message = if shell::copy(file) {
+                format!("Copied {}. Press Ctrl+V in Discord.", file_name(file))
+            } else {
+                format!("Could not copy {}. Please try again.", file_name(file))
+            };
+        }
+    }
+
+    /// Draws the three dots on the right, with a menu behind them.
+    fn show_dots(&mut self, ui: &mut Ui, clip: &Path) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let dots = Button::new("•••").frame_when_inactive(false);
             let (more, _) = MenuButton::from_button(dots).ui(ui, |ui| self.show_more(ui, clip));
@@ -771,19 +867,19 @@ fn is_chosen(ui: &Ui, card: Rect) -> bool {
 }
 
 /// Draws the name of a day and how many clips it has.
-fn show_day(ui: &mut Ui, place: Rect, name: &str, clips: usize) {
+fn show_day(ui: &mut Ui, place: Rect, name: &str, count: &str) {
     let place = place.with_max_y(place.top() + DAY_TEXT);
     let line = Layout::left_to_right(Align::Center);
     let inside = UiBuilder::new().max_rect(place).layout(line);
     let mut ui = ui.new_child(inside);
     ui.label(style::thick(name).size(16.0));
-    ui.weak(number_of_clips(clips));
+    ui.weak(count);
 }
 
-/// Like `1 clip` or `3 clips`.
-fn number_of_clips(count: usize) -> String {
+/// Like `1 clip` or `3 screenshots`.
+fn number_of(count: usize, what: &str) -> String {
     let s = if count == 1 { "" } else { "s" };
-    format!("{count} clip{s}")
+    format!("{count} {what}{s}")
 }
 
 /// How many bytes of `clips` count for the storage limit. `None` if there is no limit, or if the
@@ -851,8 +947,8 @@ mod tests {
         assert_eq!(size(50_000), "0.0 MB");
         assert_eq!(size(1_073_741_823), "1073.7 MB");
         assert_eq!(size(50 * crate::BYTES_PER_GB), "50.0 GB");
-        assert_eq!(number_of_clips(1), "1 clip");
-        assert_eq!(number_of_clips(0), "0 clips");
+        assert_eq!(number_of(1, "clip"), "1 clip");
+        assert_eq!(number_of(0, "screenshot"), "0 screenshots");
     }
 
     #[test]

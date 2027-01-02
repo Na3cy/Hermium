@@ -12,14 +12,17 @@ use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 /// `shrink::unfinished_name`.
 const UNFINISHED: &str = ".mp4.unfinished";
 
+/// How the name of a screenshot ends.
+const PICTURE: &str = "png";
+
 /// The first word of the name of a clip that is not from a game.
 pub const NO_GAME: &str = "Clip";
 
 /// How the name of a small version for Discord ends.
 pub const SMALL: &str = "-small";
 
-/// A video in the clips folder. If the file changes, it counts as a different clip, so the clip
-/// list knows that it needs a new picture.
+/// A video or a screenshot in the clips folder. If the file changes, it counts as a different clip,
+/// so the clip list knows that it needs a new picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Clip {
     pub path: PathBuf,
@@ -35,7 +38,7 @@ pub struct Clip {
 pub enum RenameError {
     #[error("a name can't be empty, end with a dot, or have any of these: \\ / : * ? \" < > |")]
     BadName,
-    #[error("there already is a clip with that name")]
+    #[error("there already is a file with that name")]
     Taken,
     #[error("there still is a small version of an older clip with that name")]
     SmallTaken,
@@ -82,19 +85,39 @@ pub fn games(clips: &[Clip]) -> Vec<String> {
 
 /// All videos in the clips folder and in the folders of the games, the newest first.
 pub fn list(folder: &Path) -> Vec<Clip> {
-    let mut clips = videos(folder, None);
+    files_of(folder, "mp4")
+}
+
+/// The same for the screenshots, and for the pictures you saved in the trim window.
+pub fn screenshots(folder: &Path) -> Vec<Clip> {
+    files_of(folder, PICTURE)
+}
+
+/// Whether this is a screenshot, and not a video.
+pub fn is_picture(file: &Path) -> bool {
+    has_kind(file, PICTURE)
+}
+
+fn has_kind(file: &Path, kind: &str) -> bool {
+    file.extension()
+        .is_some_and(|end| end.eq_ignore_ascii_case(kind))
+}
+
+/// Everything that ends with this `kind`, in the clips folder and in the folders of the games.
+fn files_of(folder: &Path, kind: &str) -> Vec<Clip> {
+    let mut clips = files_in(folder, kind, None);
     for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         if file.path().is_dir() {
             let game = file.file_name().to_string_lossy().into_owned();
-            clips.extend(videos(&file.path(), Some(&game)));
+            clips.extend(files_in(&file.path(), kind, Some(&game)));
         }
     }
     clips.sort_by(|a, b| b.saved.cmp(&a.saved).then_with(|| a.path.cmp(&b.path)));
     clips
 }
 
-/// The videos in just this folder. A folder that can't be read counts as empty.
-fn videos(folder: &Path, game: Option<&str>) -> Vec<Clip> {
+/// The ones in just this folder. A folder that can't be read counts as empty.
+fn files_in(folder: &Path, kind: &str, game: Option<&str>) -> Vec<Clip> {
     let Ok(files) = std::fs::read_dir(folder) else {
         return Vec::new();
     };
@@ -102,8 +125,8 @@ fn videos(folder: &Path, game: Option<&str>) -> Vec<Clip> {
         .filter_map(Result::ok)
         .filter_map(|file| {
             let (path, about) = (file.path(), file.metadata().ok()?);
-            let is_video = about.is_file() && path.extension()?.eq_ignore_ascii_case("mp4");
-            is_video.then_some(Clip {
+            let is_one = about.is_file() && has_kind(&path, kind);
+            is_one.then_some(Clip {
                 path,
                 size: about.len(),
                 saved: about.modified().ok()?,
@@ -242,17 +265,23 @@ fn big_name(small: &str) -> Option<&str> {
 
 /// Gives a clip another name. Never replaces another file, and never takes the name of a deleted
 /// clip if its small version is still there: shrinking this clip would replace that one. For the
-/// same reason, it doesn't take the name that the small version of another clip gets.
+/// same reason, it doesn't take the name that the small version of another clip gets. A screenshot
+/// has no small version.
 pub fn rename(clip: &Path, new: &str) -> Result<(), RenameError> {
     let new = new.trim();
     if new.is_empty() || new.ends_with('.') || !new.chars().all(allowed_in_name) {
         return Err(RenameError::BadName);
     }
-    let path = clip.with_file_name(format!("{new}.mp4"));
+    let is_picture = is_picture(clip);
+    let kind = if is_picture { PICTURE } else { "mp4" };
+    let path = clip.with_file_name(format!("{new}.{kind}"));
     // "Ace" and "ace" are the same file for Windows, so that is not another clip.
     let same_file = name(clip).to_lowercase() == new.to_lowercase();
     if !same_file && path.exists() {
         return Err(RenameError::Taken);
+    }
+    if is_picture {
+        return Ok(std::fs::rename(clip, &path)?);
     }
     if !same_file && shrink::small_name(&path).exists() {
         return Err(RenameError::SmallTaken);
@@ -309,6 +338,10 @@ mod tests {
         let games: Vec<Option<String>> = list(&folder).into_iter().map(|clip| clip.game).collect();
         assert_eq!(games, [None, None, Some("VALORANT".to_string()), None]);
         assert_eq!(newest(&folder), Some(folder.join("ace.mp4")));
+
+        save(&folder.join("VALORANT").join("ace-picture.PNG"), 600);
+        let names: Vec<String> = screenshots(&folder).iter().map(|p| name(&p.path)).collect();
+        assert_eq!(names, ["ace-picture", "screenshot-1"]);
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(list(&folder), []);
         assert_eq!(newest(&folder), None);
@@ -548,6 +581,20 @@ mod tests {
         // OBS names its videos like this.
         let names = ClipName::parse("{date} {time}").unwrap();
         assert!(!has_our_name(&clip("2026-12-22 14-20-55"), &names));
+    }
+
+    #[test]
+    fn a_screenshot_with_a_new_name_is_still_a_screenshot() {
+        let folder = folder("rename-picture");
+        let picture = folder.join("Screenshot 1.png");
+        std::fs::write(&picture, "one").unwrap();
+        std::fs::write(folder.join("win.png"), "two").unwrap();
+        std::fs::write(folder.join("ace.mp4"), "a clip").unwrap();
+        assert!(matches!(rename(&picture, "Win"), Err(RenameError::Taken)));
+        rename(&picture, "ace").unwrap(); // the clip with that name is another file
+        assert_eq!(std::fs::read(folder.join("ace.png")).unwrap(), b"one");
+        assert_eq!(std::fs::read(folder.join("ace.mp4")).unwrap(), b"a clip");
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

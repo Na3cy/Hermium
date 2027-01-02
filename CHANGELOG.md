@@ -16,6 +16,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
 - Copy your last clip for Discord with a hotkey, the new `copy_hotkey` setting. If the clip is too big, Hermium
   shrinks it first. Then press Ctrl+V in a chat.
+- **Screenshots** at the top of **My clips...** shows your screenshots, and the pictures you saved in the trim window. You
+  can open, copy, rename and delete them there.
 - Deleted the wrong clip in **My clips...**? Click **Undo** at the bottom, and it comes back from the Recycle Bin.
 - Reporting a bug is easier: **Copy for a report** in the settings, under App, copies your versions of Windows, Hermium
   and FFmpeg, your graphics card and your screens. Hermium sends nothing by itself.
