@@ -39,7 +39,7 @@ Version 1 is done when:
 - [x] Show or hide the mouse cursor in recordings
 - [x] Constant or variable frame rate
 - [x] Quality presets (Low, Standard, High) plus custom resolution, fps and bitrate
-- [x] Aspect ratio: match the screen, or force one (16:9 or 4:3)
+- [x] Aspect ratio: match the screen, or force one (16:9 or 4:3), or stretch 4:3 to 16:9
 - [x] Choose which monitor to record, by name and size in the settings window
 
 ### Phase 2: Fallback for PCs without a supported encoder (medium)

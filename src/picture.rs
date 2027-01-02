@@ -1,8 +1,9 @@
 //! The size and shape of the recorded picture.
 //!
 //! A clip has the shape of the screen, or a shape you choose. A chosen shape cuts the same amount
-//! off both sides (or off the top and the bottom), so there are never black bars. Windows Graphics
-//! Capture does the cutting and the shrinking on the graphics card.
+//! off both sides (or off the top and the bottom), so there are never black bars. The shape "stretched"
+//! cuts nothing, and makes the picture wider. Windows Graphics Capture does the cutting and the
+//! resizing on the graphics card.
 
 use crate::settings::AspectRatio;
 
@@ -54,14 +55,25 @@ pub fn picture(
         screen_height - high - top,
     ];
 
+    // Stretching only makes the picture wider. A wider screen than 16:9 would get squashed.
+    let wider = even(high * 16 / 9);
+    let stretch = shape == AspectRatio::Stretched && wider > width;
+    let (width, shape) = if stretch {
+        (wider, (16, 9))
+    } else {
+        (width, (width, high))
+    };
     // The chosen height in the shape of what is left. Smaller sizes keep that shape.
-    let with_height = |height: u64| (even(height * width / high), height);
-    let with_width = |width_wanted: u64| (even(width_wanted), even(width_wanted * high / width));
-    let mut size = height.map(|height| with_height(u64::from(height)));
+    let with_height = |height: u64| (even(height * shape.0 / shape.1), height);
+    let with_width =
+        |width_wanted: u64| (even(width_wanted), even(width_wanted * shape.1 / shape.0));
+    let mut size = height
+        .map(|height| with_height(u64::from(height)))
+        .or(stretch.then_some((width, even(high))));
     if let (Some((wide, tall)), Some(max)) = (size, limits.pixels)
         && wide * tall > max
     {
-        size = Some(with_height(even((max * high / width).isqrt())));
+        size = Some(with_height(even((max * shape.1 / shape.0).isqrt())));
     }
     if let Some(max) = limits.width
         && size.map_or(width, |(wide, _)| wide) > max
@@ -205,5 +217,28 @@ mod tests {
     fn a_missing_screen_size_does_not_crash() {
         let picture = picture((0, 0), Some(1080), AspectRatio::Classic, Limits::default());
         assert_eq!(picture.size, Some((1080, 1080)));
+    }
+
+    #[test]
+    fn a_stretched_game_gets_as_wide_as_you_see_it() {
+        let stretched = |screen, height, limits| {
+            let picture = picture(screen, height, AspectRatio::Stretched, limits);
+            assert_eq!(picture.crop, [0; 4]); // nothing is missing
+            picture.size
+        };
+        let none = Limits::default();
+        assert_eq!(stretched((1280, 960), Some(1080), none), Some((1920, 1080)));
+        assert_eq!(stretched((1280, 960), None, none), Some((1706, 960)));
+        assert_eq!(stretched((1680, 1050), Some(720), none), Some((1280, 720)));
+        assert_eq!(stretched((1280, 961), None, none), Some((1708, 960)));
+        // The processor makes as many pixels as with any other 16:9 picture.
+        let limits = Limits {
+            pixels: Some(1280 * 720),
+            width: Some(4096),
+        };
+        assert_eq!(stretched((1280, 960), Some(720), limits), Some((1280, 720)));
+        // These are 16:9 or wider already.
+        assert_eq!(stretched((1920, 1080), None, none), None);
+        assert_eq!(stretched(ULTRAWIDE, Some(1080), none), Some((2580, 1080)));
     }
 }

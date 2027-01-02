@@ -21,6 +21,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   and FFmpeg, your graphics card and your screens. Hermium sends nothing by itself.
 - Favorites in **My clips...**: click the star on a clip. **Favorites** at the top shows only those, and the storage limit
   never deletes them.
+- Do you play in a stretched resolution, like 1280 x 960? Choose **Stretched to 16:9** under **Shape** in the settings,
+  and your clips look like your game does. Before, they were 4:3.
 - **My clips...** looks calmer. The play button and the empty star are only there when the mouse or the keyboard is on a
   clip, and a favorite has a green star. The buttons have icons, and no box until the mouse is on them.
 - Turn your microphone off and on with a hotkey, the new `microphone_hotkey` setting. While it is off, Hermium closes
