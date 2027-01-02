@@ -1988,6 +1988,10 @@ fn target<'a>(
         return Ok(None);
     }
     let Some(games) = games else {
+        // It also records your screen if Windows doesn't say which programs are open.
+        if let Ok(running) = games::running_programs() {
+            tell_about_recorder(settings, &running);
+        }
         return Ok(Some(SCREEN));
     };
     let mut running = games::running_programs()?;

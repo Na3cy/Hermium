@@ -25,8 +25,9 @@ struct Seen {
     told: Vec<String>,
 }
 
-/// Call this at every check while no game runs. Returns a recorder that you should hear about now, and
-/// remembers that you did, also after Hermium starts again.
+/// Call this at every check while no game runs, or while Hermium doesn't look for games. Returns a
+/// recorder that you should hear about now, and remembers that you did, also after Hermium starts
+/// again.
 pub fn to_tell(running: &[String]) -> Option<&'static str> {
     let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
     let seen = seen.get_or_insert_with(|| {
