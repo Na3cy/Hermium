@@ -285,7 +285,8 @@ fn shrink_args(clip: &Path, bitrate: Option<u64>, output: &Path, encoder: Encode
     }
     args.extend(["-movflags", "+faststart"].map(String::from)); // starts playing right away
     // Only the first sound track, which has everything. The ? is for clips without sound.
-    args.extend(["-map", "0:v:0", "-map", "0:a:0?", "-c:a", "aac", "-b:a"].map(String::from));
+    args.extend(["-map", "0:v:0", "-map", "0:a:0?"].map(String::from));
+    args.extend(["-af", ffmpeg::SOUND_IN_TIME, "-c:a", "aac", "-b:a"].map(String::from));
     args.push(format!("{SOUND_BITRATE}k"));
     args.extend(["-f", "mp4"].map(String::from)); // the unfinished file has another ending
     args.push(output.display().to_string());
@@ -462,7 +463,7 @@ mod tests {
         assert!(args(1000).contains("fps=min(30\\,source_fps)"));
         assert!(!args(2000).contains("fps="));
         assert!(args(2000).contains("-b:v 2000k -maxrate 3000k -bufsize 4000k"));
-        assert!(args(2000).contains("-map 0:v:0 -map 0:a:0?"));
+        assert!(args(2000).contains("-map 0:v:0 -map 0:a:0? -af aresample=async=1"));
         assert!(args(2000).ends_with("b.mp4"));
         let card = "-init_hw_device d3d11va=nvidia:,vendor_id=0x10de -hwaccel d3d11va -hwaccel_device nvidia";
         assert!(args(5000).contains(card));

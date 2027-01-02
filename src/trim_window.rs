@@ -453,7 +453,8 @@ impl TrimWindow {
         let away = |at: &f64| (at - now).abs();
         let Some(&best) = (moments.iter()).min_by(|a, b| away(a).total_cmp(&away(b))) else {
             self.say_problem(
-                "This part is too short to take out. Make it at least 3 seconds long.".to_string(),
+                "This is too short. Make this part or the next one at least 3 seconds long."
+                    .to_string(),
             );
             return;
         };

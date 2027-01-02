@@ -1321,7 +1321,7 @@ fn update_status<'a>(
         let long = recorded.as_ref().and_then(|r| r.long.as_ref()?.running());
         let mut text = status(start, long).text(settings.clip_seconds);
         if sound::is_microphone_off() && !settings.microphone.is_empty() {
-            text.push_str("\nYour microphone is off"); // easy to forget
+            text = status::with_microphone_off(&text);
         }
         tray::show_status(&text);
     }
