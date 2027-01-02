@@ -101,7 +101,8 @@ rate, 30-second clips, the PC's sound and the microphone. Only one app ran at a 
 
    For Medal use `-App Medal`. Without `-Game` it counts right away, for example with no game open.
 4. Play. It counts only while the game runs, stops after 5 minutes of game time (`-Seconds` to
-   change it), and prints the average, the highest moment and which programs used it.
+   change it), and prints the average, the highest moment and which programs used it. It also says
+   how much of the processor the app used. We have no numbers from a game for that yet.
 
 To check Hermium against its 150 MB limit at the hardest moments (starting, saving, shrinking, the
 settings window), use `.\scripts\check-ram.ps1` instead. It needs no game.
