@@ -34,6 +34,7 @@ mod message_box; // the code in message_box.rs
 mod mic_test; // the code in mic_test.rs
 mod new_version; // the code in new_version.rs
 mod parts; // the code in parts.rs
+mod pc; // the code in pc.rs
 mod per_game_card; // the code in per_game_card.rs
 mod picture; // the code in picture.rs
 mod pieces; // the code in pieces.rs

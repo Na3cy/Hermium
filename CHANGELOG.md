@@ -17,6 +17,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Copy your last clip for Discord with a hotkey, the new `copy_hotkey` setting. If the clip is too big, Hermium
   shrinks it first. Then press Ctrl+V in a chat.
 - Deleted the wrong clip in **My clips...**? Click **Undo** at the bottom, and it comes back from the Recycle Bin.
+- Reporting a bug is easier: **Copy for a report** in the settings, under App, copies your versions of Windows, Hermium
+  and FFmpeg, your graphics card and your screens. Hermium sends nothing by itself.
 - Favorites in **My clips...**: click the star on a clip. **Favorites** at the top shows only those, and the storage limit
   never deletes them.
 - **My clips...** looks calmer. The play button and the empty star are only there when the mouse or the keyboard is on a

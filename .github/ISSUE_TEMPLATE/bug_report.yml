@@ -23,25 +23,16 @@ body:
     attributes:
       label: Log file
       description: Right-click Hermium's tray icon, choose **Open settings**, then **Open log folder**, and drag `hermium.log` in here. This page is public, so read the file first. Your Windows user folder is already left out, but the names of your games, clips and microphone are in it.
-  - type: input
-    id: version
+  - type: textarea
+    id: pc
     attributes:
-      label: Hermium version or commit
-      placeholder: "0.1.0 or a commit hash"
-  - type: input
-    id: windows
-    attributes:
-      label: Windows version
-      placeholder: "Windows 11 24H2"
+      label: Your PC
+      description: Right-click Hermium's tray icon, choose **Open settings**, then **App**, click **Copy for a report**, and paste it here. If Hermium doesn't start, fill it in by hand.
+      placeholder: |
+        Hermium 0.1.0
+        Windows 11 Professional 25H2, build 26200
+        Graphics: NVIDIA GeForce RTX 4070 (driver 581.29)
+        Screens: Main screen (2560 × 1440), the fastest at 165 Hz
+        FFmpeg: 9.1
     validations:
       required: true
-  - type: input
-    id: gpu
-    attributes:
-      label: Graphics card and driver version
-      placeholder: "NVIDIA RTX 4070, driver 581.29"
-  - type: input
-    id: ffmpeg
-    attributes:
-      label: FFmpeg version
-      description: Run `ffmpeg -version` and paste the first line.

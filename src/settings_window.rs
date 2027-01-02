@@ -13,7 +13,9 @@ use crate::settings::{
     AspectRatio, Codec, FrameRateMode, Look, MAX_DING, MAX_VOLUME, PcSound, QualityPreset,
     Resolution, Settings,
 };
-use crate::{games, hotkey_page, log, parts, per_game_card, screens, shell, sound, style, window};
+use crate::{
+    games, hotkey_page, log, parts, pc, per_game_card, screens, shell, sound, style, window,
+};
 use eframe::egui::{
     self, Align, Align2, Button, ComboBox, CornerRadius, DragValue, FontId, Frame, Image, Label,
     Layout, Margin, Rect, Response, RichText, Role, Sense, Slider, Stroke, StrokeKind, TextStyle,
@@ -326,7 +328,7 @@ impl SettingsWindow {
     /// For when something doesn't work.
     fn help(&mut self, ui: &mut Ui) {
         parts::header(ui, "Help");
-        let (mut open_log, mut reset) = (false, false);
+        let (mut open_log, mut copy, mut reset) = (false, false, false);
         parts::card(ui, |ui| {
             let about = "Add the file hermium.log to your bug report. It tells what Hermium did.";
             open_log = parts::button_row(
@@ -336,11 +338,22 @@ impl SettingsWindow {
                 130.0,
                 "Open log folder",
             );
+            let about = "Your versions of Windows, Hermium and FFmpeg, your graphics card and your \
+                         screens. Paste it in your bug report.";
+            copy = parts::button_row(ui, "About your PC", about, 130.0, "Copy for a report");
             let about = "Fills in the default settings everywhere. Nothing changes until you save.";
             reset = parts::button_row(ui, "Start over", about, 130.0, "Reset settings");
         });
         if open_log && !shell::open(&log::folder()) {
             self.message = "Could not open the folder.".to_string();
+        }
+        if copy {
+            self.message = if shell::copy_text(&pc::details()) {
+                "Copied. Paste it in your bug report with Ctrl+V."
+            } else {
+                "Not copied, please try again."
+            }
+            .to_string();
         }
         if reset {
             self.reset();

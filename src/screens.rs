@@ -71,7 +71,7 @@ fn refresh_rate(display: &DISPLAY_DEVICEW) -> Option<u32> {
 }
 
 /// What Windows says about output `number` of the graphics cards, or `None` after the last one.
-fn display(number: u32) -> Option<DISPLAY_DEVICEW> {
+pub fn display(number: u32) -> Option<DISPLAY_DEVICEW> {
     let mut device = DISPLAY_DEVICEW {
         cb: u32::try_from(size_of::<DISPLAY_DEVICEW>()).unwrap_or(0),
         ..Default::default()
