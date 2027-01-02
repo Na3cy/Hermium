@@ -17,9 +17,9 @@
 
 # The exact FFmpeg build Hermium bundles. To update it, see "Updating the bundled FFmpeg"
 # in docs/installer.md: all three lines change together.
-$ffmpegRelease = "autobuild-2026-12-19-13-21"
-$ffmpegName = "ffmpeg-n9.1-55-g7b14643730-win64-lgpl-9.1"
-$ffmpegSha256 = "e123b7ecb2d6f438d4baed288a32531f4f12f8df6105a198876e808e036bb525"
+$ffmpegRelease = "autobuild-2026-12-31-12-43"
+$ffmpegName = "ffmpeg-n9.1-70-g8012bd6348-win64-lgpl-9.1"
+$ffmpegSha256 = "77988d8ca79e8b082519000915e348938d7669e4d1e9f64abfc0d8ee4e02ee93"
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue" # downloads are much faster without the progress bar
