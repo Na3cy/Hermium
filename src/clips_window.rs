@@ -750,8 +750,9 @@ impl ClipsWindow {
         let is_ready = |clip: &&Clip| self.previews.iter().any(|seen| seen.clip == **clip);
         if let Some(clip) = visible.iter().find(|clip| !is_ready(clip)) {
             let path = clip.path.clone();
+            let scaling = window.pixels_per_point();
             let work = Work::start(window, move || {
-                let picture = trim::picture(&path, PICTURE_AT).ok();
+                let picture = trim::picture(&path, PICTURE_AT, scaling).ok();
                 Ok::<Found, String>((picture, shrink::length(&path).ok()))
             });
             self.loading = Some((clip.clone(), work));
