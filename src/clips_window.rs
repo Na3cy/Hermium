@@ -763,7 +763,9 @@ impl ClipsWindow {
 fn is_chosen(ui: &Ui, card: Rect) -> bool {
     let focused = ui.memory(Memory::focused);
     let focused = focused.and_then(|id| ui.ctx().read_response(id));
-    let keyboard = focused.is_some_and(|button| card.contains(button.rect.center()));
+    // Only the part you can see: the search box can be above a card that is scrolled under it.
+    let seen = card.intersect(ui.clip_rect());
+    let keyboard = focused.is_some_and(|button| seen.contains(button.rect.center()));
     keyboard || ui.rect_contains_pointer(card)
 }
 
