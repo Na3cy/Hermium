@@ -16,6 +16,7 @@ mod clip_name; // the code in clip_name.rs
 mod clips; // the code in clips.rs
 mod clips_window; // the code in clips_window.rs
 mod close; // the code in close.rs
+mod controller; // the code in controller.rs
 mod day; // the code in day.rs
 mod ding; // the code in ding.rs
 mod disk; // the code in disk.rs
@@ -40,6 +41,7 @@ mod per_game_card; // the code in per_game_card.rs
 mod picture; // the code in picture.rs
 mod pieces; // the code in pieces.rs
 mod player; // the code in player.rs
+mod playstation; // the code in playstation.rs
 mod popup_window; // the code in popup_window.rs
 mod recorders; // the code in recorders.rs
 mod recycle_bin; // the code in recycle_bin.rs

@@ -101,7 +101,7 @@ impl Page {
             Page::Hotkeys => (
                 Icon::Hotkeys,
                 "Hotkeys",
-                "For example Alt+F8, or Mouse4 for a side button of your mouse.",
+                "For example Alt+F8, Mouse4 on a mouse, or PadView+PadRB on a controller.",
             ),
             Page::Video => (
                 Icon::Video,
