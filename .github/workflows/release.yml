@@ -1,8 +1,9 @@
 # Builds the installer on GitHub's Windows machines with installer/build.ps1.
 #
-# - Run by hand (Actions tab, "Release", "Run workflow"): builds the installer and keeps it
-#   as a download on the run's page for 7 days. Nothing is released. Use it to test.
-# - Push a tag like v0.1.0 or v0.1.0-beta.1: also makes a draft GitHub release with the
+# - Run by hand (Actions tab, "Release", "Run workflow"): builds the installer, proves where it
+#   comes from, and keeps it as a download on the run's page for 7 days. Nothing is released.
+#   Use it to test.
+# - Push a tag like v0.1.0 or v0.1.0-beta.1: does the same, and also makes a draft GitHub release with the
 #   installer, the FFmpeg source code and their SHA-256 attached. Nothing is public until
 #   someone presses Publish on the draft. The tag must match the version in Cargo.toml.
 # - A pull request that changes the installer or this file: builds the installer the same
@@ -82,12 +83,34 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  prove:
+    name: Prove where the files come from
+    # GitHub signs a note that says: this file was built here, from this commit. Anyone can check a
+    # download with it, see CODE_SIGNING.md. The notes are in a public list, and stay there. So
+    # this doesn't run for pull requests.
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    needs: installer
+    runs-on: ubuntu-latest
+    # Like the next job, this one runs none of our code.
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: hermium-installer
+          path: release
+
+      - uses: actions/attest@v4
+        with:
+          subject-path: release/*
+
   draft:
     name: Make a draft release
     # Only for tags. This is the only job that may change the repository, and it runs none of
     # our code: it only uploads the files the build job made.
     if: startsWith(github.ref, 'refs/tags/')
-    needs: installer
+    needs: [installer, prove]
     runs-on: ubuntu-latest
     permissions:
       contents: write

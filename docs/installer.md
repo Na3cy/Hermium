@@ -80,7 +80,8 @@ which runs `build.ps1` on a Windows machine.
 
 - **To test a build:** on the Actions tab, open "Release" and press "Run workflow". The
   installer, the FFmpeg source code and `SHA256SUMS.txt` can be downloaded from the run's
-  page for 7 days. Nothing is released.
+  page for 7 days. Nothing is released. GitHub does sign a note about the files, in a public
+  list ([CODE_SIGNING.md](../CODE_SIGNING.md) says what that is for).
 - **To make a release:**
   1. Set the version in `Cargo.toml` (for example `0.1.0-beta.1`), then run `cargo check`
      so `Cargo.lock` gets the new version too. Commit both files in a pull request. CI
