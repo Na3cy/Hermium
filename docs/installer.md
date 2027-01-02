@@ -62,11 +62,11 @@ SHA-256 is checked on every run, so a damaged or different file is never used.
 
 `build.ps1` always bundles one exact FFmpeg build from
 [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases), set by three lines
-at the top of the script. BtbN removes old daily builds after a while, so when the
-download fails, or to get a newer FFmpeg:
+at the top of the script. BtbN removes old daily builds after about two weeks, but keeps the
+last build of every month much longer. So when the download fails, or to get a newer FFmpeg:
 
 1. Open the [releases page](https://github.com/BtbN/FFmpeg-Builds/releases) and pick a
-   dated release (`autobuild-...`, not `latest`).
+   dated release (`autobuild-...`, not `latest`), best the last one of a month.
 2. In its `checksums.sha256` file, find the line for the `win64-lgpl` zip of the FFmpeg
    version you want (not `shared`, not `gpl`). Hermium needs FFmpeg 8.1 or newer.
 3. Copy the release tag into `$ffmpegRelease`, the file name without `.zip` into
