@@ -11,10 +11,10 @@
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
-use crate::clips;
+use crate::{clips, screens};
 use serde::Deserialize;
 use std::cmp::Reverse;
-use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -97,13 +97,26 @@ pub fn in_front<'a>(games: &'a [Game], running: &[String], playing: &str) -> Opt
     if !games.iter().any(another) {
         return None;
     }
+    // SAFETY: only asks Windows for the window in front.
+    let program = program_of(unsafe { GetForegroundWindow() })?;
+    games.iter().find(|game| game.is_called(&program))
+}
+
+/// The name of the program in front if its window fills a whole screen, like a game does.
+pub fn filling_the_screen() -> Option<String> {
+    // SAFETY: only asks Windows for the window in front.
+    let window = unsafe { GetForegroundWindow() };
+    screens::is_filled_by(window).then(|| program_of(window))?
+}
+
+/// The name of the program that `window` belongs to, or `None` if Windows doesn't say.
+fn program_of(window: HWND) -> Option<String> {
     let mut id = 0;
-    // SAFETY: asks Windows for the window in front and the number of its program. `id` is a valid
-    // place for the answer. Without a window, it stays 0.
-    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &raw mut id) };
-    let program = self::running().ok()?.into_iter().find(|p| p.id == id)?;
-    let program = [program.name];
-    games.iter().find(|game| game.runs(&program))
+    // SAFETY: asks Windows for the number of the program. `id` is a valid place for the answer.
+    // Without a window, it stays 0.
+    unsafe { GetWindowThreadProcessId(window, &raw mut id) };
+    let program = running().ok()?.into_iter().find(|p| p.id == id)?;
+    Some(program.name)
 }
 
 /// The name of the folder for the clips of a game. Windows doesn't allow every letter in it, so

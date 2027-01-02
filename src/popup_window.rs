@@ -66,6 +66,8 @@ const SHOW_AFTER_MS: u32 = 150;
 /// Hides the popup again.
 const HIDE_TIMER: usize = 2;
 const HIDE_AFTER_MS: u32 = 5000;
+/// The same for a popup that you can click to do something, so you have time to read it and get there.
+const HIDE_LATER_MS: u32 = 20_000;
 /// A popup that comes this soon after a warning says the warning too, so you can still read it.
 const WARNING_TIME: Duration = Duration::from_millis(HIDE_AFTER_MS as u64);
 
@@ -100,6 +102,8 @@ struct Popup {
     /// Stay until the next popup, instead of going away after a few seconds.
     stays: bool,
     ding: Ding,
+    /// What a click on it asks the main thread to do, if anything.
+    click: Option<i32>,
     /// Which colors it has.
     look: Look,
     /// The last warning, and when it came.
@@ -112,6 +116,7 @@ static POPUP: Mutex<Popup> = Mutex::new(Popup {
     monitor: 0,
     stays: false,
     ding: Ding::Never,
+    click: None,
     look: Look::Gray,
     warning: None,
 });
@@ -155,21 +160,34 @@ pub fn use_look(look: Look) {
 /// Shows `text` for a few seconds on the screen that is recorded. Replaces the popup that is
 /// there now.
 pub fn show(monitor: u32, icon: Icon, text: &str, ding: Ding) {
-    replace(monitor, icon, text, false, ding, false);
+    replace(monitor, icon, text, false, ding, false, None);
+}
+
+/// Shows `text` for longer, and a click on it asks the main thread to do `action`.
+pub fn show_to_click(monitor: u32, icon: Icon, text: &str, action: i32) {
+    replace(monitor, icon, text, false, Ding::Never, false, Some(action));
 }
 
 /// Shows a problem you should know about. If another popup comes right after it, like "Recording"
 /// when Hermium starts during a game, that one says the problem too.
 pub fn warn(monitor: u32, text: &str) {
-    replace(monitor, Icon::Warning, text, false, Ding::Never, true);
+    replace(monitor, Icon::Warning, text, false, Ding::Never, true, None);
 }
 
 /// Shows `text` until the next popup. Use it for work that ends with a popup too.
 pub fn show_until_next(monitor: u32, icon: Icon, text: &str) {
-    replace(monitor, icon, text, true, Ding::Never, false);
+    replace(monitor, icon, text, true, Ding::Never, false, None);
 }
 
-fn replace(monitor: u32, icon: Icon, text: &str, stays: bool, ding: Ding, warns: bool) {
+fn replace(
+    monitor: u32,
+    icon: Icon,
+    text: &str,
+    stays: bool,
+    ding: Ding,
+    warns: bool,
+    click: Option<i32>,
+) {
     let window = WINDOW.load(Ordering::Relaxed) as HWND;
     if window.is_null() {
         return;
@@ -196,6 +214,7 @@ fn replace(monitor: u32, icon: Icon, text: &str, stays: bool, ding: Ding, warns:
         monitor,
         stays,
         ding,
+        click,
         look: popup.look,
     };
     drop(popup);
@@ -287,9 +306,13 @@ unsafe extern "system" fn on_message(
                 KillTimer(window, HIDE_TIMER);
                 ShowWindow(window, SW_HIDE);
             }
-            // A click closes it.
+            // A click closes it, and some popups do something then.
             WM_LBUTTONUP => {
                 ShowWindow(window, SW_HIDE);
+                let click = POPUP.lock().unwrap_or_else(PoisonError::into_inner).click;
+                if let Some(action) = click {
+                    crate::tray::send_to_main(action);
+                }
             }
             WM_PAINT => paint(window),
             _ => return DefWindowProcW(window, message, wparam, lparam),
@@ -337,7 +360,12 @@ fn show_window(window: HWND) {
         );
         InvalidateRect(window, null(), 0); // draw the new text
         if !popup.stays {
-            SetTimer(window, HIDE_TIMER, HIDE_AFTER_MS, None);
+            let time = if popup.click.is_some() {
+                HIDE_LATER_MS
+            } else {
+                HIDE_AFTER_MS
+            };
+            SetTimer(window, HIDE_TIMER, time, None);
         }
     }
 }

@@ -4,6 +4,7 @@
 //! That way, all the memory a window needs is given back as soon as it closes.
 //! It reads settings.json, lets you change it, and writes it back when you press Save.
 
+use crate::ask_game;
 use crate::clip_name::ClipName;
 use crate::folder_picker::{self, Choice};
 use crate::icons::Icon;
@@ -14,9 +15,9 @@ use crate::settings::{
 };
 use crate::{games, hotkey_page, log, parts, per_game_card, screens, shell, sound, style, window};
 use eframe::egui::{
-    self, Align, Align2, Button, ComboBox, CornerRadius, DragValue, FontId, Frame, Image, Label,
-    Layout, Margin, Rect, Response, RichText, Role, Sense, Slider, Stroke, StrokeKind, TextStyle,
-    TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
+    self, Align, Align2, Button, ComboBox, CornerRadius, DragValue, Event, FontId, Frame, Image,
+    Label, Layout, Margin, Rect, Response, RichText, Role, Sense, Slider, Stroke, StrokeKind,
+    TextStyle, TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -59,6 +60,7 @@ pub fn run() -> Result<(), String> {
     window.microphones = sound::microphones();
     window.screens = screens::labels();
     window.games = known_games();
+    window.look_for_question();
     window::run("Hermium settings", [900.0, 760.0], move |ui| {
         window.show(ui);
     })
@@ -141,6 +143,8 @@ struct SettingsWindow {
     screens: Vec<String>,
     /// The names of the games Hermium knows by itself, from A to Z.
     games: Vec<String>,
+    /// A program Hermium asks about: is it a game it should record?
+    question: Option<String>,
     /// The warning if settings.json could not be read, because saving would lose what is in it.
     broken: Option<String>,
     /// What to tell the person, next to the Save button.
@@ -180,6 +184,7 @@ impl SettingsWindow {
             mic_test: None,
             screens: Vec::new(),
             games: Vec::new(),
+            question: None,
             broken: None,
             message,
         }
@@ -188,6 +193,10 @@ impl SettingsWindow {
     /// Draws the window. Runs again every time something changes.
     fn show(&mut self, ui: &mut Ui) {
         self.use_chosen_folder();
+        // The popup with a question brings this window to the front if it is open already.
+        if ui.input(|input| input.events.contains(&Event::WindowFocused(true))) {
+            self.look_for_question();
+        }
         if self.page != Page::Sound {
             self.mic_test = None; // the microphone is only open while you see it
         }
@@ -615,7 +624,81 @@ impl SettingsWindow {
         });
     }
 
+    /// Shows the page with the question if there is a new one.
+    fn look_for_question(&mut self) {
+        let question = ask_game::question().filter(|program| self.should_ask(program));
+        if question.is_some() && question != self.question {
+            self.page = Page::Games;
+        }
+        self.question = question;
+    }
+
+    /// Not if you turned the questions off, or if you added the game yourself in the meantime.
+    fn should_ask(&self, program: &str) -> bool {
+        let games = games::list(&self.saved.extra_games).unwrap_or_default();
+        let known = games.iter().any(|game| game.is_called(program));
+        self.broken.is_none() && self.saved.ask_about_games && !known
+    }
+
+    /// Asks about a game that Hermium doesn't know.
+    fn ask(&mut self, ui: &mut Ui, program: &str) {
+        parts::header(ui, "Is this a game?");
+        let mut answer: Option<fn(&mut Settings, &str)> = None;
+        parts::card(ui, |ui| {
+            let about = "It filled your screen for a while, and Hermium doesn't know it yet. Record it \
+                         from now on?";
+            parts::tall_row(ui, program, about, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add(style::main_button(ui, "Yes")).clicked() {
+                        answer = Some(|settings, program| {
+                            settings.extra_games.push(program.to_string());
+                        });
+                    }
+                    if ui.button("No").clicked() {
+                        answer = Some(|_, _| ());
+                    }
+                    if ui.button("Never ask again").clicked() {
+                        answer = Some(|settings, _| settings.ask_about_games = false);
+                    }
+                })
+                .response // not a button, or a screen reader would call it like the program
+            });
+        });
+        if let Some(answer) = answer
+            && self.answer(|settings| answer(settings, program), &Settings::file_path())
+        {
+            ask_game::answered();
+        }
+    }
+
+    /// Saves the answer right away. Other things you changed still wait for the Save button. Returns
+    /// whether it worked.
+    fn answer(&mut self, change: impl Fn(&mut Settings), file: &Path) -> bool {
+        let mut saved = self.saved.clone();
+        change(&mut saved);
+        if let Err(error) = save(&saved, file, false) {
+            self.message = format!("Not saved: {error}");
+            return false;
+        }
+        let mut games = lines(&self.extra_games);
+        let new = saved.extra_games.iter().skip(self.saved.extra_games.len());
+        games.extend(new.cloned());
+        self.extra_games = games.join("\n");
+        change(&mut self.settings);
+        self.message = if saved == self.saved {
+            String::new()
+        } else {
+            SAVED.to_string()
+        };
+        self.saved = saved;
+        self.question = None;
+        true
+    }
+
     fn games(&mut self, ui: &mut Ui) {
+        if let Some(program) = self.question.clone() {
+            self.ask(ui, &program);
+        }
         parts::header(ui, "When to record");
         let settings = &mut self.settings;
         // Without game detection, Hermium doesn't look for games. So everything about games is off.
@@ -658,6 +741,14 @@ impl SettingsWindow {
             parts::tall_row(ui, "Games that Hermium doesn't know", about, |ui| {
                 ui.add_enabled(on, parts::big_field(&mut self.extra_games, 3))
             });
+            let off = (!on).then_some("Turn on \"Record only while a game is open\" to use this");
+            parts::switch_row(
+                ui,
+                "Ask about other games",
+                "Once for a program that filled your screen for 3 minutes, and never while you play.",
+                &mut settings.ask_about_games,
+                off,
+            );
         });
 
         parts::header(ui, "Games with their own length or quality");
@@ -1290,5 +1381,56 @@ mod tests {
             assert_eq!(window.extra_games, "A.exe");
             assert!(!window.changed());
         }
+    }
+
+    #[test]
+    fn an_old_question_goes_away() {
+        let ask = |settings| SettingsWindow::new(settings, String::new()).should_ask("New.exe");
+        assert!(ask(Settings::default()));
+        assert!(!ask(Settings {
+            extra_games: vec!["new".to_string()],
+            ..Settings::default()
+        }));
+        assert!(!ask(Settings {
+            ask_about_games: false,
+            ..Settings::default()
+        }));
+        assert!(!SettingsWindow::new(Settings::default(), String::new()).should_ask("cs2.exe"));
+        assert!(!SettingsWindow::broken("Careful!".to_string()).should_ask("New.exe"));
+    }
+
+    #[test]
+    fn an_answer_is_saved_without_your_other_changes() {
+        let folder = std::env::temp_dir().join(format!("hermium-answer-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("settings.json");
+        let settings = Settings {
+            extra_games: vec!["A.exe".to_string()],
+            ..Settings::default()
+        };
+        let mut window = SettingsWindow::new(settings, String::new());
+        window.question = Some("B.exe".to_string());
+        window.settings.clip_seconds = 77; // not saved yet
+        window.extra_games.push_str("\nMine.exe"); // the same
+
+        let yes = |settings: &mut Settings| settings.extra_games.push("B.exe".to_string());
+        assert!(window.answer(yes, &file));
+        let text = std::fs::read_to_string(&file).unwrap();
+        let on_disk = Settings::from_json(&text).unwrap();
+        assert_eq!(on_disk.extra_games, ["A.exe", "B.exe"]);
+        assert_ne!(on_disk.clip_seconds, 77);
+        assert_eq!(window.extra_games, "A.exe\nMine.exe\nB.exe");
+        assert_eq!(window.settings.clip_seconds, 77);
+        assert!(window.changed());
+        assert_eq!(window.question, None);
+        window.undo();
+        assert_eq!(window.extra_games, "A.exe\nB.exe");
+        assert!(!window.changed());
+
+        // "No" changes nothing, so there is nothing to tell.
+        window.question = Some("C.exe".to_string());
+        assert!(window.answer(|_| (), &file));
+        assert!(!window.changed() && window.message.is_empty());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

@@ -62,6 +62,9 @@ pub struct Settings {
     /// Your own games to add to the list, by program name, for example `["MyGame.exe"]`.
     /// You can find the name in Task Manager, on the Details tab.
     pub extra_games: Vec<String>,
+    /// Ask about a program that isn't in the list and filled the whole screen for a few minutes, once
+    /// for each program and never while you play.
+    pub ask_about_games: bool,
     /// Games that get their own clip length or quality.
     pub per_game: Vec<GameSettings>,
     /// "low", "standard", "high" or "custom". Custom uses `resolution`, `fps` and
@@ -332,6 +335,7 @@ impl Default for Settings {
             game_detection: true,
             desktop_mode: false,
             extra_games: Vec::new(),
+            ask_about_games: true,
             per_game: Vec::new(),
             quality_preset: QualityPreset::default(),
             resolution: Resolution::default(),

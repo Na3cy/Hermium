@@ -9,6 +9,7 @@
 // can read what Hermium prints while you work on it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ask_game; // the code in ask_game.rs
 mod clip_grid; // the code in clip_grid.rs
 mod clip_list; // the code in clip_list.rs
 mod clip_name; // the code in clip_name.rs
@@ -59,6 +60,7 @@ mod undo; // the code in undo.rs
 mod wave; // the code in wave.rs
 mod window; // the code in window.rs
 
+use ask_game::UnknownWatch;
 use encoder::Encoder;
 use games::Game;
 use hotkey::{Hotkey, HotkeyError};
@@ -1176,7 +1178,7 @@ fn record(
     let mut started = Instant::now(); // when FFmpeg was last started
     let mut crashes = Crashes::default();
     let mut warned = false; // so a problem is reported once, not every 2 seconds
-    let mut watches = (FrontWatch::default(), HiddenWatch::default());
+    let mut watches = Watches::new();
     let mut picture = PictureWatch::default();
     let mut game_place = ScreenWatch::default();
     let mut playing = String::new(); // the game that is being recorded, or "your screen"
@@ -1753,6 +1755,23 @@ impl ScreenWatch {
     }
 }
 
+/// Everything that notices something about the games while Hermium runs.
+struct Watches {
+    front: FrontWatch,
+    hidden: HiddenWatch,
+    unknown: UnknownWatch,
+}
+
+impl Watches {
+    fn new() -> Watches {
+        Watches {
+            front: FrontWatch::default(),
+            hidden: HiddenWatch::default(),
+            unknown: UnknownWatch::new(),
+        }
+    }
+}
+
 /// How many checks in a row another game must be in front before Hermium switches to it: about 20
 /// seconds. Starting again empties the buffer, so a short look at another game must not do it.
 const FRONT_CHECKS: u32 = 10;
@@ -1953,7 +1972,7 @@ fn sources(settings: &Settings, game: Option<&Game>) -> Vec<Source> {
 fn target<'a>(
     games: Option<&'a [Game]>,
     playing: &str,
-    (front, hidden): &mut (FrontWatch, HiddenWatch),
+    watches: &mut Watches,
     asked: &Asked,
     settings: &Settings,
 ) -> std::io::Result<Option<&'a str>> {
@@ -1965,12 +1984,14 @@ fn target<'a>(
         return Ok(Some(SCREEN));
     };
     let mut running = games::running_programs()?;
-    hidden.leave_out(games, &mut running, playing, |game| {
-        game_windows(game).is_none_or(|windows| !windows.is_empty())
-    });
+    watches
+        .hidden
+        .leave_out(games, &mut running, playing, |game| {
+            game_windows(game).is_none_or(|windows| !windows.is_empty())
+        });
     let name = |game: &'a Game| game.name.as_str();
     let in_front = games::in_front(games, &running, playing).map(name);
-    let other = front.check(in_front, playing, switch);
+    let other = watches.front.check(in_front, playing, switch);
     if switch && other.is_none() {
         log::say("Not switched: no other game is in front.");
         popup(
@@ -1981,7 +2002,26 @@ fn target<'a>(
         );
     }
     let game = other.or_else(|| games::find_running(games, &running, playing).map(name));
+    if settings.ask_about_games
+        && let Some(program) = watches.unknown.check(games, game.is_some())
+    {
+        ask_about_game(settings, &program);
+    }
     Ok(game.or(settings.desktop_mode.then_some(SCREEN)))
+}
+
+/// Asks if Hermium should record `program` from now on. The answer is in the settings window.
+fn ask_about_game(settings: &Settings, program: &str) {
+    log::say(&format!(
+        "{program} filled the screen for a while, and Hermium doesn't know it."
+    ));
+    if settings.show_popups {
+        let text = format!(
+            "Record {}?\nHermium doesn't know this game yet. Click here to choose",
+            games::folder_name(program)
+        );
+        popup_window::show_to_click(settings.monitor, Icon::Games, &text, OPEN_SETTINGS);
+    }
 }
 
 /// Ends FFmpeg and waits until it is gone.

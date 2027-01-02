@@ -100,6 +100,7 @@ section of its own, between Clips and Video: **Hotkeys**.
 | `bookmark_hotkey` | Hotkeys, "Long recordings" | Set a bookmark | A hotkey | Marks a moment in a long recording, so you can jump to it later. |
 | `desktop_mode` | Games, "When to record" | Record your screen when no game is open | A switch | It switches to the game when one starts. That begins a new recording, so save your clip first. |
 | `record_session` | Games, "When to record" | Record every game from start to end | A switch | A long recording each time you play. About 5.5 GB an hour, and nothing deletes it for you. |
+| `ask_about_games` | Games, "Your own games" | Ask about other games | A switch | Once for a program that filled your screen for 3 minutes, and never while you play. |
 | `per_game` | Games, in a card of its own | Games with their own length or quality | A row for each game, with a list for the length, a list for the quality and a button to remove it. Under them, a list to add a game | With a length or quality of its own. |
 
 - The four hotkeys are off until you choose one. An empty one says so, and a filled one has a button
