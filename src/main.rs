@@ -1988,6 +1988,12 @@ fn target<'a>(
     Ok(game.or(settings.desktop_mode.then_some(SCREEN)))
 }
 
+/// Ends FFmpeg and waits until it is gone.
+fn end(ffmpeg: &mut Child) {
+    let _ = ffmpeg.kill(); // it may have just stopped by itself, which is fine
+    let _ = ffmpeg.wait();
+}
+
 /// Says once that another recorder is open too.
 fn tell_about_recorder(settings: &Settings, running: &[String]) {
     if let Some(recorder) = recorders::to_tell(running) {
@@ -2001,12 +2007,6 @@ fn tell_about_recorder(settings: &Settings, running: &[String]) {
             Ding::Never,
         );
     }
-}
-
-/// Ends FFmpeg and waits until it is gone.
-fn end(ffmpeg: &mut Child) {
-    let _ = ffmpeg.kill(); // it may have just stopped by itself, which is fine
-    let _ = ffmpeg.wait();
 }
 
 /// Stops the recording, if there is one. What was recorded can still be saved.

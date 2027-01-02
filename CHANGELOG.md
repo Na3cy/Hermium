@@ -12,6 +12,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Leave your friends in Discord out of your clips: choose **Everything except Discord** in the settings, under Sound.
   The game and your music stay. It works for the Discord app on Windows 11, not for Discord in a browser.
 - Record only the game's sound, without your music and voice chat: choose **Only the game** in the settings, under Sound.
+- Hermium tells you once if Medal or OBS is open too. Two recorders need more memory, and a hotkey works in only one
+  of them.
 - A clip that is small enough for Discord has **Copy for Discord** in **My clips...**. Click it, and paste the clip in
   a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
 - Copy your last clip for Discord with a hotkey, the new `copy_hotkey` setting. If the clip is too big, Hermium
@@ -25,8 +27,6 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   the microphone and your clips have no voice. In Discord and in the game, your friends still hear you.
 - Hermium can tell you when there is a new version: once with a popup, and with a line in the tray menu that opens the
   download page. Turn on **Tell me about new versions** in the settings, under App. It then looks on GitHub once a day.
-- Hermium tells you once if Medal or OBS is open too. Two recorders need more memory, and a hotkey works in only one
-  of them.
 - Test your microphone in the settings, under **Sound**: click **Test**, and you hear yourself live while you talk, as
   loud as in your clips. A bar shows what Hermium hears. You can change the volume while you listen. Nothing is saved.
 
