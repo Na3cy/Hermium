@@ -89,7 +89,7 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 
 ### Phase 7: Hotkeys and feedback (easy to medium)
 
-- [x] Optional sound when a clip is saved
+- [x] Optional sound when a clip is saved, with a volume of its own
 - [x] Screenshot hotkey, with an on/off switch
 - [x] Extra clip hotkeys, each with its own length (1 second to 1 hour)
 - [x] Tap or hold: one key does two lengths

@@ -16,6 +16,7 @@ mod clips; // the code in clips.rs
 mod clips_window; // the code in clips_window.rs
 mod close; // the code in close.rs
 mod day; // the code in day.rs
+mod ding; // the code in ding.rs
 mod disk; // the code in disk.rs
 mod encoder; // the code in encoder.rs
 mod ffmpeg; // the code in ffmpeg.rs
@@ -39,6 +40,7 @@ mod pieces; // the code in pieces.rs
 mod player; // the code in player.rs
 mod popup_window; // the code in popup_window.rs
 mod recycle_bin; // the code in recycle_bin.rs
+mod registry; // the code in registry.rs
 mod replay; // the code in replay.rs
 mod screens; // the code in screens.rs
 mod screenshot; // the code in screenshot.rs
@@ -198,6 +200,7 @@ fn run() -> Result<(), String> {
     // The popups and the tray icon are a bonus: without them, the hotkeys still work. The
     // popups come early, so they can show the problems below.
     popup_window::use_look(settings.look);
+    ding::use_volume(settings.ding_volume);
     if let Err(error) = popup_window::start() {
         log::problem(&format!("warning: {error}."));
     }
@@ -734,6 +737,7 @@ impl App {
             self.warn(&error.to_string());
         }
         popup_window::use_look(new.look);
+        ding::use_volume(new.ding_volume);
         new_version::use_setting(new.tell_new_version);
         if let Err(error) = create_folder(&new.output_folder) {
             self.warn(&format!("Kept the old clips folder: {error}"));
@@ -1042,6 +1046,7 @@ fn save_long_recordings_later() {
 fn save_long_recordings() -> Result<(), String> {
     let settings = Settings::load().map_err(|error| error.to_string())?;
     popup_window::use_look(settings.look);
+    ding::use_volume(settings.ding_volume);
     if let Err(error) = popup_window::start() {
         log::problem(&format!("warning: {error}."));
     }

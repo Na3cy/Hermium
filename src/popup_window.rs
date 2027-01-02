@@ -14,6 +14,7 @@
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
+use crate::ding::{self, Sound};
 use crate::icons::Icon;
 use crate::settings::Look;
 use crate::style::{self, Colors};
@@ -34,7 +35,6 @@ use windows_sys::Win32::Graphics::Gdi::{
     HDC, InvalidateRect, MONITORINFO, PAINTSTRUCT, ReleaseDC, SelectObject, SetBkMode,
     SetDIBitsToDevice, SetTextColor, TRANSPARENT,
 };
-use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, GetDpiForWindow,
@@ -304,7 +304,11 @@ fn show_window(window: HWND) {
     let popup = POPUP.lock().unwrap_or_else(PoisonError::into_inner);
     let hidden = game_in_fullscreen();
     if popup.ding.plays(hidden) {
-        play(popup.ding);
+        ding::play(if popup.ding == Ding::ErrorWhenHidden {
+            Sound::Problem
+        } else {
+            Sound::Saved
+        });
     }
     if hidden {
         return;
@@ -348,18 +352,6 @@ fn game_in_fullscreen() -> bool {
     // SAFETY: `state` is a valid place for Windows to write to.
     unsafe { SHQueryUserNotificationState(&raw mut state) };
     state == QUNS_RUNNING_D3D_FULL_SCREEN
-}
-
-/// Plays in the background. There is no sound if it is turned off in Windows.
-fn play(ding: Ding) {
-    let sound = if ding == Ding::ErrorWhenHidden {
-        w!("SystemExclamation")
-    } else {
-        w!("Notification.Default")
-    };
-    let flags = SND_ALIAS | SND_ASYNC | SND_NODEFAULT;
-    // SAFETY: the name of the sound is a valid text that lives forever.
-    unsafe { PlaySoundW(sound, null_mut(), flags) };
 }
 
 /// Draws the popup: the background, the icon and the texts.
