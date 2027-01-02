@@ -20,7 +20,9 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GWL_STYLE, GetWindowLongW, GetWindowRect, IsIconic, WS_CAPTION,
+};
 use windows_sys::core::BOOL;
 
 /// The size to use if Windows can't say how big a screen is.
@@ -110,6 +112,33 @@ fn area(window: HWND) -> Option<i64> {
     (found && area > 0).then_some(area)
 }
 
+/// Whether `window` fills a whole screen without a title bar, like a game in fullscreen or
+/// borderless. A normal window never does, also not if it is maximized and the taskbar is hidden.
+pub fn is_filled_by(window: HWND) -> bool {
+    let (mut place, mut info) = (RECT::default(), empty_info());
+    // SAFETY: only asks about a window, and it's fine if that is gone. `place` and `info` are valid
+    // places for Windows to write to.
+    let known = unsafe {
+        let old = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONULL);
+        let known = IsIconic(window) == 0
+            && GetWindowLongW(window, GWL_STYLE).cast_unsigned() & WS_CAPTION != WS_CAPTION
+            && GetWindowRect(window, &raw mut place) != 0
+            && GetMonitorInfoW(monitor, &raw mut info) != 0;
+        SetThreadDpiAwarenessContext(old);
+        known
+    };
+    known && covers(&place, &info.rcMonitor)
+}
+
+/// Whether nothing of `screen` is outside of `window`.
+fn covers(window: &RECT, screen: &RECT) -> bool {
+    window.left <= screen.left
+        && window.top <= screen.top
+        && window.right >= screen.right
+        && window.bottom >= screen.bottom
+}
+
 /// FFmpeg's number for Hermium's screen `number`. The main screen if there is no such screen.
 pub fn capture_index(number: u32) -> u32 {
     let (all, main) = screens();
@@ -172,10 +201,7 @@ pub fn labels() -> Vec<String> {
 
 /// Reads physical pixels even if Windows is scaling the interface.
 fn pixel_size(monitor: HMONITOR) -> Option<(u32, u32)> {
-    let mut info = MONITORINFO {
-        cbSize: u32::try_from(size_of::<MONITORINFO>()).unwrap_or(0),
-        ..Default::default()
-    };
+    let mut info = empty_info();
     // SAFETY: `info` is a valid place for Windows to write to. The thread gets its old setting
     // back afterwards.
     let found = unsafe {
@@ -189,6 +215,14 @@ fn pixel_size(monitor: HMONITOR) -> Option<(u32, u32)> {
     let width = u32::try_from(screen.right - screen.left).unwrap_or(0);
     let height = u32::try_from(screen.bottom - screen.top).unwrap_or(0);
     (found && width > 0 && height > 0).then_some((width, height))
+}
+
+/// For Windows to write in what it knows about a screen.
+fn empty_info() -> MONITORINFO {
+    MONITORINFO {
+        cbSize: u32::try_from(size_of::<MONITORINFO>()).unwrap_or(0),
+        ..Default::default()
+    }
 }
 
 /// Where in Windows' list of `count` screens Hermium's screen `number` is, when the main screen
@@ -252,6 +286,21 @@ mod tests {
         // When Windows lists the main screen first, nothing changes.
         assert_eq!(windows_index(0, 2, 0), 0);
         assert_eq!(windows_index(1, 2, 0), 1);
+    }
+
+    #[test]
+    fn a_game_covers_all_of_its_screen() {
+        let place = |left, top, right, bottom| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let second = place(1920, 0, 3840, 1080);
+        assert!(covers(&second, &second));
+        assert!(covers(&place(1919, -1, 3841, 1081), &second)); // some games are a bit bigger
+        assert!(!covers(&place(1920, 0, 3840, 1040), &second)); // the taskbar is free
+        assert!(!covers(&place(0, 0, 1920, 1080), &second));
     }
 
     #[test]

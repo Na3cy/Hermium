@@ -76,6 +76,7 @@ Version 1 is done when:
 - [x] Game list as a plain JSON file that anyone can add to
 - [x] Detect when a listed game starts and stops, and start or stop the buffer
 - [x] Add a game by hand (under **Games** in the settings window, or the `extra_games` setting)
+- [x] Ask "Record this game?" after you played a game that isn't in the list
 
 ## After version 1
 
