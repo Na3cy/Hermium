@@ -1104,6 +1104,51 @@ mod tests {
     use crate::settings::{ExtraHotkey, GameSettings};
 
     #[test]
+    fn the_ding_plays_once_when_you_let_go() {
+        use egui::Event;
+        let window = egui::Context::default();
+        let mut percent = 100;
+        let mut frame = |events: Vec<Event>| {
+            let (mut set, mut place) = (false, Rect::NOTHING);
+            let input = egui::RawInput {
+                events,
+                ..egui::RawInput::default()
+            };
+            window
+                .run_ui(input, |ui| {
+                    let slider = volume(ui, &mut percent, MAX_DING, true);
+                    (set, place) = (set || is_set(&slider), slider.rect);
+                })
+                .drop_without_applying_deltas();
+            (set, place, percent)
+        };
+        let (set, place, _) = frame(Vec::new());
+        assert!(!set);
+        let button = |at, pressed| Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let at = |x| pos2(place.left() + x, place.center().y);
+
+        // Drag it: nothing yet, and then once.
+        frame(vec![Event::PointerMoved(at(40.0))]);
+        let (set, _, pressed) = frame(vec![button(at(40.0), true)]);
+        assert!(!set && pressed < 100, "{pressed}");
+        let (set, _, dragged) = frame(vec![Event::PointerMoved(at(60.0))]);
+        assert!(!set && dragged > pressed, "{dragged}");
+        assert!(frame(vec![button(at(60.0), false)]).0);
+        assert!(!frame(Vec::new()).0);
+
+        // One quick click does the same.
+        assert!(!frame(vec![button(at(20.0), true)]).0);
+        let (set, _, clicked) = frame(vec![button(at(20.0), false)]);
+        assert!(set && clicked < pressed, "{clicked}");
+        assert!(!frame(Vec::new()).0);
+    }
+
+    #[test]
     fn games_are_read_one_per_line() {
         assert_eq!(lines(" A.exe \n\n B C.exe\n"), ["A.exe", "B C.exe"]);
         assert_eq!(lines("  \n"), [""; 0]);
@@ -1326,50 +1371,5 @@ mod tests {
             assert_eq!(window.extra_games, "A.exe");
             assert!(!window.changed());
         }
-    }
-
-    #[test]
-    fn the_ding_plays_once_when_you_let_go() {
-        use egui::Event;
-        let window = egui::Context::default();
-        let mut percent = 100;
-        let mut frame = |events: Vec<Event>| {
-            let (mut set, mut place) = (false, Rect::NOTHING);
-            let input = egui::RawInput {
-                events,
-                ..egui::RawInput::default()
-            };
-            window
-                .run_ui(input, |ui| {
-                    let slider = volume(ui, &mut percent, MAX_DING, true);
-                    (set, place) = (set || is_set(&slider), slider.rect);
-                })
-                .drop_without_applying_deltas();
-            (set, place, percent)
-        };
-        let (set, place, _) = frame(Vec::new());
-        assert!(!set);
-        let button = |at, pressed| Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let at = |x| pos2(place.left() + x, place.center().y);
-
-        // Drag it: nothing yet, and then once.
-        frame(vec![Event::PointerMoved(at(40.0))]);
-        let (set, _, pressed) = frame(vec![button(at(40.0), true)]);
-        assert!(!set && pressed < 100, "{pressed}");
-        let (set, _, dragged) = frame(vec![Event::PointerMoved(at(60.0))]);
-        assert!(!set && dragged > pressed, "{dragged}");
-        assert!(frame(vec![button(at(60.0), false)]).0);
-        assert!(!frame(Vec::new()).0);
-
-        // One quick click does the same.
-        assert!(!frame(vec![button(at(20.0), true)]).0);
-        let (set, _, clicked) = frame(vec![button(at(20.0), false)]);
-        assert!(set && clicked < pressed, "{clicked}");
-        assert!(!frame(Vec::new()).0);
     }
 }
