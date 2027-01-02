@@ -13,10 +13,11 @@
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
+use crate::registry::{self, check, wide};
 use std::path::Path;
-use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
+use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows_sys::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
+    HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW,
 };
 
 /// The current user's list of programs that start with Windows.
@@ -78,48 +79,7 @@ fn command_for(exe: &Path) -> String {
 
 /// Reads Hermium's entry, or `None` if there is none.
 fn read_entry() -> Result<Option<String>, StartupError> {
-    let key = wide(RUN_KEY);
-    let name = wide(ENTRY_NAME);
-
-    // First ask only for the size of the entry, then read it into a buffer that big.
-    let mut size: u32 = 0;
-    // SAFETY: both names are zero-terminated and live until the call returns. Null
-    // data and type pointers are allowed and mean "only tell me the size".
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            key.as_ptr(),
-            name.as_ptr(),
-            RRF_RT_REG_SZ,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            &raw mut size,
-        )
-    };
-    if status == ERROR_FILE_NOT_FOUND {
-        return Ok(None);
-    }
-    check(status).map_err(StartupError::Read)?;
-
-    let units = usize::try_from(size).map_err(|_| too_big(StartupError::Read))?;
-    let mut buffer = vec![0u16; units.div_ceil(2)];
-    // SAFETY: `buffer` holds `size` bytes, and `size` tells Windows how much room there is.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            key.as_ptr(),
-            name.as_ptr(),
-            RRF_RT_REG_SZ,
-            std::ptr::null_mut(),
-            buffer.as_mut_ptr().cast(),
-            &raw mut size,
-        )
-    };
-    check(status).map_err(StartupError::Read)?;
-
-    // The text ends at the first zero.
-    let length = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
-    Ok(Some(String::from_utf16_lossy(&buffer[..length])))
+    registry::read_text(RUN_KEY, ENTRY_NAME).map_err(StartupError::Read)
 }
 
 /// Adds Hermium's entry, or replaces it if it is already there.
@@ -154,23 +114,6 @@ fn remove_entry() -> Result<(), StartupError> {
         return Ok(());
     }
     check(status).map_err(StartupError::Remove)
-}
-
-/// Text in the form Windows' "W" functions expect: UTF-16, ending with a zero.
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-/// Turns a Windows result code into a Rust error, with Windows' own description.
-fn check(status: WIN32_ERROR) -> Result<(), std::io::Error> {
-    if status == ERROR_SUCCESS {
-        Ok(())
-    } else {
-        Err(i32::try_from(status).map_or_else(
-            |_| std::io::Error::other(format!("Windows error {status}")),
-            std::io::Error::from_raw_os_error,
-        ))
-    }
 }
 
 /// The error for an entry too long to handle, which a real path never is.

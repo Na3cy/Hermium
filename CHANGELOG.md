@@ -23,6 +23,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   clip, and a favorite has a green star. The buttons have icons, and no box until the mouse is on them.
 - Turn your microphone off and on with a hotkey, the new `microphone_hotkey` setting. While it is off, Hermium closes
   the microphone and your clips have no voice. In Discord and in the game, your friends still hear you.
+- Choose how loud the ding is, in the settings under App. You hear it when you change it. The `ding_volume` setting goes
+  from 0 to 200%, and it is also for the sound when something goes wrong.
 - Hermium can tell you when there is a new version: once with a popup, and with a line in the tray menu that opens the
   download page. Turn on **Tell me about new versions** in the settings, under App. It then looks on GitHub once a day.
 - Test your microphone in the settings, under **Sound**: click **Test**, and you hear yourself live while you talk, as

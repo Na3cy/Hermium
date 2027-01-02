@@ -5,12 +5,13 @@
 //! It reads settings.json, lets you change it, and writes it back when you press Save.
 
 use crate::clip_name::ClipName;
+use crate::ding::{self, Sound};
 use crate::folder_picker::{self, Choice};
 use crate::icons::Icon;
 use crate::mic_test::{self, MicTest};
 use crate::settings::{
-    AspectRatio, Codec, FrameRateMode, Look, MAX_VOLUME, PcSound, QualityPreset, Resolution,
-    Settings,
+    AspectRatio, Codec, FrameRateMode, Look, MAX_DING, MAX_VOLUME, PcSound, QualityPreset,
+    Resolution, Settings,
 };
 use crate::{games, hotkey_page, log, parts, per_game_card, screens, shell, sound, style, window};
 use eframe::egui::{
@@ -303,6 +304,7 @@ impl SettingsWindow {
                 &mut settings.clip_sound,
                 no_ding,
             );
+            ding_volume(ui, &mut settings.ding_volume, no_ding);
             parts::switch_row(
                 ui,
                 "Start with Windows",
@@ -602,13 +604,7 @@ impl SettingsWindow {
                 "Choose a microphone first."
             };
             parts::row(ui, "Microphone volume", about, CHOICE, |ui| {
-                // The slider, and the number to the right of it. Together they are `CHOICE` wide.
-                parts::left_to_right(ui, |ui| {
-                    ui.spacing_mut().slider_width = 160.0;
-                    ui.spacing_mut().interact_size.x = 62.0;
-                    let volume = &mut settings.microphone_volume;
-                    ui.add_enabled(on, Slider::new(volume, 0..=MAX_VOLUME).suffix("%"))
-                })
+                volume(ui, &mut settings.microphone_volume, MAX_VOLUME, on)
             });
             let (name, volume) = (&settings.microphone, settings.microphone_volume);
             mic_test::row(ui, &mut self.mic_test, name, volume, CHOICE);
@@ -1002,6 +998,33 @@ fn screen(ui: &mut Ui, screens: &[String], monitor: &mut u32) {
     );
 }
 
+/// A slider for a volume, and the number to the right of it. Together they are `CHOICE` wide.
+fn volume(ui: &mut Ui, percent: &mut u32, most: u32, on: bool) -> Response {
+    parts::left_to_right(ui, |ui| {
+        ui.spacing_mut().slider_width = 160.0;
+        ui.spacing_mut().interact_size.x = 62.0;
+        ui.add_enabled(on, Slider::new(percent, 0..=most).suffix("%"))
+    })
+}
+
+/// `true` once after a change: when you let go of the mouse, or for each press of a key.
+fn is_set(slider: &Response) -> bool {
+    slider.drag_stopped() || (slider.changed() && !slider.dragged())
+}
+
+/// The row for how loud the ding is. You hear it when you let go of the slider.
+fn ding_volume(ui: &mut Ui, percent: &mut u32, off: Option<&str>) {
+    let about =
+        off.unwrap_or("You hear it when you change this. 100% is as loud as Windows plays it.");
+    let slider = parts::row(ui, "Ding volume", about, CHOICE, |ui| {
+        volume(ui, percent, MAX_DING, off.is_none())
+    });
+    if is_set(&slider) {
+        ding::use_volume(*percent);
+        ding::play(Sound::Saved);
+    }
+}
+
 /// The row for the microphone. The chosen one stays in the list when it is not connected.
 fn microphone(ui: &mut Ui, connected: &[String], chosen: &mut String) {
     let special = ["", sound::DEFAULT_MICROPHONE, sound::CALLS_MICROPHONE];
@@ -1066,6 +1089,51 @@ fn lines(text: &str) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::settings::{ExtraHotkey, GameSettings};
+
+    #[test]
+    fn the_ding_plays_once_when_you_let_go() {
+        use egui::Event;
+        let window = egui::Context::default();
+        let mut percent = 100;
+        let mut frame = |events: Vec<Event>| {
+            let (mut set, mut place) = (false, Rect::NOTHING);
+            let input = egui::RawInput {
+                events,
+                ..egui::RawInput::default()
+            };
+            window
+                .run_ui(input, |ui| {
+                    let slider = volume(ui, &mut percent, MAX_DING, true);
+                    (set, place) = (set || is_set(&slider), slider.rect);
+                })
+                .drop_without_applying_deltas();
+            (set, place, percent)
+        };
+        let (set, place, _) = frame(Vec::new());
+        assert!(!set);
+        let button = |at, pressed| Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let at = |x| pos2(place.left() + x, place.center().y);
+
+        // Drag it: nothing yet, and then once.
+        frame(vec![Event::PointerMoved(at(40.0))]);
+        let (set, _, pressed) = frame(vec![button(at(40.0), true)]);
+        assert!(!set && pressed < 100, "{pressed}");
+        let (set, _, dragged) = frame(vec![Event::PointerMoved(at(60.0))]);
+        assert!(!set && dragged > pressed, "{dragged}");
+        assert!(frame(vec![button(at(60.0), false)]).0);
+        assert!(!frame(Vec::new()).0);
+
+        // One quick click does the same.
+        assert!(!frame(vec![button(at(20.0), true)]).0);
+        let (set, _, clicked) = frame(vec![button(at(20.0), false)]);
+        assert!(set && clicked < pressed, "{clicked}");
+        assert!(!frame(Vec::new()).0);
+    }
 
     #[test]
     fn games_are_read_one_per_line() {

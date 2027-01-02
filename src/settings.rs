@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 
 /// The loudest you can make the microphone, in percent.
 pub const MAX_VOLUME: u32 = 1000;
+/// The same for the ding.
+pub const MAX_DING: u32 = 200;
 
 /// Everything you can change. Each field becomes one entry in settings.json.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -87,6 +89,9 @@ pub struct Settings {
     /// Ding when a clip or screenshot is saved while a game is in real fullscreen, where the
     /// popup can't be shown.
     pub clip_sound: bool,
+    /// How loud that ding is, in percent, and also the one when a clip is shrunk and the error sound.
+    /// 100 is how Windows plays them.
+    pub ding_volume: u32,
     /// Record the sound of the PC: the game and everything else you hear.
     pub game_sound: bool,
     /// Which sound of the PC: `everything`, `no_discord` or `only_game` (see `PcSound`).
@@ -343,6 +348,7 @@ impl Default for Settings {
             look: Look::default(),
             show_popups: true,
             clip_sound: true,
+            ding_volume: 100,
             game_sound: true,
             pc_sound: PcSound::default(),
             microphone: String::new(), // nobody is recorded without choosing it
@@ -496,6 +502,7 @@ impl Settings {
             ("fps", self.fps, 1, 240),
             ("bitrate_mbps", self.bitrate_mbps, 1, 200),
             ("microphone_volume", self.microphone_volume, 0, MAX_VOLUME),
+            ("ding_volume", self.ding_volume, 0, MAX_DING),
             ("upload_limit_mb", self.upload_limit_mb, 1, 1000),
             ("storage_limit_gb", self.storage_limit_gb, 0, 10_000),
         ];
