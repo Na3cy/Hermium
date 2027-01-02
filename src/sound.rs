@@ -68,6 +68,8 @@ const SAMPLE_BYTES: u16 = CHANNELS * 2;
 pub const SPARE_SECONDS: u32 = 90;
 /// How often to pick up new sound from Windows, which keeps up to a second for us.
 const PICK_UP: Duration = Duration::from_millis(50);
+/// The same while you hear yourself, where every moment of waiting makes it later.
+const PICK_UP_LIVE: Duration = Duration::from_millis(5);
 /// How long Windows may take to open the sound of some programs. It takes a few milliseconds.
 const OPEN_TIME: Duration = Duration::from_secs(5);
 /// What the Discord app is called. There are two test versions of it.
@@ -566,6 +568,28 @@ fn record(source: &Source, shared: &Shared, tape: &mut Tape<File>) {
     }
 }
 
+/// Listens to `microphone` until `stop`, or until `new_sound` says `false`. It gets every bit of sound
+/// right away, in the form of [`RATE`]. Nothing is kept.
+pub fn listen(
+    microphone: &str,
+    stop: &AtomicBool,
+    new_sound: impl FnMut(&[u8]) -> bool,
+) -> Result<(), SoundError> {
+    let source = Source::Microphone(microphone.to_string());
+    // SAFETY: prepares this thread for talking to Windows' sound system. It is undone below,
+    // after everything that uses it is gone.
+    let ready = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let listened = Device::open(&source).and_then(|device| match device {
+        Some(device) => device.listen(stop, new_sound),
+        None => Err(SoundError::NoMicrophone),
+    });
+    if ready {
+        // SAFETY: undoes the successful call above, on the same thread.
+        unsafe { CoUninitialize() };
+    }
+    listened.map_err(|error| error.explain(&source))
+}
+
 impl Shared {
     fn set_problem(&self, problem: Option<String>) {
         let mut current = self.problem.lock().unwrap_or_else(PoisonError::into_inner);
@@ -750,6 +774,22 @@ impl Device {
         Ok(())
     }
 
+    fn listen(
+        mut self,
+        stop: &AtomicBool,
+        mut new_sound: impl FnMut(&[u8]) -> bool,
+    ) -> Result<(), SoundError> {
+        let mut go_on = true;
+        while go_on && !stop.load(Ordering::Relaxed) {
+            std::thread::sleep(PICK_UP_LIVE);
+            self.take(|_, sound| {
+                go_on = go_on && new_sound(sound);
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
     /// Whether another program has to be left out or recorded alone now. If the game closed, there is
     /// no other one: its recording stops soon, and until then it is just silent.
     fn picks_another(&self) -> std::io::Result<bool> {
@@ -760,6 +800,28 @@ impl Device {
 
     /// Puts all the sound Windows has for us on the tape.
     fn pick_up(&mut self, start: Moment, tape: &mut Tape<File>) -> Result<(), SoundError> {
+        let mut is_new = self.is_new;
+        let picked_up = self.take(|played_at, sound| {
+            // If Windows doesn't know when, it goes right after the last bit.
+            let at = played_at.map_or(tape.written, |moment| moment.samples_since(start));
+            // There is a small gap before the first sound anyway, so start in the right place.
+            // Otherwise it would take many small corrections to get there.
+            if std::mem::take(&mut is_new) {
+                tape.add_exactly_at(at, sound)
+            } else {
+                tape.add_at(at, sound)
+            }
+        });
+        self.is_new = is_new;
+        picked_up
+    }
+
+    /// Takes all the sound Windows has for us. `use_it` gets every bit, and when it was played if
+    /// Windows knows that.
+    fn take(
+        &mut self,
+        mut use_it: impl FnMut(Option<Moment>, &[u8]) -> std::io::Result<()>,
+    ) -> Result<(), SoundError> {
         loop {
             let (mut data, mut count, mut flags, mut played_at) = (std::ptr::null_mut(), 0, 0, 0);
             // SAFETY: all four are valid places for Windows to write to.
@@ -777,11 +839,8 @@ impl Device {
             }
             let bytes = byte_count(i64::from(count));
             let has_flag = |flag: i32| flags & flag.cast_unsigned() != 0;
-            let at = if has_flag(AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0) {
-                tape.written // Windows doesn't know when, so right after the last bit
-            } else {
-                Moment(i64::try_from(played_at).unwrap_or(0)).samples_since(start)
-            };
+            let knows_when = !has_flag(AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0);
+            let at = knows_when.then(|| Moment(i64::try_from(played_at).unwrap_or(0)));
             let sound = if has_flag(AUDCLNT_BUFFERFLAGS_SILENT.0) || data.is_null() {
                 Cow::Owned(vec![0; bytes])
             } else {
@@ -793,16 +852,10 @@ impl Device {
                 }
             };
             self.heard = self.heard || !is_silent(&sound);
-            // There is a small gap before the first sound anyway, so start in the right place.
-            // Otherwise it would take many small corrections to get there.
-            let added = if std::mem::take(&mut self.is_new) {
-                tape.add_exactly_at(at, &sound)
-            } else {
-                tape.add_at(at, &sound)
-            };
+            let used = use_it(at, &sound);
             // SAFETY: gives back exactly what we got above. `data` is not used after this.
             unsafe { self.sound.ReleaseBuffer(count) }?;
-            added?;
+            used?;
         }
     }
 }

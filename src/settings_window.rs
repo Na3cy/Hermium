@@ -7,6 +7,7 @@
 use crate::clip_name::ClipName;
 use crate::folder_picker::{self, Choice};
 use crate::icons::Icon;
+use crate::mic_test::{self, MicTest};
 use crate::settings::{
     AspectRatio, Codec, FrameRateMode, Look, MAX_DISCORD_VOLUME, MAX_VOLUME, PcSound,
     QualityPreset, Resolution, Settings,
@@ -134,6 +135,8 @@ struct SettingsWindow {
     choosing: Option<Receiver<Choice>>,
     /// The names of the connected microphones.
     microphones: Vec<String>,
+    /// The microphone test that is running, or that ran last.
+    mic_test: Option<MicTest>,
     /// Connected screens when the window was opened.
     screens: Vec<String>,
     /// The names of the games Hermium knows by itself, from A to Z.
@@ -174,6 +177,7 @@ impl SettingsWindow {
             saved: settings.clone(),
             settings,
             microphones: Vec::new(),
+            mic_test: None,
             screens: Vec::new(),
             games: Vec::new(),
             broken: None,
@@ -184,6 +188,9 @@ impl SettingsWindow {
     /// Draws the window. Runs again every time something changes.
     fn show(&mut self, ui: &mut Ui) {
         self.use_chosen_folder();
+        if self.page != Page::Sound {
+            self.mic_test = None; // the microphone is only open while you see it
+        }
         style::apply(ui, self.settings.look); // right away, so you see what you choose
         let visuals = ui.visuals();
         let (page, card) = (visuals.panel_fill, visuals.window_fill);
@@ -622,6 +629,8 @@ impl SettingsWindow {
             };
             let volume = &mut settings.microphone_volume;
             volume_row(ui, "Microphone volume", about, on, volume, MAX_VOLUME);
+            let (name, volume) = (&settings.microphone, settings.microphone_volume);
+            mic_test::row(ui, &mut self.mic_test, name, volume, CHOICE);
         });
     }
 
