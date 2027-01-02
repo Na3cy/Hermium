@@ -123,7 +123,8 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 
 ### Phase 10: Clip library and storage (medium)
 
-- [ ] Full library with thumbnails, built on **My clips...** from version 1: also show screenshots
+- [ ] Full library with thumbnails, built on **My clips...** from version 1
+- [x] Screenshots in **My clips...**
 - [x] Search and a game filter in **My clips...**
 - [x] Game name saved in each clip (its title is the name of the file)
 - [x] Favorites (the storage limit never deletes them)

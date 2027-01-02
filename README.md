@@ -33,7 +33,7 @@ Lightweight, open-source instant replay for Windows. Clip your best gaming momen
 - [ ] AMD (AMF) and Intel (QuickSync) hardware encoding
 - [x] Sound: clips have the sound of your PC (the game and everything else you hear)
 - [x] Microphone on its own track (off until you choose one), and a hotkey to turn it off and on
-- [x] Clip list: see all your clips with a picture, and play, trim, shrink, rename or delete them (with **Undo**), and mark your favorites
+- [x] Clip list: see all your clips with a picture, and play, trim, shrink, rename or delete them (with **Undo**), and mark your favorites. **Screenshots** at the top shows your screenshots instead
 - [x] Clips in your screen's shape (no black bars on ultrawide), or a shape you choose (16:9 or 4:3)
 - [x] Choose the screen to record by its name and size in the settings window
 - [x] Screenshot hotkey that saves a PNG of the screen
