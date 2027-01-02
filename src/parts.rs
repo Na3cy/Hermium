@@ -371,7 +371,7 @@ fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
 }
 
 /// The texts of a row with `control` next to them. Also gives back which text the name is.
-fn beside<R>(
+pub fn beside<R>(
     ui: &mut Ui,
     name: &str,
     about: impl Into<RichText>,

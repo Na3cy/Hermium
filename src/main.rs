@@ -30,6 +30,7 @@ mod log; // the code in log.rs
 mod long_recording; // the code in long_recording.rs
 mod memory; // the code in memory.rs
 mod message_box; // the code in message_box.rs
+mod mic_test; // the code in mic_test.rs
 mod new_version; // the code in new_version.rs
 mod parts; // the code in parts.rs
 mod per_game_card; // the code in per_game_card.rs
