@@ -252,13 +252,17 @@ pub enum AspectRatio {
     /// 4:3, the shape of old TVs.
     #[serde(rename = "4:3")]
     Classic,
+    /// 16:9 without cutting: a narrower picture, like 4:3, gets wider. That is how you see a game that
+    /// you play in a stretched resolution.
+    #[serde(rename = "stretched")]
+    Stretched,
 }
 
 impl AspectRatio {
-    /// Width and height of the shape, or `None` for the shape of the screen.
+    /// Width and height of the shape to cut the screen to, or `None` for no cutting.
     pub fn ratio(self) -> Option<(u64, u64)> {
         match self {
-            AspectRatio::Match => None,
+            AspectRatio::Match | AspectRatio::Stretched => None,
             AspectRatio::Wide => Some((16, 9)),
             AspectRatio::Classic => Some((4, 3)),
         }
@@ -762,6 +766,8 @@ mod tests {
         assert_eq!(settings.aspect_ratio.ratio(), Some((4, 3)));
         let wide = Settings::from_json(r#"{ "aspect_ratio": "16:9" }"#).unwrap();
         assert_eq!(wide.aspect_ratio, AspectRatio::Wide);
+        let stretched = Settings::from_json(r#"{ "aspect_ratio": "stretched" }"#).unwrap();
+        assert_eq!(stretched.aspect_ratio, AspectRatio::Stretched);
         assert!(Settings::from_json(r#"{ "aspect_ratio": "21:9" }"#).is_err());
     }
 

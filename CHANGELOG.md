@@ -25,6 +25,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   the microphone and your clips have no voice. In Discord and in the game, your friends still hear you.
 - Hermium can tell you when there is a new version: once with a popup, and with a line in the tray menu that opens the
   download page. Turn on **Tell me about new versions** in the settings, under App. It then looks on GitHub once a day.
+- Do you play in a stretched resolution, like 1280 x 960? Choose **Stretched to 16:9** under **Shape** in the settings,
+  and your clips look like your game does. Before, they were 4:3.
 - Test your microphone in the settings, under **Sound**: click **Test**, and you hear yourself live while you talk, as
   loud as in your clips. A bar shows what Hermium hears. You can change the volume while you listen. Nothing is saved.
 

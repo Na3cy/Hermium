@@ -510,12 +510,13 @@ impl SettingsWindow {
             choice(
                 ui,
                 "Shape",
-                "Another shape than your screen's cuts off the edges.",
+                "16:9 and 4:3 cut off the edges. Stretched is for games you play stretched, like in 4:3.",
                 &mut settings.aspect_ratio,
                 &[
                     (AspectRatio::Match, "Your screen's shape"),
                     (AspectRatio::Wide, "16:9"),
                     (AspectRatio::Classic, "4:3"),
+                    (AspectRatio::Stretched, "Stretched to 16:9"),
                 ],
             );
             parts::switch_row(
