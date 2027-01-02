@@ -69,7 +69,7 @@ pub fn picture(
         |width_wanted: u64| (even(width_wanted), even(width_wanted * shape.1 / shape.0));
     let mut size = height
         .map(|height| with_height(u64::from(height)))
-        .or(stretch.then_some((width, high)));
+        .or(stretch.then_some((width, even(high))));
     if let (Some((wide, tall)), Some(max)) = (size, limits.pixels)
         && wide * tall > max
     {
@@ -230,6 +230,7 @@ mod tests {
         assert_eq!(stretched((1280, 960), Some(1080), none), Some((1920, 1080)));
         assert_eq!(stretched((1280, 960), None, none), Some((1706, 960)));
         assert_eq!(stretched((1680, 1050), Some(720), none), Some((1280, 720)));
+        assert_eq!(stretched((1280, 961), None, none), Some((1708, 960)));
         // The processor makes as many pixels as with any other 16:9 picture.
         let limits = Limits {
             pixels: Some(1280 * 720),
