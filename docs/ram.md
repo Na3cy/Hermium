@@ -62,6 +62,19 @@ The highest numbers on 31 December 2026, for Hermium and everything it starts:
   about a second. That was on the PC with the RTX 5070 [below](#how-we-measured).
 - **Shrinking** a clip while recording at 1080p: 99 MB for a 1080p clip, and 110 MB for a 4K clip.
 
+### Two hours in a row
+
+On 2 January 2027, Hermium recorded a desktop with a moving picture on it for two hours, at 1080p and 60 fps with the
+PC's sound. It saved a clip every 10 minutes, and made a long recording of 20 minutes on the way.
+
+| | In RAM |
+| --- | ---: |
+| First quarter of an hour | 55 MB |
+| Last quarter of an hour | 56 MB |
+
+It went up by about 1 MB in the first hour, and then it stayed the same. We looked every 20 seconds, so the short moments
+of saving a clip aren't in these numbers. All the videos were complete, and the log had no warnings.
+
 ### The known exception
 
 Trim may go over the 150 MB limit while it plays a 4K clip during a recording. With a clip from beta 6 or older, that
