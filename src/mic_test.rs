@@ -119,7 +119,8 @@ impl Shared {
             }
             let sound = volume.change(new, self.volume.load(Ordering::Relaxed));
             let loud = loudest(&sound);
-            if loud < WHISTLE.0 {
+            // Also before the volume, or with a low one it would never be loud enough.
+            if loudest(new).max(loud) < WHISTLE.0 {
                 last_calm = Instant::now();
             }
             // The bar goes up at once and comes down slowly, which is calmer to look at.
