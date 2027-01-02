@@ -16,11 +16,11 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   a chat with Ctrl+V. **Show in folder**, behind the three dots, opens the folder with the clip selected.
 - Copy your last clip for Discord with a hotkey, the new `copy_hotkey` setting. If the clip is too big, Hermium
   shrinks it first. Then press Ctrl+V in a chat.
+- **Screenshots** at the top of **My clips...** shows your screenshots, and the pictures you saved in the trim window. You
+  can open, copy, rename and delete them there.
 - Deleted the wrong clip in **My clips...**? Click **Undo** at the bottom, and it comes back from the Recycle Bin.
 - Favorites in **My clips...**: click the star on a clip. **Favorites** at the top shows only those, and the storage limit
   never deletes them.
-- **Screenshots** at the top of **My clips...** shows your screenshots, and the pictures you saved in the trim window. You
-  can open, copy, rename and delete them there.
 - **My clips...** looks calmer. The play button and the empty star are only there when the mouse or the keyboard is on a
   clip, and a favorite has a green star. The buttons have icons, and no box until the mouse is on them.
 - Turn your microphone off and on with a hotkey, the new `microphone_hotkey` setting. While it is off, Hermium closes

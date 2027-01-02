@@ -644,7 +644,9 @@ impl ClipsWindow {
             let corners = corners.map(|corner| center + corner).to_vec();
             painter.add(Shape::convex_polygon(corners, triangle, Stroke::NONE));
         }
-        if let Some(length) = preview.and_then(|preview| preview.length) {
+        // FFmpeg says that a screenshot is a very short video.
+        let length = preview.and_then(|preview| preview.length);
+        if let Some(length) = length.filter(|_| !is_picture) {
             let font = FontId::proportional(12.0);
             let text = painter.layout_no_wrap(minutes(length), font, Color32::WHITE);
             let size = text.size() + vec2(12.0, 6.0);
@@ -845,9 +847,6 @@ impl ClipsWindow {
         if let Some(clip) = visible.iter().find(|clip| !is_ready(clip)) {
             let path = clip.path.clone();
             let work = Work::start(window, move || {
-                if clips::is_picture(&path) {
-                    return Ok((trim::picture(&path, 0.0).ok(), None));
-                }
                 let picture = trim::picture(&path, PICTURE_AT).ok();
                 Ok::<Found, String>((picture, shrink::length(&path).ok()))
             });
