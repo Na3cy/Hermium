@@ -66,11 +66,16 @@ Name: "{autodesktop}\Hermium"; Filename: "{app}\hermium.exe"; Tasks: desktopicon
 Filename: "{app}\hermium.exe"; Description: "{cm:LaunchProgram,Hermium}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; Only the replay buffer (short pieces of video that are recorded over all the time) and the log.
+; Only the replay buffer (short pieces of video that are recorded over all the time), the log, and
+; what Hermium told or asked you before.
 ; Saved clips (Videos\Hermium, or the output_folder setting) and settings.json are never deleted.
 Type: filesandordirs; Name: "{localappdata}\Hermium\buffer"
 Type: files; Name: "{localappdata}\Hermium\hermium.log"
 Type: files; Name: "{localappdata}\Hermium\hermium.old.log"
+Type: files; Name: "{localappdata}\Hermium\new-version.txt"
+Type: files; Name: "{localappdata}\Hermium\other-recorders.txt"
+Type: files; Name: "{localappdata}\Hermium\asked-games.txt"
+Type: files; Name: "{localappdata}\Hermium\unknown-game.txt"
 Type: dirifempty; Name: "{localappdata}\Hermium"
 
 [Code]

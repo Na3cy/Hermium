@@ -41,6 +41,7 @@ mod picture; // the code in picture.rs
 mod pieces; // the code in pieces.rs
 mod player; // the code in player.rs
 mod popup_window; // the code in popup_window.rs
+mod recorders; // the code in recorders.rs
 mod recycle_bin; // the code in recycle_bin.rs
 mod registry; // the code in registry.rs
 mod replay; // the code in replay.rs
@@ -1996,6 +1997,9 @@ fn target<'a>(
             game_windows(game).is_none_or(|windows| !windows.is_empty())
         });
     let name = |game: &'a Game| game.name.as_str();
+    if games::find_running(games, &running, playing).is_none() {
+        tell_about_recorder(settings, &running);
+    }
     let in_front = games::in_front(games, &running, playing).map(name);
     let other = watches.front.check(in_front, playing, switch);
     if switch && other.is_none() {
@@ -2034,6 +2038,21 @@ fn ask_about_game(settings: &Settings, program: &str) {
 fn end(ffmpeg: &mut Child) {
     let _ = ffmpeg.kill(); // it may have just stopped by itself, which is fine
     let _ = ffmpeg.wait();
+}
+
+/// Says once that another recorder is open too.
+fn tell_about_recorder(settings: &Settings, running: &[String]) {
+    if let Some(recorder) = recorders::to_tell(running) {
+        let title = format!("{recorder} is open too");
+        let rest = "Two recorders need more memory, and a hotkey works in only one of them.";
+        log::say(&format!("{title}. {rest}"));
+        popup(
+            settings,
+            Icon::Warning,
+            &format!("{title}\n{rest}"),
+            Ding::Never,
+        );
+    }
 }
 
 /// Stops the recording, if there is one. What was recorded can still be saved.
