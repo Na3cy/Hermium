@@ -70,6 +70,16 @@ a second, from 1440p on, because it unpacks the whole picture in its full size. 
 show them, and in 4K each one is four times as big as in 1080p. Not many people trim while they record, and Hermium
 gives the memory back when you close Trim. If you change Trim, measure it again and update the table.
 
+### The first time a window opens
+
+The first time you open a window of Hermium after an update, it needs up to 89 MB for about 0.2 seconds. Every time
+after that it is about 36 MB, and around 4 MB once the window is there. While Hermium records at 1080p, that first time
+is about 142 MB in total, so it stays under the limit. In 4K it can be about 197 MB, for that one moment.
+
+It is the graphics driver that gets ready to draw for a program it hasn't seen before. We tried other OpenGL versions,
+no vsync and the driver's own settings, and none of them changed it. Measured on 2 January 2027 on the PC with the
+RTX 5060 Ti, with driver 621.47. The 4K number is that peak added to what a 4K recording uses.
+
 ## How we measured
 
 **PC:** Intel Core i7-14700KF, 32 GB RAM, NVIDIA GeForce RTX 5070 (driver 621.40), Windows 11.
