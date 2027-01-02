@@ -36,6 +36,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   program, and never while you play.
 - Test your microphone in the settings, under **Sound**: click **Test**, and you hear yourself live while you talk, as
   loud as in your clips. A bar shows what Hermium hears. You can change the volume while you listen. Nothing is saved.
+- The trim window shows the bookmarks of a long recording on the timeline. Click one to go there, or press **B** for the
+  next one.
 
 ### Changed
 
