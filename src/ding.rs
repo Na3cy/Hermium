@@ -8,7 +8,7 @@
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
-use crate::registry;
+use crate::registry::{self, Root};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use windows_sys::Win32::Media::Audio::{
@@ -73,7 +73,7 @@ fn play_as_it_is(sound: Sound) {
 /// that Hermium can't change.
 fn changed(sound: Sound, percent: u32) -> Option<Vec<u8>> {
     let key = format!(r"AppEvents\Schemes\Apps\.Default\{}\.Current", sound.name());
-    let file = registry::read_text(&key, "").ok()??;
+    let file = registry::read_text(Root::User, &key, "").ok()??;
     let mut file = std::fs::read(file).ok()?;
     change(&mut file, percent)?;
     Some(file)

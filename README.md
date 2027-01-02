@@ -208,7 +208,8 @@ can't be saved. Changing only the microphone volume doesn't do that.
 
 Hermium keeps a log of what it does in `%LOCALAPPDATA%\Hermium\hermium.log`. Right-click the tray icon,
 choose **Open settings**, and press **Open log folder** to find it. Then
-[open a bug report](https://github.com/Novoah/Hermium/issues/new/choose) and add the file.
+[open a bug report](https://github.com/Novoah/Hermium/issues/new/choose) and add the file. **Copy for a report**,
+next to it, copies what we need to know about your PC, like your graphics card and your version of Windows.
 
 Hermium never sends the log anywhere. Bug reports are public, so your Windows user folder is written as
 `%USERPROFILE%`. The log does have the names of your games, clips and microphone in it, so read it before you

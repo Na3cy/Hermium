@@ -1,5 +1,5 @@
 //! What File Explorer can do with a file, for our own windows: open it, show it in its folder, copy
-//! it, and move it to the Recycle Bin.
+//! it, and move it to the Recycle Bin. Copying text is here too, because it works the same.
 
 // Talking to Windows directly needs `unsafe` Rust: the compiler cannot check
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
@@ -14,7 +14,7 @@ use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
 };
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
-use windows_sys::Win32::System::Ole::CF_HDROP;
+use windows_sys::Win32::System::Ole::{CF_HDROP, CF_UNICODETEXT, CLIPBOARD_FORMAT};
 use windows_sys::Win32::UI::Shell::{
     FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_WANTNUKEWARNING,
     SHFILEOPSTRUCTW, SHFileOperationW, ShellExecuteW,
@@ -69,7 +69,18 @@ fn start(file: &Path, arguments: Option<&[u16]>) -> bool {
 /// Copies `file` like Ctrl+C in File Explorer does, so you can paste it in a chat or a folder.
 /// Returns false if Windows couldn't.
 pub fn copy(file: &Path) -> bool {
-    let list = file_list(file);
+    put(&file_list(file), CF_HDROP)
+}
+
+/// Copies `text`, so you can paste it anywhere. Returns false if Windows couldn't.
+pub fn copy_text(text: &str) -> bool {
+    let letters = text.encode_utf16().chain([0]);
+    let bytes: Vec<u8> = letters.flat_map(u16::to_le_bytes).collect();
+    put(&bytes, CF_UNICODETEXT)
+}
+
+/// Puts `data` on the clipboard, as `kind`.
+fn put(data: &[u8], kind: CLIPBOARD_FORMAT) -> bool {
     // Another program can be busy with the clipboard for a moment, so try a few times.
     let is_open = (0..10).any(|attempt| {
         if attempt > 0 {
@@ -81,16 +92,16 @@ pub fn copy(file: &Path) -> bool {
     if !is_open {
         return false;
     }
-    // SAFETY: the clipboard is open. `memory` is as big as `list`, and only used while it is locked.
+    // SAFETY: the clipboard is open. `memory` is as big as `data`, and only used while it is locked.
     // It belongs to Windows once `SetClipboardData` worked, and to us if it didn't.
     unsafe {
-        let memory = GlobalAlloc(GMEM_MOVEABLE, list.len());
+        let memory = GlobalAlloc(GMEM_MOVEABLE, data.len());
         let place = GlobalLock(memory).cast::<u8>();
         let mut copied = false;
         if !place.is_null() {
-            place.copy_from_nonoverlapping(list.as_ptr(), list.len());
+            place.copy_from_nonoverlapping(data.as_ptr(), data.len());
             GlobalUnlock(memory);
-            copied = EmptyClipboard() != 0 && !SetClipboardData(CF_HDROP.into(), memory).is_null();
+            copied = EmptyClipboard() != 0 && !SetClipboardData(kind.into(), memory).is_null();
         }
         if !copied {
             GlobalFree(memory);

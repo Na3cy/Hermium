@@ -13,7 +13,7 @@
 // code outside Rust, so we promise it is used correctly. It is kept to this file.
 #![allow(unsafe_code)]
 
-use crate::registry::{self, check, wide};
+use crate::registry::{self, Root, check, wide};
 use std::path::Path;
 use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows_sys::Win32::System::Registry::{
@@ -79,7 +79,7 @@ fn command_for(exe: &Path) -> String {
 
 /// Reads Hermium's entry, or `None` if there is none.
 fn read_entry() -> Result<Option<String>, StartupError> {
-    registry::read_text(RUN_KEY, ENTRY_NAME).map_err(StartupError::Read)
+    registry::read_text(Root::User, RUN_KEY, ENTRY_NAME).map_err(StartupError::Read)
 }
 
 /// Adds Hermium's entry, or replaces it if it is already there.

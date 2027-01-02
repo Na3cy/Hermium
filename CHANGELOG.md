@@ -27,6 +27,8 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
   download page. Turn on **Tell me about new versions** in the settings, under App. It then looks on GitHub once a day.
 - Choose how loud the ding is, in the settings under App. You hear it when you change it. The `ding_volume` setting goes
   from 0 to 200%, and it is also for the sound when something goes wrong.
+- Reporting a bug is easier: **Copy for a report** in the settings, under App, copies your versions of Windows, Hermium
+  and FFmpeg, your graphics card and your screens. Hermium sends nothing by itself.
 - Test your microphone in the settings, under **Sound**: click **Test**, and you hear yourself live while you talk, as
   loud as in your clips. A bar shows what Hermium hears. You can change the volume while you listen. Nothing is saved.
 

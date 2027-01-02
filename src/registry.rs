@@ -6,11 +6,26 @@
 
 use std::io::Error;
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
-use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+use windows_sys::Win32::System::Registry::{
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
+};
 
-/// Reads the text called `name` in `key` of the current user, or `None` if there is none. Every key
+/// The two big parts of the registry.
+#[derive(Debug, Clone, Copy)]
+pub enum Root {
+    /// What is different for each user.
+    User,
+    /// What is the same for everyone on this PC.
+    Pc,
+}
+
+/// Reads the text called `name` in `key`, or `None` if there is none. Every key
 /// also has a text without a name: then `name` is empty.
-pub fn read_text(key: &str, name: &str) -> Result<Option<String>, Error> {
+pub fn read_text(root: Root, key: &str, name: &str) -> Result<Option<String>, Error> {
+    let root = match root {
+        Root::User => HKEY_CURRENT_USER,
+        Root::Pc => HKEY_LOCAL_MACHINE,
+    };
     let key = wide(key);
     let name = wide(name);
 
@@ -20,7 +35,7 @@ pub fn read_text(key: &str, name: &str) -> Result<Option<String>, Error> {
     // data and type pointers are allowed and mean "only tell me the size".
     let status = unsafe {
         RegGetValueW(
-            HKEY_CURRENT_USER,
+            root,
             key.as_ptr(),
             name.as_ptr(),
             RRF_RT_REG_SZ,
@@ -39,7 +54,7 @@ pub fn read_text(key: &str, name: &str) -> Result<Option<String>, Error> {
     // SAFETY: `buffer` holds `size` bytes, and `size` tells Windows how much room there is.
     let status = unsafe {
         RegGetValueW(
-            HKEY_CURRENT_USER,
+            root,
             key.as_ptr(),
             name.as_ptr(),
             RRF_RT_REG_SZ,
@@ -50,9 +65,13 @@ pub fn read_text(key: &str, name: &str) -> Result<Option<String>, Error> {
     };
     check(status)?;
 
-    // The text ends at the first zero.
+    Ok(Some(text(&buffer)))
+}
+
+/// Text from Windows, which ends at the first zero.
+pub fn text(buffer: &[u16]) -> String {
     let length = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
-    Ok(Some(String::from_utf16_lossy(&buffer[..length])))
+    String::from_utf16_lossy(&buffer[..length])
 }
 
 /// Text in the form Windows' "W" functions expect: UTF-16, ending with a zero.
@@ -80,9 +99,17 @@ mod tests {
     fn reads_what_windows_keeps() {
         // Every user has this one. Windows fills in the real folder by itself.
         let folders = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders";
-        let videos = read_text(folders, "My Video").unwrap().unwrap();
+        let videos = read_text(Root::User, folders, "My Video").unwrap().unwrap();
         assert!(!videos.is_empty() && !videos.contains('%'), "{videos}");
-        assert!(read_text(folders, "Hermium's test").unwrap().is_none());
-        assert!(read_text(r"Software\Hermium's test", "").unwrap().is_none());
+        assert!(
+            read_text(Root::User, folders, "Hermium's test")
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            read_text(Root::User, r"Software\Hermium's test", "")
+                .unwrap()
+                .is_none()
+        );
     }
 }
