@@ -19,14 +19,14 @@ and Hermium uses [Semantic Versioning](https://semver.org/).
 - Deleted the wrong clip in **My clips...**? Click **Undo** at the bottom, and it comes back from the Recycle Bin.
 - Favorites in **My clips...**: click the star on a clip. **Favorites** at the top shows only those, and the storage limit
   never deletes them.
+- Do you play in a stretched resolution, like 1280 x 960? Choose **Stretched to 16:9** under **Shape** in the settings,
+  and your clips look like your game does. Before, they were 4:3.
 - **My clips...** looks calmer. The play button and the empty star are only there when the mouse or the keyboard is on a
   clip, and a favorite has a green star. The buttons have icons, and no box until the mouse is on them.
 - Turn your microphone off and on with a hotkey, the new `microphone_hotkey` setting. While it is off, Hermium closes
   the microphone and your clips have no voice. In Discord and in the game, your friends still hear you.
 - Hermium can tell you when there is a new version: once with a popup, and with a line in the tray menu that opens the
   download page. Turn on **Tell me about new versions** in the settings, under App. It then looks on GitHub once a day.
-- Do you play in a stretched resolution, like 1280 x 960? Choose **Stretched to 16:9** under **Shape** in the settings,
-  and your clips look like your game does. Before, they were 4:3.
 - Test your microphone in the settings, under **Sound**: click **Test**, and you hear yourself live while you talk, as
   loud as in your clips. A bar shows what Hermium hears. You can change the volume while you listen. Nothing is saved.
 
