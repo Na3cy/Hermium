@@ -404,11 +404,16 @@ fn track_args(sounds: &[Sound]) -> Vec<String> {
     let mut tracks = vec!["0:v".to_string()];
     let mut args = Vec::new();
     if together {
-        let inputs: Vec<String> = kept.iter().map(|track| format!("[0:a:{track}]")).collect();
-        let (count, inputs) = (kept.len(), inputs.concat());
+        let in_time = ffmpeg::SOUND_IN_TIME;
+        let each: Vec<String> = (kept.iter())
+            .map(|track| format!("[0:a:{track}]{in_time}[{track}];"))
+            .collect();
+        let inputs: Vec<String> = kept.iter().map(|track| format!("[{track}]")).collect();
+        let (count, each, inputs) = (kept.len(), each.concat(), inputs.concat());
         // atrim: the sound from just before the start goes away. Copied tracks can skip it, but a new
         // one would start with it, and then its end is missing.
-        let mix = format!("{inputs}amix=inputs={count}:normalize=0,{LIMITER},atrim=start=0[all]");
+        let mix =
+            format!("{each}{inputs}amix=inputs={count}:normalize=0,{LIMITER},atrim=start=0[all]");
         args.extend(["-filter_complex".to_string(), mix]);
         tracks.push("[all]".to_string());
     }
@@ -597,7 +602,9 @@ At least one output file must be specified";
         assert_eq!(args(&[]), "-map 0:v -map 0:a? -c copy"); // a clip without sound
         // The other two together come first, or most players would only play one of them.
         let two = args(&[true, false, true]);
-        assert!(two.contains("[0:a:1][0:a:3]amix=inputs=2:normalize=0"));
+        assert!(two.contains("[0:a:1]aresample=async=1"));
+        assert!(two.contains("[1];[0:a:3]aresample=async=1"));
+        assert!(two.contains("[3];[1][3]amix=inputs=2:normalize=0"));
         assert!(two.contains(",atrim=start=0[all] "));
         assert!(two.contains("-map 0:v -map [all] -map 0:a:1 -map 0:a:3 -c copy -c:a:0 aac"));
         assert!(two.ends_with("-metadata:s:a:0 handler_name=Everything"));
