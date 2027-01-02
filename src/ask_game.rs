@@ -14,10 +14,12 @@ const LONG_ENOUGH: u32 = 90;
 /// never asks while you play, and not when a game changes its window for a moment.
 const GONE: u32 = 3;
 
+/// The program of the desktop. That is a window too, as big as all your screens together.
+const DESKTOP: &str = "explorer.exe";
+
 /// Programs that often fill the whole screen and are no games.
 const NO_GAMES: &[&str] = &[
     // Windows itself
-    "explorer.exe",
     "ApplicationFrameHost.exe", // has the window of many other apps, so its name says nothing
     "LockApp.exe",
     "LogonUI.exe",
@@ -120,6 +122,8 @@ impl UnknownWatch {
 
     /// The same for the program that fills the screen now, if any.
     fn count(&mut self, front: Option<&str>, games: &[Game], recorded: bool) -> Option<String> {
+        // You often see the desktop right after a game, and that is a good moment to ask.
+        let front = front.filter(|front| !front.eq_ignore_ascii_case(DESKTOP));
         let Some(front) = front else {
             self.gone = self.gone.saturating_add(1);
             let ask = self.checks >= LONG_ENOUGH && self.gone >= GONE && !recorded;
@@ -195,6 +199,18 @@ mod tests {
         assert_eq!(check(&mut watch, None, GONE - 1), None);
         assert_eq!(check(&mut watch, None, 1).as_deref(), Some("New.exe"));
         assert_eq!(check(&mut watch, None, 100), None); // only once
+    }
+
+    #[test]
+    fn it_asks_on_the_desktop() {
+        let mut watch = UnknownWatch::default();
+        check(&mut watch, Some("New.exe"), LONG_ENOUGH);
+        assert_eq!(check(&mut watch, Some("explorer.exe"), GONE - 1), None);
+        let asked = check(&mut watch, Some("Explorer.EXE"), 1);
+        assert_eq!(asked.as_deref(), Some("New.exe"));
+        // And it never asks about the desktop itself.
+        assert_eq!(check(&mut watch, Some("explorer.exe"), LONG_ENOUGH), None);
+        assert_eq!(check(&mut watch, None, GONE), None);
     }
 
     #[test]
