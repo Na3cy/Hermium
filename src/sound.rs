@@ -4,7 +4,8 @@
 //! - FFmpeg can't record the PC's own sound on Windows, so Hermium asks Windows for a copy
 //!   of it ("loopback"). This never touches the game, so it is safe with anti-cheat.
 //! - If you don't want Discord in your clips, Windows gives us a copy of everything except Discord.
-//!   If you only want the game, Windows gives us a copy of just the game's sound.
+//!   If you only want the game, Windows gives us a copy of just the game's sound. And Discord can be
+//!   recorded next to it, as a sound of its own.
 //! - The microphone works the same way, next to it. It is only opened if you chose one, and it is closed
 //!   while you turned it off with the hotkey.
 //! - Each sound goes into its own file that works like a loop of tape: the newest seconds are
@@ -185,6 +186,8 @@ pub enum Heard {
     NoDiscord,
     /// Only the game that is called one of these, for example "cs2.exe".
     Only(Vec<String>),
+    /// Only the Discord app. Without it, this is silent.
+    Discord,
 }
 
 /// What to record.
@@ -205,10 +208,18 @@ impl Source {
     /// The file it is recorded into.
     fn file_name(&self) -> &'static str {
         match self {
+            Source::Pc(Heard::Discord) => "discord.pcm",
             Source::Pc(_) => "sound.pcm",
             Source::Microphone(_) => "microphone.pcm",
         }
     }
+}
+
+/// How loud your friends in Discord and your microphone are in clips, in percent.
+#[derive(Debug, Clone, Copy)]
+pub struct Volumes {
+    pub discord: u32,
+    pub microphone: u32,
 }
 
 /// A moment on Windows' precise clock, in units of 100 nanoseconds. Windows uses the same
@@ -299,13 +310,19 @@ impl Sound {
     /// What its track in a clip is called.
     pub fn track_name(&self) -> &'static str {
         match self.source {
+            Source::Pc(Heard::Discord) => "Discord",
             Source::Pc(_) => "PC sound",
             Source::Microphone(_) => "Microphone",
         }
     }
 
-    pub fn is_microphone(&self) -> bool {
-        matches!(self.source, Source::Microphone(_))
+    /// How loud it is in a clip, in percent.
+    pub fn volume(&self, volumes: Volumes) -> u32 {
+        match self.source {
+            Source::Pc(Heard::Discord) => volumes.discord,
+            Source::Pc(_) => 100,
+            Source::Microphone(_) => volumes.microphone,
+        }
     }
 
     /// A good name for the file with the part that belongs in a clip.
@@ -512,7 +529,7 @@ fn byte_count(samples: i64) -> usize {
 }
 
 /// Records until it is told to stop. If the sound device is gone (a headset was unplugged),
-/// it keeps trying, and the missing part becomes silence.
+/// it keeps trying, and the missing part becomes silence. The same goes for Discord while it is closed.
 fn record(source: &Source, shared: &Shared, tape: &mut Tape<File>) {
     // SAFETY: prepares this thread for talking to Windows' sound system. It is undone below,
     // after everything that uses it is gone.
@@ -524,19 +541,25 @@ fn record(source: &Source, shared: &Shared, tape: &mut Tape<File>) {
             let _ = shared.fill(tape); // without it, the end of the clip is silent anyway
             continue;
         }
-        let result = Device::open(source).and_then(|mut device| {
+        let result = Device::open(source).and_then(|device| {
             shared.set_problem(None);
-            device.record(shared, tape)
+            let Some(mut device) = device else {
+                return Ok(false);
+            };
+            device.record(shared, tape)?;
+            Ok(true)
         });
-        if let Err(error) = result {
-            shared.set_problem(Some(error.explain(source).to_string()));
-            // Wait half a second before trying again, but stay quick to stop.
-            for _ in 0..10 {
-                if !shared.stop.load(Ordering::Relaxed) {
-                    std::thread::sleep(PICK_UP);
-                }
+        match result {
+            Ok(true) => continue,
+            Ok(false) => {} // no Discord, which is fine
+            Err(error) => shared.set_problem(Some(error.explain(source).to_string())),
+        }
+        // Wait half a second before trying again, but stay quick to stop.
+        for _ in 0..10 {
+            if !shared.stop.load(Ordering::Relaxed) {
+                std::thread::sleep(PICK_UP);
+                let _ = shared.fill(tape); // if this fails, so does the next try, which says why
             }
-            let _ = shared.fill(tape); // if this fails, so does the next try, which says why
         }
     }
     if ready {
@@ -556,7 +579,10 @@ pub fn listen(
     // SAFETY: prepares this thread for talking to Windows' sound system. It is undone below,
     // after everything that uses it is gone.
     let ready = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-    let listened = Device::open(&source).and_then(|device| device.listen(stop, new_sound));
+    let listened = Device::open(&source).and_then(|device| match device {
+        Some(device) => device.listen(stop, new_sound),
+        None => Err(SoundError::NoMicrophone),
+    });
     if ready {
         // SAFETY: undoes the successful call above, on the same thread.
         unsafe { CoUninitialize() };
@@ -642,8 +668,9 @@ struct Device {
 }
 
 impl Device {
-    /// Opens the microphone you chose, or the device Windows plays sound on right now.
-    fn open(source: &Source) -> Result<Device, SoundError> {
+    /// Opens the microphone you chose, or the device Windows plays sound on right now. `None` if only
+    /// Discord is wanted, and it is closed.
+    fn open(source: &Source) -> Result<Option<Device>, SoundError> {
         let format = WAVEFORMATEX {
             wFormatTag: u16::try_from(WAVE_FORMAT_PCM).unwrap_or(1),
             nChannels: CHANNELS,
@@ -660,8 +687,10 @@ impl Device {
             flags |= AUDCLNT_STREAMFLAGS_LOOPBACK; // a copy of what is played
         }
         let picked = pick(source)?;
-        if picked.is_none() && matches!(source, Source::Pc(Heard::Only(_))) {
-            return Err(SoundError::NoGame);
+        match source {
+            Source::Pc(Heard::Only(_)) if picked.is_none() => return Err(SoundError::NoGame),
+            Source::Pc(Heard::Discord) if picked.is_none() => return Ok(None),
+            _ => {}
         }
         if picked.is_some() {
             flags |= AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
@@ -692,7 +721,7 @@ impl Device {
             }
             let sound = client.GetService()?;
             client.Start()?;
-            Ok(Device {
+            Ok(Some(Device {
                 source: source.clone(),
                 both_ears: BothEars::default(),
                 id: device_id(&device)?,
@@ -703,7 +732,7 @@ impl Device {
                 new_sound,
                 is_new: true,
                 heard: false,
-            })
+            }))
         }
     }
 
@@ -851,6 +880,7 @@ fn pick(source: &Source) -> std::io::Result<Option<Picked>> {
     Ok(match source {
         Source::Pc(Heard::NoDiscord) => games::main_program(&DISCORD)?.map(Picked::Without),
         Source::Pc(Heard::Only(game)) => games::main_program(game)?.map(Picked::Only),
+        Source::Pc(Heard::Discord) => games::main_program(&DISCORD)?.map(Picked::Only),
         Source::Pc(Heard::Everything) | Source::Microphone(_) => None,
     })
 }

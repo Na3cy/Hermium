@@ -9,6 +9,7 @@
 use crate::clip_name::{self, ClipName, ClipNameError};
 use crate::games;
 use crate::hotkey::{Hotkey, HotkeyError};
+use crate::sound::Volumes;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::Write;
@@ -16,6 +17,8 @@ use std::path::{Path, PathBuf};
 
 /// The loudest you can make the microphone, in percent.
 pub const MAX_VOLUME: u32 = 1000;
+/// The same for Discord. Your friends are loud enough by themselves.
+pub const MAX_DISCORD_VOLUME: u32 = 200;
 
 /// Everything you can change. Each field becomes one entry in settings.json.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -91,6 +94,10 @@ pub struct Settings {
     pub game_sound: bool,
     /// Which sound of the PC: `everything`, `no_discord` or `only_game` (see `PcSound`).
     pub pc_sound: PcSound,
+    /// Record the Discord app on a track of its own, so you can mute your friends later.
+    pub discord_track: bool,
+    /// How loud your friends are in clips then, in percent. Used when a clip is saved.
+    pub discord_volume: u32,
     /// The microphone to record: "default" for the one Windows uses, "calls" for the one Windows
     /// uses for calls, or its name, for example "Microphone (USB Audio)". Empty ("") means your
     /// voice is not recorded.
@@ -345,6 +352,8 @@ impl Default for Settings {
             clip_sound: true,
             game_sound: true,
             pc_sound: PcSound::default(),
+            discord_track: false,
+            discord_volume: 100,
             microphone: String::new(), // nobody is recorded without choosing it
             microphone_volume: 100,
             codec: Codec::default(),
@@ -465,6 +474,19 @@ impl Settings {
         }
     }
 
+    /// Whether Discord gets a track of its own. Not if you left it out.
+    pub fn has_discord_track(&self) -> bool {
+        self.game_sound && self.discord_track && self.pc_sound != PcSound::NoDiscord
+    }
+
+    /// How loud the sounds are in clips.
+    pub fn volumes(&self) -> Volumes {
+        Volumes {
+            discord: self.discord_volume,
+            microphone: self.microphone_volume,
+        }
+    }
+
     /// What new clips are called. `check` made sure that `clip_name` can be used.
     pub fn names(&self) -> ClipName {
         ClipName::parse(&self.clip_name).unwrap_or_default()
@@ -495,6 +517,7 @@ impl Settings {
             ("hold_seconds", self.hold_seconds, 0, 3600),
             ("fps", self.fps, 1, 240),
             ("bitrate_mbps", self.bitrate_mbps, 1, 200),
+            ("discord_volume", self.discord_volume, 0, MAX_DISCORD_VOLUME),
             ("microphone_volume", self.microphone_volume, 0, MAX_VOLUME),
             ("upload_limit_mb", self.upload_limit_mb, 1, 1000),
             ("storage_limit_gb", self.storage_limit_gb, 0, 10_000),
@@ -632,6 +655,7 @@ mod tests {
         assert!(Settings::from_json(r#"{ "clip_seconds": 0 }"#).is_err());
         assert!(Settings::from_json(r#"{ "bitrate_mbps": 0 }"#).is_err());
         assert!(Settings::from_json(r#"{ "microphone_volume": 1001 }"#).is_err());
+        assert!(Settings::from_json(r#"{ "discord_volume": 201 }"#).is_err());
         assert!(Settings::from_json(r#"{ "hotkey": "Banana" }"#).is_err());
         assert!(Settings::from_json(r#"{ "screenshot_hotkey": "Banana" }"#).is_err());
     }

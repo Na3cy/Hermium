@@ -104,7 +104,8 @@ use the fallback from Phase 2. Have one of these cards? Please open an issue.
 - [x] Mic test
 - [x] Mono-to-stereo fix for mono microphones
 - [ ] Push-to-talk for the microphone
-- [ ] Separate track for one chosen app (for example a voice chat app)
+- [x] Discord on its own track, with a volume (Windows 11 only)
+- [ ] Separate track for another chosen app
 - [x] Leave the Discord app out of clips (Windows 11 only)
 - [x] Record only the game's sound (Windows 11 only): follows the game and its helper programs, and shows a message if nothing is heard
 - [ ] Per-app capture list with a volume for each source
