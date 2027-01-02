@@ -7,6 +7,17 @@ that changes, this page will say who signs them and how.
 You can still check that a download is the file we published: compare its SHA-256 with
 `SHA256SUMS.txt` on the release page. The README shows how.
 
+From the release after beta 6 on, you can also check that GitHub built the file from this repository,
+and nobody changed it after that. For every release, GitHub signs a note that says which commit the
+files come from. Install the [GitHub CLI](https://cli.github.com), sign in with `gh auth login`, and run
+this in the folder with the download, with the name of your file:
+
+```powershell
+gh attestation verify .\hermium-0.1.0-setup.exe --repo Novoah/Hermium
+```
+
+Windows doesn't know these notes, so it still shows its warning.
+
 ## What is in a release
 
 - `hermium.exe`, built from this repository.
@@ -23,7 +34,8 @@ Its version and SHA-256 are pinned in [installer/build.ps1](installer/build.ps1)
 2. A release starts when a version tag (like `v0.1.0`) is pushed. The
    [Release workflow](.github/workflows/release.yml) builds the installer on GitHub's Windows
    machines, from the tagged source only.
-3. The files go into a draft GitHub release, which is published by hand.
+3. GitHub signs a note for each file that says where it comes from.
+4. The files go into a draft GitHub release, which is published by hand.
 
 ## Team roles
 
