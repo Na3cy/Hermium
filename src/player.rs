@@ -205,9 +205,13 @@ fn sound_args(sounds: &[Sound]) -> Option<Vec<String>> {
     if kept.is_empty() {
         return None;
     }
-    let inputs: Vec<String> = kept.iter().map(|t| format!("[0:a:{t}]")).collect();
-    let inputs = inputs.concat();
-    let mix = format!("{inputs}amix=inputs={}:normalize=0[all]", kept.len());
+    let in_time = ffmpeg::SOUND_IN_TIME;
+    let each: Vec<String> = (kept.iter())
+        .map(|t| format!("[0:a:{t}]{in_time}[{t}];"))
+        .collect();
+    let inputs: Vec<String> = kept.iter().map(|t| format!("[{t}]")).collect();
+    let (each, inputs) = (each.concat(), inputs.concat());
+    let mix = format!("{each}{inputs}amix=inputs={}:normalize=0[all]", kept.len());
     let (rate, ears) = (RATE.to_string(), CHANNELS.to_string());
     let args = ["-filter_complex", &mix, "-map", "[all]"];
     let form = ["-ar", &rate, "-ac", &ears, "-f", "s16le", "-"];
@@ -230,9 +234,12 @@ mod tests {
     fn you_hear_only_the_sounds_you_keep() {
         let args = |sounds: &[Sound]| sound_args(sounds).map(|args| args.join(" "));
         let both = args(&[sound(1, true), sound(2, true)]).unwrap();
-        assert!(both.contains("[0:a:1][0:a:2]amix=inputs=2:normalize=0[all]"));
+        assert!(both.contains("[0:a:1]aresample=async=1"));
+        assert!(both.contains("[1];[0:a:2]aresample=async=1"));
+        assert!(both.contains("[2];[1][2]amix=inputs=2:normalize=0[all]"));
         let one = args(&[sound(1, false), sound(2, true)]).unwrap();
-        assert!(one.contains("[0:a:2]amix=inputs=1"));
+        assert!(one.contains("[2];[2]amix=inputs=1"));
+        assert!(!one.contains("[0:a:1]"));
         assert_eq!(args(&[sound(1, false)]), None);
         assert_eq!(args(&[]), None);
     }

@@ -10,9 +10,9 @@ const GAP: f32 = 16.0;
 /// The space under the last row of a day.
 const DAY_GAP: f32 = 24.0;
 /// How narrow a card may get before a row has one less.
-const NARROWEST: f32 = 250.0;
-/// The height of the line with the name of a day.
-const DAY_NAME: f32 = 36.0;
+const NARROWEST: f32 = 260.0;
+/// The height of the name of a day, with the space under it.
+const DAY_NAME: f32 = 44.0;
 /// The part of a card under its picture: the name, the game and the buttons.
 pub const ABOUT: f32 = 112.0;
 
@@ -133,10 +133,10 @@ mod tests {
             Row::Day { .. } => 0,
         };
         assert_eq!(in_a_row(380.0), 1);
-        assert_eq!(in_a_row(515.0), 1);
-        assert_eq!(in_a_row(516.0), 2);
+        assert_eq!(in_a_row(535.0), 1);
+        assert_eq!(in_a_row(536.0), 2);
         assert_eq!(in_a_row(850.0), 3);
-        assert_eq!(in_a_row(1900.0), 7);
+        assert_eq!(in_a_row(1900.0), 6);
         assert_eq!(in_a_row(10.0), 1); // while the window opens
     }
 

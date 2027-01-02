@@ -72,6 +72,13 @@ impl<'a> Status<'a> {
     }
 }
 
+/// Adds that your microphone is off, because that is easy to forget. Right after the first line:
+/// Windows cuts the end off if the name of the game is long.
+pub fn with_microphone_off(text: &str) -> String {
+    let (first, rest) = text.split_at(text.find('\n').unwrap_or(text.len()));
+    format!("{first}\nYour microphone is off{rest}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,6 +105,18 @@ mod tests {
             format!("{first}The last 60 seconds are ready")
         );
         assert_eq!(recording(Some(9000.0)), recording(Some(60.0)));
+    }
+
+    #[test]
+    fn says_that_the_microphone_is_off_before_how_much_is_ready() {
+        assert_eq!(
+            with_microphone_off(&recording(None)),
+            "Hermium: recording VALORANT on the main screen\nYour microphone is off\nNothing to save yet"
+        );
+        assert_eq!(
+            with_microphone_off("Hermium: waiting for a game"),
+            "Hermium: waiting for a game\nYour microphone is off"
+        );
     }
 
     #[test]
