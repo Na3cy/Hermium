@@ -5,9 +5,9 @@
 use crate::icons::Icon;
 use crate::style;
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Margin, Rect, Response,
-    RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextStyle, Ui, UiBuilder,
-    Vec2, Widget, WidgetInfo, pos2, vec2,
+    self, Align, Align2, Color32, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Rect,
+    Response, RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextStyle, Ui,
+    UiBuilder, Vec2, Widget, WidgetInfo, pos2, vec2,
 };
 
 /// The size of an on/off switch.
@@ -169,7 +169,8 @@ pub fn left_to_right<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
 /// A small button with only an icon. `name` says what it does, when the mouse is on it and to a
 /// screen reader.
 pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
-    button_with_icon(ui, icon, "", name).on_hover_text(name)
+    let quiet = ui.visuals().weak_text_color();
+    button_with_icon(ui, (icon, quiet), ("", quiet), name).on_hover_text(name)
 }
 
 /// The same with a text next to the icon, if there is `room` for it. `about` says more, when the mouse
@@ -181,10 +182,28 @@ pub fn text_and_icon_button(
     room: bool,
     about: &str,
 ) -> Response {
-    button_with_icon(ui, icon, if room { text } else { "" }, text).on_hover_text(about)
+    let quiet = ui.visuals().weak_text_color();
+    let shown = if room { text } else { "" };
+    button_with_icon(ui, (icon, quiet), (shown, quiet), text).on_hover_text(about)
 }
 
-fn button_with_icon(ui: &mut Ui, icon: Icon, text: &str, name: &str) -> Response {
+/// For places with many buttons, like the cards in **My clips**. It has no box until the mouse or the
+/// keyboard is on it, so the color of its icon and its bright text show that you can click it.
+pub fn calm_button(ui: &mut Ui, icon: Icon, text: &str, about: &str) -> Response {
+    let (accent, bright) = (ui.visuals().selection.bg_fill, ui.visuals().text_color());
+    let button = button_with_icon(ui, (icon, accent), (text, bright), text);
+    button
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(about)
+}
+
+/// The colors are the ones without the mouse on it.
+fn button_with_icon(
+    ui: &mut Ui,
+    (icon, icon_color): (Icon, Color32),
+    (text, text_color): (&str, Color32),
+    name: &str,
+) -> Response {
     let height = ui.spacing().interact_size.y;
     let font = TextStyle::Button.resolve(ui.style());
     let text = (ui.painter()).layout_no_wrap(text.to_string(), font, Color32::PLACEHOLDER);
@@ -198,7 +217,7 @@ fn button_with_icon(ui: &mut Ui, icon: Icon, text: &str, name: &str) -> Response
     let enabled = ui.is_enabled();
     button.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
     let visuals = ui.visuals();
-    let color = if button.hovered() || button.has_focus() {
+    let (icon_color, text_color) = if button.hovered() || button.has_focus() {
         let raised = visuals.widgets.hovered;
         ui.painter().rect(
             place,
@@ -207,15 +226,15 @@ fn button_with_icon(ui: &mut Ui, icon: Icon, text: &str, name: &str) -> Response
             raised.bg_stroke,
             StrokeKind::Inside,
         );
-        visuals.text_color()
+        (visuals.text_color(), visuals.text_color())
     } else {
-        visuals.weak_text_color()
+        (icon_color, text_color)
     };
     let middle = place.left_center() + vec2(height / 2.0, 0.0);
     let square = Rect::from_center_size(middle, Vec2::splat(16.0));
-    icon.draw(ui.painter(), square, color);
+    icon.draw(ui.painter(), square, icon_color);
     let words = place.left_center() + vec2(height, -text.size().y / 2.0);
-    ui.painter().galley(words, text, color);
+    ui.painter().galley(words, text, text_color);
     button
 }
 
