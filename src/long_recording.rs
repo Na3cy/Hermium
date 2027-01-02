@@ -752,6 +752,7 @@ mod tests {
         write_piece(&folder, "seg0000.mkv", 97);
         write_piece(&folder, "seg0001.mkv", 99);
         std::fs::write(folder.join(replay::SEGMENT_LIST), "seg0000.mkv,97,99\n").unwrap();
+        let begin = Instant::now();
         let mut collector = collector(&folder);
         // A tiny bit later, FFmpeg started another piece, but the list doesn't say so yet.
         write_piece(&folder, "seg0002.mkv", 100);
@@ -759,8 +760,10 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         collector.finish(Moment::now()).unwrap();
         assert_eq!(kept(&collector), [99.0, 100.0]);
+        // It ends now. Writing the pieces takes a few seconds on a slow PC, so a clock says what now is.
         let until = collector.about.until.unwrap();
-        assert!((100.0..101.0).contains(&until), "{until}");
+        let now = 100.0 + begin.elapsed().as_secs_f64();
+        assert!((100.0..now).contains(&until), "{until} is not before {now}");
         drop(collector);
         std::fs::remove_dir_all(&folder).unwrap();
     }
