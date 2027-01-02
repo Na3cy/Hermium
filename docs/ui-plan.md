@@ -1,9 +1,15 @@
-# Front-end plan (draft)
+# Front-end plan
 
-**Status:** a draft for N, A and Y to agree on. The colors are chosen (see [Colors](#colors)), and the
-three windows and the popups have all four looks to choose from (`src/style.rs`). The settings window has the new cards, rows
-and switches (`src/parts.rs`), and a list of its pages on the left with our own icons (`src/icons.rs`).
-The popups have their new look and icons. The rest isn't built yet.
+**Status:** we work by this plan, and most of it is built. Steps 1 to 4 and 6 of the
+[order of work](#order-of-work) are done: the style file, the settings window with the quality choices,
+**My clips...** and Trim. Our own icons are in `src/icons.rs`.
+
+Not built yet:
+
+- **Popups** (step 5): they have their new look and icons. The top left corner, the setting for another
+  corner and "Ready to clip" are missing.
+- **Settings:** the **?** hints, and hold to confirm for the storage limit.
+- Everything for after version 1 (steps 7 and 8).
 
 This plan says how Hermium's windows should look, feel and fit together, so every window we
 build from now on looks like the same app. It is based on what Medal's app does well, on
