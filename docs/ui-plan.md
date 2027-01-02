@@ -175,6 +175,8 @@ goes to the next one.
 - When a game starts, the popup says "Ready to clip", with your hotkeys and the name of the game. A
   hotkey that is off isn't shown.
 - They stay small: about 270 pixels wide on a screen at 100% scaling.
+- They have continuous corners, which bend more gently than a part of a circle. Hermium draws those itself. It can't
+  use a layered window for that, because Windows doesn't leave those out of recordings.
 - They aren't drawn with egui: `popup_window.rs` draws them with plain Windows calls. So they need the
   style's colors and sizes there too, and any motion needs its own short timer.
 - In exclusive fullscreen there is no popup, only the ding.

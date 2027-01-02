@@ -18,21 +18,22 @@ use crate::ding::{self, Sound};
 use crate::icons::Icon;
 use crate::settings::Look;
 use crate::style::{self, Colors};
-use eframe::egui::Color32;
+use eframe::egui::{Color32, Vec2, vec2};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWMWINDOWATTRIBUTE,
-    DwmSetWindowAttribute,
+    DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_DONOTROUND, DwmEnableBlurBehindWindow, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    BITMAPINFO, BITMAPINFOHEADER, BeginPaint, CLEARTYPE_QUALITY, CreateFontW, CreateSolidBrush,
-    DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CALCRECT, DT_EDITCONTROL, DT_NOPREFIX, DT_WORDBREAK,
-    DeleteObject, DrawTextW, EndPaint, FW_NORMAL, FW_SEMIBOLD, FillRect, GetDC, GetMonitorInfoW,
-    HDC, InvalidateRect, MONITORINFO, PAINTSTRUCT, ReleaseDC, SelectObject, SetBkMode,
+    BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CLEARTYPE_QUALITY, CreateCompatibleDC,
+    CreateDIBSection, CreateFontW, CreateRectRgn, CreateSolidBrush, DEFAULT_CHARSET,
+    DIB_RGB_COLORS, DT_CALCRECT, DT_EDITCONTROL, DT_NOPREFIX, DT_WORDBREAK, DeleteDC, DeleteObject,
+    DrawTextW, EndPaint, FW_NORMAL, FW_SEMIBOLD, FillRect, GdiFlush, GetDC, GetMonitorInfoW, HDC,
+    InvalidateRect, MONITORINFO, PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject, SetBkMode,
     SetDIBitsToDevice, SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -55,6 +56,9 @@ const PADDING: i32 = 12;
 const ICON: i32 = 24;
 /// The space between one text and the next one under it.
 const GAP: i32 = 2;
+/// How far a round corner reaches along the sides. It looks about as round as a circle of 14 pixels, but
+/// the curve starts more gently. See `from_edge`.
+const CORNER: i32 = 20;
 /// The space between the popup and the edges of the screen.
 const MARGIN: i32 = 16;
 
@@ -265,21 +269,36 @@ fn create_window() -> HWND {
         if !window.is_null() {
             // Both are extras. If Windows is too old for them, the popup still works.
             SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE);
-            ask_dwm(
-                window,
-                DWMWA_WINDOW_CORNER_PREFERENCE,
-                DWMWCP_ROUND.cast_unsigned(),
-            );
+            see_through(window);
         }
         window
     }
 }
 
-/// Changes how Windows itself draws our window. Windows 10 doesn't know the ones we use, and then
-/// nothing happens.
-fn ask_dwm(window: HWND, what: DWMWINDOWATTRIBUTE, value: u32) {
-    // SAFETY: `value` lives until the call returns, and 4 is its size in bytes.
-    unsafe { DwmSetWindowAttribute(window, what.cast_unsigned(), (&raw const value).cast(), 4) };
+/// Lets Windows use how see-through every pixel is, so we can draw our own round corners. This doesn't
+/// use a layered window (`WS_EX_LAYERED`), because Windows can't leave those out of recordings.
+fn see_through(window: HWND) {
+    let corners = DWMWCP_DONOTROUND; // or Windows cuts off its own corners as well
+    // SAFETY: `corners` and `glass` live until the calls return, 4 is the size of `corners` in bytes,
+    // and the region is deleted after its last use.
+    unsafe {
+        DwmSetWindowAttribute(
+            window,
+            DWMWA_WINDOW_CORNER_PREFERENCE.cast_unsigned(),
+            (&raw const corners).cast(),
+            4,
+        );
+        // An empty region: nothing behind the popup is blurred.
+        let nothing = CreateRectRgn(0, 0, -1, -1);
+        let glass = DWM_BLURBEHIND {
+            dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+            fEnable: 1,
+            hRgnBlur: nothing,
+            fTransitionOnMaximized: 0,
+        };
+        DwmEnableBlurBehindWindow(window, &raw const glass);
+        DeleteObject(nothing);
+    }
 }
 
 /// Windows calls this for every message to the popup.
@@ -340,8 +359,6 @@ fn show_window(window: HWND) {
     let (screen, dpi) = screen(popup.monitor);
     let width = scaled(WIDTH, dpi);
     let colors = style::colors(popup.look);
-    // The border is as light as the one of a card in the windows.
-    ask_dwm(window, DWMWA_BORDER_COLOR, for_windows(colors.line));
     // SAFETY: `name` ends with a zero, and the drawing area is given back before the function ends.
     unsafe {
         // The name of the window, so screen readers can read it.
@@ -382,25 +399,99 @@ fn game_in_fullscreen() -> bool {
     state == QUNS_RUNNING_D3D_FULL_SCREEN
 }
 
-/// Draws the popup: the background, the icon and the texts.
+/// Draws the popup: the background, the icon, the texts, and then the border with its round corners.
+/// It does so in a picture first, because letters drawn by Windows would be see-through.
 fn paint(window: HWND) {
     let popup = POPUP.lock().unwrap_or_else(PoisonError::into_inner);
     let dpi = dpi(window);
     let colors = style::colors(popup.look);
     let mut work = PAINTSTRUCT::default();
     let mut all = RECT::default();
-    // SAFETY: `work` and `all` are valid places for Windows to write to, and everything made
-    // here is deleted or given back before the function ends.
+    // SAFETY: `work`, `all` and `pixels` are valid places for Windows to write to. If there is a
+    // `picture`, it has `right * bottom` pixels of 4 bytes, and nothing else uses them while we do
+    // (`GdiFlush` waits until Windows is done). Everything made here is deleted or given back.
     unsafe {
         let area = BeginPaint(window, &raw mut work);
         GetClientRect(window, &raw mut all);
-        let background = CreateSolidBrush(for_windows(colors.card));
-        FillRect(area, &raw const all, background);
-        DeleteObject(background);
-        draw_icon(area, popup.icon, colors, dpi);
-        draw_texts(area, &popup.text, colors, all.right, dpi, true);
+        let (width, height) = (all.right, all.bottom);
+        let sketch = CreateCompatibleDC(area);
+        let about = about_picture(width, height);
+        let mut pixels = null_mut();
+        let picture = CreateDIBSection(
+            sketch,
+            &raw const about,
+            DIB_RGB_COLORS,
+            &raw mut pixels,
+            null_mut(),
+            0,
+        );
+        if !picture.is_null() {
+            let old = SelectObject(sketch, picture);
+            let background = CreateSolidBrush(for_windows(colors.card));
+            FillRect(sketch, &raw const all, background);
+            DeleteObject(background);
+            draw_icon(sketch, popup.icon, colors, dpi);
+            draw_texts(sketch, &popup.text, colors, width, dpi, true);
+            GdiFlush();
+            let count = usize::try_from(width * height).unwrap_or(0);
+            let pixels = std::slice::from_raw_parts_mut(pixels.cast::<COLORREF>(), count);
+            cut_out(pixels, width, height, dpi, colors.line);
+            BitBlt(area, 0, 0, width, height, sketch, 0, 0, SRCCOPY);
+            SelectObject(sketch, old);
+            DeleteObject(picture);
+        }
+        DeleteDC(sketch);
         EndPaint(window, &raw const work);
     }
+}
+
+/// Gives a picture its border in the color `line` and its round corners. What is outside of them
+/// becomes see-through, and the edge itself a bit, so it looks smooth.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)] // sizes of a small window, and colors from 0 to 255
+fn cut_out(pixels: &mut [COLORREF], width: i32, height: i32, dpi: i32, line: Color32) {
+    let (thick, reach) = (dpi as f32 / 96.0, scaled(CORNER, dpi) as f32);
+    let half = vec2(width as f32, height as f32) / 2.0;
+    let rows = pixels.chunks_exact_mut(usize::try_from(width).unwrap_or(1).max(1));
+    for (y, row) in rows.enumerate() {
+        for (x, pixel) in row.iter_mut().enumerate() {
+            let middle = vec2(x as f32 + 0.5, y as f32 + 0.5);
+            let away = from_edge((middle - half).abs(), half, reach);
+            let border = (0.5 + away + thick).clamp(0.0, 1.0);
+            let seen = (0.5 - away).clamp(0.0, 1.0);
+            let [blue, green, red, _] = pixel.to_le_bytes();
+            let color = Color32::from_rgb(red, green, blue).lerp_to_gamma(line, border);
+            // Windows wants the colors darker by how see-through the pixel is.
+            let part = |value: u8| (f32::from(value) * seen).round() as u8;
+            *pixel = COLORREF::from_le_bytes([
+                part(color.b()),
+                part(color.g()),
+                part(color.r()),
+                part(255),
+            ]);
+        }
+    }
+}
+
+/// How far a point is outside of a box with continuous corners. Below zero is inside. `from_middle` is
+/// how far the point is from the middle of the box, `half` is half the size of the box, and the corners
+/// reach `reach` pixels along the sides.
+///
+/// A normal round corner is a part of a circle: `x^2 + y^2 = 1`. This one is `x^3 + y^3 = 1`, which
+/// bends slowly at first, so you don't see where the straight side ends.
+fn from_edge(from_middle: Vec2, half: Vec2, reach: f32) -> f32 {
+    // Where the point is in the corner: 0 where the curve starts, 1 at the sides of the box.
+    let place = ((from_middle - half + Vec2::splat(reach)) / reach).max(Vec2::ZERO);
+    let length = (place.x.powi(3) + place.y.powi(3)).cbrt();
+    if length == 0.0 {
+        return -reach; // not near a corner
+    }
+    // How fast `length` grows here, to get from it to pixels.
+    let slope = place.x.powi(4) + place.y.powi(4);
+    (length - 1.0) * reach * length.powi(2) / slope.sqrt()
 }
 
 fn draw_icon(area: HDC, icon: Icon, colors: &Colors, dpi: i32) {
@@ -413,17 +504,7 @@ fn draw_icon(area: HDC, icon: Icon, colors: &Colors, dpi: i32) {
     let size = u16::try_from(scaled(ICON, dpi)).unwrap_or(0);
     let pixels = icon.pixels(size, color, colors.card);
     let pixels: Vec<COLORREF> = pixels.into_iter().map(for_picture).collect();
-    let about = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).unwrap_or(0),
-            biWidth: size.into(),
-            biHeight: -i32::from(size), // minus means: the first row is the top one
-            biPlanes: 1,
-            biBitCount: 32,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
+    let about = about_picture(size.into(), size.into());
     // SAFETY: `about` says how many `pixels` there are, and both live until the call returns.
     unsafe {
         SetDIBitsToDevice(
@@ -441,6 +522,21 @@ fn draw_icon(area: HDC, icon: Icon, colors: &Colors, dpi: i32) {
             DIB_RGB_COLORS,
         )
     };
+}
+
+/// Tells Windows how a picture is stored: 4 bytes for every pixel, and the top row first.
+fn about_picture(width: i32, height: i32) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).unwrap_or(0),
+            biWidth: width,
+            biHeight: -height, // minus means: the first row is the top one
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
 }
 
 /// How a text looks. The size is for a screen at 100% scaling.
@@ -618,6 +714,37 @@ mod tests {
             bottom: 1032,
         };
         assert_eq!(corner(&screen, 270, 60, 16), (-286, 956));
+    }
+
+    #[test]
+    fn corners_are_see_through_and_the_middle_is_not() {
+        let (card, line) = (
+            Color32::from_rgb(10, 20, 30),
+            Color32::from_rgb(200, 210, 220),
+        );
+        let mut pixels = vec![for_picture(card); 270 * 60];
+        cut_out(&mut pixels, 270, 60, 96, line);
+        let at = |x: usize, y: usize| pixels[y * 270 + x].to_le_bytes();
+        assert_eq!(at(0, 0), [0; 4]); // nothing to see
+        assert_eq!(at(269, 59), [0; 4]);
+        assert_eq!(at(135, 30), [30, 20, 10, 255]); // the background, not see-through
+        assert_eq!(at(135, 0), [220, 210, 200, 255]); // the border
+        assert_eq!(at(0, 30), [220, 210, 200, 255]);
+        assert_eq!(at(135, 1), [30, 20, 10, 255]);
+        let smooth = pixels.iter().map(|pixel| pixel.to_le_bytes()[3]);
+        assert!(smooth.filter(|seen| (1..255).contains(seen)).count() > 20);
+    }
+
+    #[test]
+    fn a_continuous_corner_starts_gently() {
+        let (half, reach) = (vec2(100.0, 100.0), 20.0);
+        let edge = |x, y| from_edge(vec2(x, y), half, reach);
+        assert!((edge(0.0, 100.0)).abs() < 0.001); // on a side
+        assert!((edge(0.0, 97.0) + 3.0).abs() < 0.001);
+        assert!((edge(100.0, 80.0)).abs() < 0.001); // where the curve starts
+        assert!(edge(100.0, 82.0) < 0.05); // and it hardly bends there
+        assert!(edge(100.0, 100.0) > 4.0); // the tip is cut off
+        assert!(edge(0.0, 0.0) < -1.0);
     }
 
     #[test]
